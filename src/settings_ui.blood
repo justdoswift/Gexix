@@ -17,6 +17,17 @@ pub const GX_SETTING_ROW_H: f32 = 34.0
 /// Top padding above the first row.
 pub const GX_SETTING_TOP: f32 = 52.0
 
+/// The settings page sits inside the pane card, below the canvas gutter and the title bar.
+/// Derived from the shell's own metrics so a resize of either keeps clicks aligned.
+pub fn gx_setting_page_offset_y() -> f32 {
+    GX_GUTTER + GX_TITLEBAR_H
+}
+
+/// Left edge of the settings page: the sidebar plus the canvas gutter.
+pub fn gx_setting_page_offset_x() -> f32 {
+    GX_SIDEBAR_W + GX_GUTTER
+}
+
 /// The rows, in the order they are drawn.
 pub fn gx_settings_rows() -> Vec<GxSettingRow> {
     let rows: Vec<GxSettingRow> = Vec.new<GxSettingRow>()

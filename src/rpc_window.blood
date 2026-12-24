@@ -149,6 +149,16 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 open = false
                 break
             }
+            // A resize changes the viewport the layout reads, so hand the engine the new size.
+            if ev.kind == ui.engine.EV_RESIZE {
+                let w_pt: f32 = ev.a.to_f32() / 16.0
+                let h_pt: f32 = ev.b.to_f32() / 16.0
+                if w_pt > 0.0 && h_pt > 0.0 {
+                    scene.input_with(mut app, ui.Input.Resize { width: w_pt, height: h_pt }, gx_draw_rpc, gx_rpc_on_ignore)
+                    dirty = true
+                }
+                continue
+            }
             // Cmd+, opens and closes settings, as on macOS.
             let cmd: bool = (ev.mods & 1u32) != 0u32
             if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 44i32 {
@@ -168,9 +178,12 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     continue
                 }
                 if ev.kind == ui.engine.EV_DOWN {
-                    let y_pt: f32 = ev.b.to_f32() / 16.0
+                    let x_pt: f32 = ev.a.to_f32() / 16.0
+                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y()
                     let rows: Vec<GxSettingRow> = gx_settings_rows()
-                    match gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) {
+                    let in_page: bool = x_pt >= gx_setting_page_offset_x()
+                    let hit: Option<u64> = if in_page { gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) } else { .None }
+                    match hit {
                         .Some(index) => {
                             let row: GxSettingRow = rows[index]
                             app.settings = gx_setting_apply(app.settings, row)
@@ -257,4 +270,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         return 3u8
     }
     0u8
+}
+
+/// `App.on` sink for input that carries no message (resize): the command row stays empty.
+priv fn gx_rpc_on_ignore(mut app: GxRpcApp, move msg: u8, move cmds: ui.Cmds<u8>) -> ui.Cmds<u8> {
+    let _ = app
+    let _ = msg
+    cmds
 }

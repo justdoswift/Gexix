@@ -1,0 +1,83 @@
+/// Performance guard: a long transcript must still lay out and draw in bounded time.
+namespace gexix
+
+/// Records a timing where the shell can read it: the test harness swallows `gx_log`.
+priv fn gx_perf_report(what: str, ms: u64) needs { std.sys.Fs, std.os.Libc } {
+    let path: str = "/tmp/gexix-perf.txt"
+    let line: str = "${what}: ${std.text.show<u64>(ms)} ms\n"
+    let wrote: bool = try {
+        std.sys.write_text(path, line)?
+        true
+    } catch {
+        std.sys.IoError { .. } => {
+            gx_log("gexix: cannot write ${path}\n")
+            false
+        },
+    }
+    let _ = wrote
+}
+
+/// Appends one user/assistant exchange through the real event reducer.
+priv fn gx_perf_turn(mut t: GxTranscript, i: u64, ix: u64) -> u64 fails { std.json.Bad } {
+    t.push_user("question ${std.text.show<u64>(i)} about the layout work in progress")
+    let open: u64 = gx_apply_event(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX)?
+    let line: str = "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"answer ${std.text.show<u64>(i)} with a reply long enough to wrap\"}}"
+    let next: u64 = gx_apply_event(mut t, line, open)?
+    let end: u64 = gx_apply_event(mut t, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":\"answer ${std.text.show<u64>(i)} with a reply long enough to wrap\"}}", next)?
+    let _ = ix
+    end
+}
+
+priv fn gx_perf_app(count: u64) -> GxRpcApp {
+    let t: GxTranscript = GxTranscript {}
+    let app: GxRpcApp = GxRpcApp { transcript: move t }
+    for i in 0..count {
+        let got: Result<u64, std.json.Bad> = try {
+            .Ok(gx_perf_turn(mut app.transcript, i, NO_INDEX)?)
+        } catch {
+            err => .Err(err),
+        }
+        let _ = got
+    }
+    app
+}
+
+test "a 400-turn transcript draws five frames in bounded time" {
+    let app: GxRpcApp = gx_perf_app(400u64)
+    assert app.transcript.messages.len() >= 800u64
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(8192u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    provide { std.sys.Clock.Live, std.os.Libc, std.sys.SystemFs } {
+        let began: u64 = std.sys.Clock.now()
+        for _ in 0..5 {
+            scene.invalidate()
+            let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+        }
+        let took_ms: u64 = (std.sys.Clock.now() - began) / 1000000u64
+        gx_perf_report("800 messages x 5 frames", took_ms)
+        // Generous ceiling: catches an accidental quadratic redraw, not micro-drift.
+        assert took_ms < 3000u64
+    }
+    scene.close()
+}
+
+test "the transcript scroller clips to the viewport" {
+    let app: GxRpcApp = gx_perf_app(20u64)
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(2048u64, 600.0, 400.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_transcript_only)
+    let rect: Option<ui.Rect> = scene.rect_of(ui.key("transcript").child("transcript_scroll"))
+    scene.close()
+    match rect {
+        .Some(r) => {
+            assert r.h > 0.0 && r.h <= 400.0
+        }
+        .None => assert false,
+    }
+}
+
+/// Draws only the transcript body, so the scroller's key path is predictable in tests.
+priv fn gx_draw_transcript_only(app: GxRpcApp, mut v: ui.View<u8>) {
+    gx_transcript_body(app, mut v)
+}

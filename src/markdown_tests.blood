@@ -1,0 +1,42 @@
+/// Markdown block extraction: what each block kind becomes and what gets stripped.
+namespace gexix
+
+test "headings keep their level and lose the hashes" {
+    let blocks: Vec<GxMdBlock> = gx_md_blocks("# Title\n\nbody")
+    assert blocks.len() == 2u64
+    assert blocks[0u64].kind is GxMdKind.Heading { level: 1u64 }
+    assert blocks[0u64].text == "Title"
+    assert blocks[1u64].kind is GxMdKind.Para
+    assert blocks[1u64].text == "body"
+}
+
+test "inline markup is stripped from prose" {
+    let blocks: Vec<GxMdBlock> = gx_md_blocks("a **bold** and `code` word")
+    assert blocks.len() == 1u64
+    assert blocks[0u64].text == "a bold and code word"
+}
+
+test "fenced code keeps its lines and is marked as code" {
+    let blocks: Vec<GxMdBlock> = gx_md_blocks("```rust\nlet x = 1;\n```")
+    assert blocks.len() == 1u64
+    assert blocks[0u64].kind is GxMdKind.Code
+    assert blocks[0u64].text == "let x = 1;"
+}
+
+test "list items are marked as items" {
+    let blocks: Vec<GxMdBlock> = gx_md_blocks("- one\n- two")
+    assert blocks.len() == 2u64
+    assert blocks[0u64].kind is GxMdKind.Item
+    assert blocks[1u64].kind is GxMdKind.Item
+}
+
+test "an empty document yields no blocks" {
+    let blocks: Vec<GxMdBlock> = gx_md_blocks("")
+    assert blocks.len() == 0u64
+}
+
+test "a plain reply with no markup is one paragraph" {
+    let blocks: Vec<GxMdBlock> = gx_md_blocks("just some words")
+    assert blocks.len() == 1u64
+    assert blocks[0u64].text == "just some words"
+}

@@ -68,3 +68,19 @@ test "a fractional point size prints one decimal" {
     // Out of range values print the clamped number.
     assert gx_format_pt(999.0) == "28 pt"
 }
+
+test "the page offset matches the shell around it" {
+    // The page is drawn inside the pane card: gutter + title bar down, sidebar + gutter right.
+    assert gx_setting_page_offset_y() == GX_GUTTER + GX_TITLEBAR_H
+    assert gx_setting_page_offset_x() == GX_SIDEBAR_W + GX_GUTTER
+}
+
+test "a window click maps through the page offset" {
+    // A click at the page's own origin plus one point lands on the first row.
+    let y: f32 = gx_setting_page_offset_y() + GX_SETTING_TOP + 1.0
+    let in_page: f32 = y - gx_setting_page_offset_y()
+    assert gx_setting_hit(in_page, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .Some(0u64)
+    // A click on the title bar is above the page and hits nothing.
+    let title: f32 = 20.0 - gx_setting_page_offset_y()
+    assert gx_setting_hit(title, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .None
+}

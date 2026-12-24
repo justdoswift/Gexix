@@ -40,10 +40,57 @@ pub fn gx_message_body(m: GxMessage) -> str {
     ""
 }
 
+/// Draws the markdown blocks of an assistant reply with per-block styling.
+priv fn gx_markdown_body(blocks: Vec<GxMdBlock>, body_st: ui.StyleId, code_st: ui.StyleId, title_st: ui.StyleId, i: u64, mut v: ui.View<u8>) {
+    for k in 0u64..blocks.len() {
+        let b: GxMdBlock = blocks[k]
+        let key: str = "md_${i}_${k}"
+        match b.kind {
+            .Heading { .. } => v.text(key, b.text.clone(), title_st),
+            .Code => v.text(key, b.text.clone(), code_st),
+            .Item => v.text(key, "- ${b.text}", body_st),
+            .Para => v.text(key, b.text.clone(), body_st),
+        }
+    }
+}
+
+/// Draws one message: role above its thinking and body.
+priv fn gx_message_block(
+    m: GxMessage,
+    head_st: ui.StyleId,
+    body_st: ui.StyleId,
+    dim_st: ui.StyleId,
+    code_st: ui.StyleId,
+    title_st: ui.StyleId,
+    i: u64,
+    mut v: ui.View<u8>,
+) {
+    let head: str = gx_role_label(m.role)
+    let body: str = gx_message_body(m)
+    let think: str = m.thinking.clone()
+    let show_think: bool = think.len > 0u64
+    let blocks: Vec<GxMdBlock> = if m.role is GxRole.Assistant && !m.failed { gx_md_blocks(m.text) } else { Vec.new<GxMdBlock>() }
+    let use_blocks: bool = blocks.len() > 0u64
+    v.col("msg_${i}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.text("msg_head_${i}", head, head_st)
+        if show_think {
+            v.text("msg_think_${i}", think, dim_st)
+        }
+        if use_blocks {
+            gx_markdown_body(blocks, body_st, code_st, title_st, i, mut v)
+        } else {
+            if body.len > 0u64 {
+                v.text("msg_body_${i}", body, body_st)
+            }
+        }
+    }
+}
+
 /// The scrolling body: one block per message plus the prompt line.
 priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
     let colors: GxColors = app.colors
-    v.col("transcript", ui.Box { style: v.style(ui.Style { pad: ui.Insets.all(16.0) }), w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+    let pad: ui.Insets = ui.Insets.all(16.0)
+    v.col("transcript", ui.Box { style: v.style(ui.Style { pad: pad }), w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
         let head_st: ui.StyleId = v.style(ui.Style {
             color: .Some(colors.muted),
             font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD),
@@ -56,20 +103,18 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
             color: .Some(colors.subtle),
             font: ui.Font.sized(12.0, ui.FACE_REGULAR),
         })
-        for i in 0..app.transcript.messages.len() {
-            let m: GxMessage = app.transcript.messages[i].clone()
-            let head: str = gx_role_label(m.role)
-            let body: str = gx_message_body(m)
-            let think: str = m.thinking.clone()
-            let show_think: bool = think.len > 0u64
-            v.col("msg_${i}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-                v.text("msg_head_${i}", head, head_st)
-                if show_think {
-                    v.text("msg_think_${i}", think, dim_st)
-                }
-                if body.len > 0u64 {
-                    v.text("msg_body_${i}", body, body_st)
-                }
+        let code_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.muted),
+            font: ui.Font.sized(12.0, ui.FACE_MONO),
+        })
+        let title_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD),
+        })
+        // The conversation scrolls; the prompt line stays pinned below it.
+        v.scroll("transcript_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+            for i in 0..app.transcript.messages.len() {
+                gx_message_block(app.transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, i, mut v)
             }
         }
         let draft: str = app.composer.draft.clone()
