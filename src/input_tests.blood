@@ -1,0 +1,62 @@
+/// Composer behaviour: what typing, deleting and submitting do to the draft.
+namespace gexix
+
+test "typing appends and submit returns the trimmed draft" {
+    let c: GxComposer = GxComposer {}
+    let _ = c.apply(.Insert { text: "  hello " })
+    let out: Option<str> = c.apply(.Submit)
+    match out {
+        .Some(text) => assert text == "hello",
+        .None => assert false,
+    }
+    assert c.draft.len == 0u64
+}
+
+test "submitting an empty draft sends nothing" {
+    let c: GxComposer = GxComposer {}
+    let _ = c.apply(.Insert { text: "   " })
+    assert c.apply(.Submit) is .None
+}
+
+test "backspace removes one character at a time" {
+    let c: GxComposer = GxComposer {}
+    let _ = c.apply(.Insert { text: "abc" })
+    let _ = c.apply(.Backspace)
+    assert c.draft == "ab"
+    let _ = c.apply(.Backspace)
+    let _ = c.apply(.Backspace)
+    assert c.draft.len == 0u64
+    // Deleting past the start is a no-op, not a crash.
+    let _ = c.apply(.Backspace)
+    assert c.draft.len == 0u64
+}
+
+test "control bytes from a paste are dropped" {
+    let c: GxComposer = GxComposer {}
+    let _ = c.apply(.Insert { text: "a\nb\tc" })
+    assert c.draft == "abc"
+}
+
+test "cancel clears the draft" {
+    let c: GxComposer = GxComposer {}
+    let _ = c.apply(.Insert { text: "draft" })
+    let _ = c.apply(.Cancel)
+    assert c.draft.len == 0u64
+}
+
+test "key codes map to edits" {
+    assert gx_edit_for_key(13i32) is GxEdit.Submit
+    assert gx_edit_for_key(27i32) is GxEdit.Cancel
+    assert gx_edit_for_key(127i32) is GxEdit.Backspace
+    assert gx_edit_for_key(99i32) is GxEdit.Ignore
+}
+
+test "backspace respects multi-byte boundaries" {
+    let c: GxComposer = GxComposer {}
+    let _ = c.apply(.Insert { text: "ab" })
+    // U+4E2D is three bytes; appending it and deleting once must remove it whole.
+    c.insert("\u{4e2d}")
+    assert c.draft.len == 5u64
+    let _ = c.apply(.Backspace)
+    assert c.draft == "ab"
+}

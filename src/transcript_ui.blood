@@ -7,7 +7,7 @@ pub struct GxRpcApp {
     pub colors: GxColors = GxColors.dark(),
     pub transcript: GxTranscript = GxTranscript {},
     /// The prompt being typed, before Enter sends it.
-    pub draft: str = "",
+    pub composer: GxComposer = GxComposer {},
     pub status: str = "",
 }
 
@@ -69,7 +69,8 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
                 }
             }
         }
-        v.text("prompt", "> ${app.draft}", body_st)
+        let draft: str = app.composer.draft.clone()
+        v.text("prompt", "> ${draft}", body_st)
         if app.status.len > 0u64 {
             v.text("status", app.status, dim_st)
         }

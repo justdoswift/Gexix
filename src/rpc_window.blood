@@ -98,7 +98,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         shell: gx_sidebar_for(opts),
         colors: gx_colors_for(opts.light),
         transcript: GxTranscript {},
-        draft: "",
+        composer: GxComposer {},
         status: "ready",
     }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
@@ -142,6 +142,30 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if ev.kind == ui.engine.EV_QUIT {
                 open = false
                 break
+            }
+            if ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_KEY {
+                let code: i32 = if ev.kind == ui.engine.EV_KEY { ev.a } else { ev.b }
+                let edit: GxEdit = gx_edit_for_event(ev.kind, ev.a, ev.b)
+                let _ = code
+                let sent_now: Option<str> = app.composer.apply(edit)
+                dirty = true
+                match sent_now {
+                    .Some(text) => {
+                        app.transcript.push_user(text.clone())
+                        let line: str = gx_encode_prompt(text)
+                        let res: Result<(), std.sys.IoError> = try {
+                            GxRpc.send_line(mut rpc, line)?
+                            .Ok(())
+                        } catch {
+                            err => .Err(err),
+                        }
+                        match move res {
+                            .Ok(_) => app.status = "sent",
+                            .Err(_) => app.status = "send failed",
+                        }
+                    }
+                    .None => {},
+                }
             }
         }
         if !open {

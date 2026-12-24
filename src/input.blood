@@ -1,0 +1,128 @@
+/// The prompt composer: the text being typed before Enter sends it.
+namespace gexix
+
+/// What one host event asks the composer to do.
+pub enum GxEdit {
+    /// Insert printable text (a character, an IME commit, or a paste).
+    Insert { text: str },
+    Backspace,
+    /// Enter: hand the draft to the caller and clear it.
+    Submit,
+    /// Escape: drop the draft.
+    Cancel,
+    /// Anything else; the caller ignores it.
+    Ignore,
+}
+
+/// A single-line prompt buffer.
+pub struct GxComposer {
+    pub draft: str = "",
+}
+
+/// The draft without surrounding whitespace; empty means "nothing to send".
+pub fn GxComposer.ready(c: GxComposer) -> str {
+    c.draft.trim().clone()
+}
+
+/// Appends the text one character at a time. ASCII control bytes are dropped so a
+/// paste cannot inject newlines, and whole UTF-8 sequences are appended so no
+/// partial scalar ever lands in the draft.
+pub fn GxComposer.insert(mut c: GxComposer, text: str) {
+    let i: u64 = 0u64
+    while i < text.len {
+        // Step forward to the next character boundary; the first byte of a
+        // multi-byte scalar is followed by zero or more continuation bytes.
+        let next: u64 = i + 1u64
+        while next < text.len && !text.is_char_boundary(next) {
+            next += 1u64
+        }
+        let b: u8 = text.byte(i)
+        let ascii: bool = b < 128u8
+        if !ascii || (b >= 32u8 && b != 127u8) {
+            c.draft.push(text[i..next].clone())
+        }
+        i = next
+    }
+}
+
+/// Removes the last character, respecting UTF-8 boundaries.
+pub fn GxComposer.backspace(mut c: GxComposer) {
+    let n: u64 = c.draft.len
+    if n == 0u64 {
+        return
+    }
+    let at: u64 = c.draft.floor_char_boundary(n - 1u64)
+    let kept: str = c.draft[0..at].clone()
+    c.draft = kept
+}
+
+/// Clears the draft.
+pub fn GxComposer.clear(mut c: GxComposer) {
+    c.draft = ""
+}
+
+/// Applies one edit, returning the text to send when the edit submits.
+pub fn GxComposer.apply(mut c: GxComposer, edit: GxEdit) -> Option<str> {
+    match edit {
+        .Insert { text } => {
+            c.insert(text)
+            .None
+        }
+        .Backspace => {
+            c.backspace()
+            .None
+        }
+        .Submit => {
+            let text: str = c.ready()
+            c.clear()
+            if text.len == 0u64 {
+                .None
+            } else {
+                .Some(text)
+            }
+        }
+        .Cancel => {
+            c.clear()
+            .None
+        }
+        .Ignore => .None,
+    }
+}
+
+/// Maps a host key code to an edit.
+pub fn gx_edit_for_key(code: i32) -> GxEdit {
+    if code == 13i32 {
+        return .Submit
+    }
+    if code == 27i32 {
+        return .Cancel
+    }
+    if code == 127i32 {
+        return .Backspace
+    }
+    .Ignore
+}
+
+/// One Unicode scalar as owned text, for inserting a typed character.
+pub fn gx_char_text(code: u32) -> str {
+    let b: std.text.Builder = std.text.Builder.new()
+    b.push_char(std.text.Char(code))
+    b.finish()
+}
+
+/// The edit a host event asks for: printable text inserts, named keys act.
+/// Returns `.Ignore` for anything the composer does not consume.
+pub fn gx_edit_for_event(kind: u32, a: i32, b: i32) -> GxEdit {
+    let key_kind: u32 = 7u32
+    let text_kind: u32 = 8u32
+    if kind == key_kind {
+        return gx_edit_for_key(a)
+    }
+    if kind == text_kind && b > 0i32 {
+        let code: u32 = b.to_u32()
+        if code >= 32u32 && code != 127u32 {
+            return .Insert { text: gx_char_text(code) }
+        }
+    }
+    .Ignore
+}
