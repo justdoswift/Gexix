@@ -1,0 +1,66 @@
+/// Tests for the JSONL line splitter and a real round trip through a child process.
+namespace gexix
+
+test "splits complete lines and keeps the partial tail" {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(256u64)
+    buf.push_str("one\ntwo\nthr")
+    let out: Vec<str> = Vec.new<str>()
+    let n: u64 = gx_take_lines(mut buf, mut out)
+    assert n == 2u64
+    assert out.len() == 2u64
+    assert (out.get(0u64) ?? "") == "one"
+    assert (out.get(1u64) ?? "") == "two"
+    assert (buf.to_str() ?? "") == "thr"
+}
+
+test "a trailing CRLF is stripped" {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    buf.push_str("hello\r\n")
+    let out: Vec<str> = Vec.new<str>()
+    let n: u64 = gx_take_lines(mut buf, mut out)
+    assert n == 1u64
+    assert (out.get(0u64) ?? "") == "hello"
+    assert buf.len() == 0u64
+}
+
+test "empty lines are kept, an unterminated tail is not" {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    buf.push_str("a\n\nb\npartial")
+    let out: Vec<str> = Vec.new<str>()
+    let n: u64 = gx_take_lines(mut buf, mut out)
+    assert n == 3u64
+    assert (out.get(0u64) ?? "x") == "a"
+    assert (out.get(1u64) ?? "x") == ""
+    assert (out.get(2u64) ?? "x") == "b"
+    assert (buf.to_str() ?? "") == "partial"
+}
+
+test "a real child round trip carries JSON lines both ways" {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.os.Libc,
+        std.tasks.Tasks = std.tasks.PoolTasks,
+    } {
+        let args: Vec<str> = Vec.new<str>()
+        let rpc: GxRpc = GxRpc.open("/bin/cat", args, "/tmp") ?? {
+            assert false
+            return
+        }
+        let lines: Vec<str> = Vec.new<str>()
+        rpc.send_line("{\"type\":\"get_state\",\"id\":\"1\"}") ?? {
+            assert false
+        }
+        let got: u64 = rpc.poll(mut lines, 2_000_000_000u64) ?? 0u64
+        assert got == 1u64
+        let line: str = lines.get(0u64) ?? ""
+        assert std.text.contains(line, "get_state")
+        let env: GxEnvelope = std.json.decode<GxEnvelope>(line) ?? GxEnvelope {}
+        assert env.type == "get_state"
+        assert env.id == "1"
+        let _ = rpc.close()
+    }
+}

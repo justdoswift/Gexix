@@ -1,0 +1,64 @@
+/// RPC payload shapes Gexix reads from sweet-go over JSONL.
+namespace gexix
+
+/// One model entry from `get_state` / `get_available_models`.
+@derive(std.Json)
+pub struct GxModel {
+    pub id: str = ""
+    pub name: str = ""
+    pub provider: str = ""
+}
+
+/// The subset of `get_state` the UI renders.
+@derive(std.Json)
+pub struct GxState {
+    pub isStreaming: bool = false
+    pub messageCount: u64 = 0u64
+    pub thinkingLevel: str = ""
+    pub sessionId: str = ""
+    pub model: Option<GxModel> = .None
+}
+
+/// `data` of `get_available_models`.
+@derive(std.Json)
+pub struct GxModelsPayload {
+    pub models: Vec<GxModel> = Vec.new<GxModel>()
+}
+
+/// `data` of `get_available_thinking_levels`.
+@derive(std.Json)
+pub struct GxLevelsPayload {
+    pub levels: Vec<str> = Vec.new<str>()
+}
+
+/// A whole `get_state` response line (envelope fields plus `data`).
+@derive(std.Json)
+pub struct GxStateFrame {
+    pub success: bool = false
+    pub command: str = ""
+    pub data: GxState = GxState {}
+}
+
+/// A whole `get_available_models` response line.
+@derive(std.Json)
+pub struct GxModelsFrame {
+    pub success: bool = false
+    pub data: GxModelsPayload = GxModelsPayload {}
+}
+
+/// A whole `get_available_thinking_levels` response line.
+@derive(std.Json)
+pub struct GxLevelsFrame {
+    pub success: bool = false
+    pub data: GxLevelsPayload = GxLevelsPayload {}
+}
+
+/// The envelope every frame carries, whatever its kind.
+@derive(std.Json)
+pub struct GxEnvelope {
+    pub type: str = ""
+    pub id: str = ""
+    pub command: str = ""
+    pub success: bool = false
+    pub error: str = ""
+}

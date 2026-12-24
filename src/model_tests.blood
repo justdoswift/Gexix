@@ -1,0 +1,46 @@
+/// Parsing tests against frames captured from a real `sweet-go --mode rpc` child.
+/// The fixture lives in `testdata/rpc-frames.jsonl`.
+namespace gexix
+
+test "decodes a real get_state frame" {
+    let line: str = "{\"command\": \"get_state\", \"data\": {\"autoCompactionEnabled\": false, \"followUpMode\": \"one-at-a-time\", \"isCompacting\": false, \"isStreaming\": false, \"messageCount\": 0, \"model\": {\"id\": \"probe-model\", \"name\": \"Probe\", \"provider\": \"probe\", \"api\": \"openai-completions\", \"baseUrl\": \"http://127.0.0.1:1/v1\", \"contextWindow\": 100000, \"maxTokens\": 4096, \"input\": [\"text\"], \"cost\": {\"input\": 0, \"output\": 0, \"cacheRead\": 0, \"cacheWrite\": 0, \"total\": 0}}, \"pendingMessageCount\": 0, \"sessionFile\": \"\", \"sessionId\": \"9ada2905-9146-b3f2-7c1f-279270440c5d\", \"steeringMode\": \"all\", \"thinkingLevel\": \"off\"}, \"id\": \"1\", \"success\": true, \"type\": \"response\"}"
+    let frame: GxStateFrame = std.json.decode<GxStateFrame>(line) ?? GxStateFrame {}
+    assert frame.success
+    assert frame.command == "get_state"
+    assert frame.data.thinkingLevel == "off"
+    assert frame.data.messageCount == 0u64
+    assert frame.data.isStreaming == false
+    assert frame.data.sessionId.len > 0u64
+    match frame.data.model {
+        .Some(m) => {
+            assert m.id == "probe-model"
+            assert m.provider == "probe"
+            assert m.name == "Probe"
+        }
+        .None => assert false,
+    }
+}
+
+test "decodes a real get_available_models frame" {
+    let line: str = "{\"command\": \"get_available_models\", \"data\": {\"models\": [{\"id\": \"probe-model\", \"name\": \"Probe\", \"provider\": \"probe\", \"api\": \"openai-completions\", \"baseUrl\": \"http://127.0.0.1:1/v1\", \"contextWindow\": 100000, \"maxTokens\": 4096, \"input\": [\"text\"], \"cost\": {\"input\": 0, \"output\": 0, \"cacheRead\": 0, \"cacheWrite\": 0, \"total\": 0}}]}, \"id\": \"2\", \"success\": true, \"type\": \"response\"}"
+    let frame: GxModelsFrame = std.json.decode<GxModelsFrame>(line) ?? GxModelsFrame {}
+    assert frame.success
+    assert frame.data.models.len() == 1u64
+    assert (frame.data.models.get(0u64) ?? GxModel {}).id == "probe-model"
+}
+
+test "decodes the error frame for an unknown command" {
+    let line: str = "{\"command\": \"bogus_command\", \"error\": \"Unknown command: bogus_command\", \"id\": \"7\", \"success\": false, \"type\": \"response\"}"
+    let env: GxEnvelope = std.json.decode<GxEnvelope>(line) ?? GxEnvelope {}
+    assert env.success == false
+    assert env.command == "bogus_command"
+    assert std.text.contains(env.error, "Unknown command")
+}
+
+test "a payload missing optional fields still decodes" {
+    let line: str = "{\"success\":true}"
+    let frame: GxStateFrame = std.json.decode<GxStateFrame>(line) ?? GxStateFrame {}
+    assert frame.success
+    assert frame.data.messageCount == 0u64
+    assert frame.data.model is .None
+}

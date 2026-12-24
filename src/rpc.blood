@@ -1,0 +1,98 @@
+/// JSONL RPC client for `sweet-go --mode rpc`: one JSON line in, one line out.
+namespace gexix
+
+priv const gx_READ_BUF_CAP: u64 = 65_536u64
+
+/// A running `sweet-go` child plus the bytes read but not yet split into lines.
+pub struct GxRpc {
+    child: std.sys.IoChild,
+    buf: std.bytes.Bytes,
+    next_id: u64,
+}
+
+/// Spawns `program` with `args` in `cwd`, stdin/stdout piped for JSONL.
+pub fn GxRpc.open(program: str, args: Vec<str>, cwd: str) -> GxRpc
+    needs { std.sys.Process }
+    fails { std.sys.IoError }
+{
+    let cmd: std.sys.Command = std.sys.command(program)
+    for a in args {
+        cmd.args.push(a.clone())
+    }
+    cmd.cwd = cwd.clone()
+    let child: std.sys.IoChild = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    GxRpc { child: move child, buf: std.bytes.Bytes.with_capacity(gx_READ_BUF_CAP), next_id: 1u64 }
+}
+
+/// Allocates the next request id.
+pub fn GxRpc.take_id(mut r: GxRpc) -> u64 {
+    let id: u64 = r.next_id
+    r.next_id += 1u64
+    id
+}
+
+/// Writes one already-encoded JSON line, appending the newline.
+pub fn GxRpc.send_line(mut r: GxRpc, line: str) fails { std.sys.IoError } {
+    r.child.write_all(line)?
+    r.child.write_all("\n")?
+}
+
+/// Reads what the child has ready and appends every complete line to `out`.
+/// A partial trailing line stays buffered for the next call.
+pub fn GxRpc.poll(mut r: GxRpc, mut out: Vec<str>, wait_ns: u64) -> u64
+    fails { std.sys.IoError }
+{
+    let got: u64 = r.child.read_stdout_within(mut r.buf, wait_ns)?
+    if got == 0u64 {
+        return 0u64
+    }
+    gx_take_lines(mut r.buf, mut out)
+}
+
+/// The child's pid (`0` once reaped).
+pub fn GxRpc.pid(r: GxRpc) -> u32 {
+    std.sys.IoChild.pid(r.child)
+}
+
+/// Closes stdin and reaps the child, returning the pid it ran as.
+pub fn GxRpc.close(move r: GxRpc) -> u32 needs { std.sys.Process } {
+    let child: std.sys.IoChild = move r.child
+    let pid: u32 = std.sys.IoChild.pid(child)
+    let reaped: Result<std.sys.Output, std.sys.IoError> = try {
+        .Ok(std.sys.IoChild.close(move child)?)
+    } catch {
+        err => .Err(err),
+    }
+    let _ = reaped
+    pid
+}
+
+/// Kills the child's process group and reaps it.
+pub fn GxRpc.abort(move r: GxRpc) needs { std.sys.Process } {
+    let child: std.sys.IoChild = move r.child
+    std.sys.IoChild.abort(move child)
+}
+
+/// Splits every complete LF-terminated line out of `buf`, keeping the partial tail.
+/// A trailing CR is stripped so CRLF output reads the same as LF output.
+pub fn gx_take_lines(mut buf: std.bytes.Bytes, mut out: Vec<str>) -> u64 {
+    let view: [u8] = buf.view_of()
+    let at: u64 = 0u64
+    let count: u64 = 0u64
+    let running: bool = true
+    while running && at < view.len {
+        let nl: u64 = std.bytes.find_byte(view, at, view.len, 10u8)
+        if nl >= view.len {
+            running = false
+        } else {
+            let end: u64 = if nl > at && view[nl - 1u64] == 13u8 { nl - 1u64 } else { nl }
+            out.push(std.text.from_utf8_lossy(view[at..end]))
+            at = nl + 1u64
+            count += 1u64
+        }
+    }
+    if at > 0u64 {
+        buf.consume(at)
+    }
+    count
+}

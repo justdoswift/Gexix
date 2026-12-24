@@ -11,6 +11,8 @@ pub struct GxOptions {
     pub args: Vec<str> = Vec.new<str>()
     pub cwd: str = ""
     pub title: str = "Gexix"
+    /// `--rpc-probe` runs the JSONL RPC check instead of opening a window.
+    pub probe: bool = false
 }
 
 /// Flags: --sweet <path>, --dir <path>, --title <text>, --shot <png>; anything after -- goes to Sweet.
@@ -35,6 +37,9 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
         } else if w == "--shot" && has_next {
             shot = .Some(words.get(i + 1u64) ?? "gexix.png")
             i += 2u64
+        } else if w == "--rpc-probe" {
+            opts.probe = true
+            i += 1u64
         } else if w == "--" {
             i += 1u64
             while i < words.len() {
@@ -324,8 +329,12 @@ priv fn gx_pump_pty(
 
 /// Entry: dispatches to the offscreen capture or the live window.
 pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Process }
 {
+    if opts.probe {
+        let dir: str = if opts.cwd.len() > 0u64 { opts.cwd.clone() } else { "." }
+        return run_probe(opts.program, dir)
+    }
     match shot {
         .Some(path) => run_shot(opts, font_size_pt, path),
         .None => run_window(opts, font_size_pt, event_cap),
