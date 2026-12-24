@@ -1,0 +1,27 @@
+namespace gexix
+
+test "md.to_ansi produces styled text for bold and code" {
+    let src: str = "# Title\n\nSome **bold** and `code` text.\n"
+    let out: str = md.to_ansi(src, 60u64)
+    assert out.len > 0u64
+    // ESC starts every SGR sequence; styled markdown must emit at least one.
+    assert out.contains("\u{1b}[")
+    // The visible words survive.
+    assert out.contains("Title")
+    assert out.contains("bold")
+    assert out.contains("code")
+}
+
+test "md.to_ansi keeps plain prose free of markup characters" {
+    let src: str = "plain words with no markup\n"
+    let out: str = md.to_ansi(src, 60u64)
+    assert out.contains("plain words with no markup")
+    assert !out.contains("**")
+}
+
+test "md.to_ansi renders list bullets" {
+    let src: str = "- one\n- two\n"
+    let out: str = md.to_ansi(src, 60u64)
+    assert out.contains("one")
+    assert out.contains("two")
+}

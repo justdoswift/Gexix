@@ -1,0 +1,87 @@
+/// Event reduction tests. The frames mirror what sweet-go emits in rpc mode.
+namespace gexix
+
+priv fn gx_feed(mut t: GxTranscript, line: str, ix: u64) -> u64 fails { std.json.Bad } {
+    gx_apply_event(mut t, line, ix)?
+}
+
+test "text deltas accumulate into one assistant turn" {
+    let t: GxTranscript = GxTranscript {}
+    t.push_user("hi")
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    assert ix != NO_INDEX
+    ix = gx_feed(mut t, "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hello\"}}", ix) ?? NO_INDEX
+    ix = gx_feed(mut t, "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\" world\"}}", ix) ?? NO_INDEX
+    assert t.messages.len() == 2u64
+    let m: GxMessage = t.messages[1u64]
+    assert m.role is GxRole.Assistant
+    assert m.text == "Hello world"
+    assert m.streaming
+}
+
+test "thinking deltas stay out of the answer text" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    ix = gx_feed(mut t, "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"thinking_delta\",\"delta\":\"pondering\"}}", ix) ?? NO_INDEX
+    ix = gx_feed(mut t, "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"answer\"}}", ix) ?? NO_INDEX
+    let _ = ix
+    let m: GxMessage = t.messages[0u64]
+    assert m.thinking == "pondering"
+    assert m.text == "answer"
+}
+
+test "message_end replaces the preview with the complete content" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    ix = gx_feed(mut t, "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"par\"}}", ix) ?? NO_INDEX
+    // The provider can rewrite the text on completion; content wins over the deltas.
+    let ix2: u64 = gx_feed(mut t, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"complete answer\"}]}}", ix) ?? NO_INDEX
+    assert ix2 == NO_INDEX
+    let m: GxMessage = t.messages[0u64]
+    assert m.text == "complete answer"
+    assert !m.streaming
+}
+
+test "string content and block content both read" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    let _ = gx_feed(mut t, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":\"plain string\"}}", ix) ?? NO_INDEX
+    assert t.messages[0u64].text == "plain string"
+}
+
+test "an errored turn is marked with its reason" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    let _ = gx_feed(mut t, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\",\"errorMessage\":\"boom\"}}", ix) ?? NO_INDEX
+    let m: GxMessage = t.messages[0u64]
+    assert m.failed
+    assert m.error_text == "boom"
+    assert !m.streaming
+}
+
+test "agent_end closes the open turn" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    let after: u64 = gx_feed(mut t, "{\"type\":\"agent_end\",\"willRetry\":false}", ix) ?? NO_INDEX
+    assert after == NO_INDEX
+    assert !t.messages[0u64].streaming
+}
+
+test "unknown events are ignored" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"some_future_event\",\"payload\":1}", NO_INDEX) ?? NO_INDEX
+    assert ix == NO_INDEX
+    assert t.messages.len() == 0u64
+}
+
+test "streaming_index finds the open turn and stops at a closed one" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    assert ix == 0u64
+    match t.streaming_index() {
+        .Some(found) => assert found == 0u64,
+        .None => assert false,
+    }
+    let _ = gx_feed(mut t, "{\"type\":\"agent_end\"}", ix) ?? NO_INDEX
+    assert t.streaming_index() is .None
+}

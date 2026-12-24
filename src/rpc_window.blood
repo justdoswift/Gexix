@@ -1,0 +1,196 @@
+/// The RPC-driven window: sweet-go on a pipe, its events reduced into a transcript.
+namespace gexix
+
+priv const gx_RPC_POLL_NS: u64 = 16_000_000u64
+/// Offscreen captures run at least this long so the first deltas land.
+priv const gx_RPC_SHOT_MIN_NS: u64 = 900_000_000u64
+/// ...and at most this long when a turn never settles.
+priv const gx_RPC_SHOT_BUDGET_NS: u64 = 8_000_000_000u64
+
+/// Encodes one JSONL command line for the RPC channel.
+pub fn gx_encode_prompt(text: str) -> str {
+    let quoted: str = std.json.encode<str>(text)
+    "{\"type\":\"prompt\",\"message\":${quoted}}"
+}
+
+/// Feeds every complete line the RPC channel has ready into `t`.
+priv fn gx_pump_rpc(mut rpc: GxRpc, mut t: GxTranscript, mut ix: u64) -> u64
+    needs { std.os.Libc }
+{
+    let lines: Vec<str> = Vec.new<str>()
+    let read: Result<u64, std.sys.IoError> = try {
+        .Ok(GxRpc.poll(mut rpc, mut lines, gx_RPC_POLL_NS)?)
+    } catch {
+        err => .Err(err),
+    }
+    match move read {
+        .Ok(_n) => {},
+        .Err(_) => return ix,
+    }
+    let open_ix: u64 = ix
+    for i in 0..lines.len() {
+        let line: str = lines.get(i) ?? ""
+        let applied: Option<u64> = try {
+            .Some(gx_apply_event(mut t, line, open_ix)?)
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+        match applied {
+            .Some(next) => open_ix = next,
+            .None => {},
+        }
+    }
+    open_ix
+}
+
+/// Opens a window driven by the RPC channel instead of a PTY.
+pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64) -> u8
+    needs { ui.WindowHost, std.sys.Process, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Env }
+{
+    let headless: bool = shot is .Some(_)
+    let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+    let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0
+    let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0
+    let mode: ui.SurfaceMode = if headless {
+        ui.SurfaceMode.Headless {}
+    } else {
+        ui.SurfaceMode.Standard { start_hidden: true }
+    }
+    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, ui.tokens.Theme.Dark, mode)
+    if !sh.is_open() {
+        return 2u8
+    }
+    defer sh.close()
+
+    let fonts: GxFonts = gx_bind_fonts(mut sh)
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, false)
+    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
+    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
+        sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
+    }
+    if !headless {
+        sh.set_visible(true)
+    }
+
+    let args: Vec<str> = Vec.new<str>()
+    args.push("--mode")
+    args.push("rpc")
+    args.push("--no-session")
+    for a in opts.args {
+        args.push(a.clone())
+    }
+    let cwd: str = if opts.cwd.len > 0u64 { opts.cwd.clone() } else { "." }
+    let opened: Result<GxRpc, std.sys.IoError> = try {
+        .Ok(GxRpc.open(opts.program, args, cwd)?)
+    } catch {
+        err => .Err(err),
+    }
+    let rpc: GxRpc = match move opened {
+        .Ok(r) => r,
+        .Err(_) => {
+            gx_log("gexix: cannot spawn the RPC channel\n")
+            return 1u8
+        }
+    }
+
+    let app: GxRpcApp = GxRpcApp {
+        shell: gx_sidebar_for(opts),
+        colors: gx_colors_for(opts.light),
+        transcript: GxTranscript {},
+        draft: "",
+        status: "ready",
+    }
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
+    scene.prefer(.Instant)
+    let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(
+        event_cap,
+        ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 },
+    )
+    let open_ix: u64 = NO_INDEX
+    let open: bool = true
+
+    if opts.prompt.len > 0u64 {
+        app.transcript.push_user(opts.prompt.clone())
+        let line: str = gx_encode_prompt(opts.prompt)
+        let sent: Result<(), std.sys.IoError> = try {
+            GxRpc.send_line(mut rpc, line)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move sent {
+            .Ok(_n) => {},
+            .Err(_) => app.status = "send failed",
+        }
+    }
+
+    let start_ns: u64 = std.sys.Clock.now()
+    let dirty: bool = true
+    let presented: bool = false
+    while open {
+        let now_ns: u64 = std.sys.Clock.now()
+        let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
+        // Offscreen capture stops as soon as it has a frame and some output.
+        if headless && presented && (open_ix == NO_INDEX || elapsed >= gx_RPC_SHOT_BUDGET_NS) {
+            open = false
+        }
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
+        let count: u64 = sh.poll(16u64, mut into)
+        for i in 0..count {
+            let ev: ui.engine.HostEvent = ev_buf.get(i)
+            if ev.kind == ui.engine.EV_QUIT {
+                open = false
+                break
+            }
+        }
+        if !open {
+            break
+        }
+        let before: u64 = app.transcript.messages.len()
+        open_ix = gx_pump_rpc(mut rpc, mut app.transcript, mut open_ix)
+        if app.transcript.messages.len() != before {
+            dirty = true
+        }
+        // Keep feeding for a while so the first deltas land before capturing.
+        if headless && !presented && elapsed < gx_RPC_SHOT_MIN_NS {
+            dirty = true
+        }
+        // Either the reducer or the transcript says a turn is still streaming.
+        let streaming: bool = open_ix != NO_INDEX || app.transcript.streaming_index() is .Some(_)
+        if dirty || streaming {
+            dirty = false
+            scene.invalidate()
+            let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw_rpc)
+            if !(kind is ui.engine.FrameKind.Idle) {
+                if headless {
+                    let _ = sh.present_offscreen(mut scene, kind, false)
+                } else {
+                    let _ = sh.present(mut scene, kind, true)
+                }
+            }
+            presented = true
+        }
+    }
+
+    // Offscreen runs still owe the caller a frame and a PNG.
+    let wrote: bool = true
+    match shot {
+        .Some(path) => {
+            scene.invalidate()
+            let final_kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw_rpc)
+            if !(final_kind is ui.engine.FrameKind.Idle) {
+                let _ = sh.present_offscreen(mut scene, final_kind, false)
+            }
+            wrote = sh.screenshot(path)
+        }
+        .None => {},
+    }
+
+    let _ = GxRpc.close(move rpc)
+    scene.close()
+    if !wrote {
+        return 3u8
+    }
+    0u8
+}

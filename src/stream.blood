@@ -1,0 +1,200 @@
+/// The message stream a session shows: user turns, assistant text, tool calls.
+/// Shaped after sweet-go's JSONL events, reduced into a flat list the UI draws.
+namespace gexix
+
+/// What a message in the transcript is.
+@derive(Eq, Copy)
+pub enum GxRole {
+    User,
+    Assistant,
+    Tool,
+}
+
+/// One tool invocation and what came back.
+pub struct GxToolCall {
+    pub id: str = ""
+    pub name: str = ""
+    /// Rendered argument summary, already flattened for one line.
+    pub args: str = ""
+    /// Result text (or the error text when `is_error`).
+    pub result: str = ""
+    pub is_error: bool = false,
+    /// How long the tool took, in milliseconds, when the event reported it.
+    pub duration_ms: u64 = 0u64,
+    pub started: bool = false,
+    pub finished: bool = false,
+}
+
+/// One transcript entry.
+pub struct GxMessage {
+    pub role: GxRole = .User,
+    /// Markdown source for user and assistant turns.
+    pub text: str = ""
+    /// Reasoning text for an assistant turn, shown dimmed and collapsed.
+    pub thinking: str = ""
+    /// Set while the assistant is still streaming into this message.
+    pub streaming: bool = false,
+    /// The turn ended with an error; `error_text` says what.
+    pub failed: bool = false,
+    pub error_text: str = ""
+}
+
+/// The whole transcript plus the tools that ran alongside it.
+pub struct GxTranscript {
+    pub messages: Vec<GxMessage> = Vec.new<GxMessage>(),
+    pub tools: Vec<GxToolCall> = Vec.new<GxToolCall>(),
+}
+
+/// Appends a user turn.
+pub fn GxTranscript.push_user(mut t: GxTranscript, move text: str) {
+    t.messages.push(GxMessage { role: .User, text: move text })
+}
+
+/// Starts an assistant turn and returns its index.
+pub fn GxTranscript.begin_assistant(mut t: GxTranscript) -> u64 {
+    t.messages.push(GxMessage { role: .Assistant, streaming: true })
+    t.messages.len() - 1u64
+}
+
+/// The index of the assistant turn currently streaming, if any.
+pub fn GxTranscript.streaming_index(t: GxTranscript) -> Option<u64> {
+    let i: u64 = t.messages.len()
+    while i > 0u64 {
+        i -= 1u64
+        let m: GxMessage = t.messages[i]
+        if m.role is GxRole.Assistant {
+            if m.streaming {
+                return .Some(i)
+            }
+            return .None
+        }
+    }
+    .None
+}
+
+/// The `type` of a JSONL event line, or empty when the line is not an object.
+pub fn gx_event_type(line: str) -> str fails { std.json.Bad } {
+    let c: std.json.Cursor = std.json.Cursor.new(line)
+    c.opt_str("type")? ?? ""
+}
+
+/// Reads the `assistantMessageEvent` sub-object's type and delta.
+priv fn gx_assistant_delta(mut ev: std.json.Cursor) -> (str, str) fails { std.json.Bad } {
+    let sub: Option<std.json.Cursor> = ev.opt_field("assistantMessageEvent")?
+    match sub {
+        .Some(s) => {
+            let kind: str = s.opt_str("type")? ?? ""
+            let delta: str = s.opt_str("delta")? ?? ""
+            (kind, delta)
+        }
+        .None => ("", ""),
+    }
+}
+
+/// Appends `delta` to the streaming assistant turn, starting one if none is open.
+priv fn gx_apply_delta(mut t: GxTranscript, kind: str, delta: str, mut open_ix: u64) -> u64 {
+    let is_text: bool = kind == "text_delta" || kind == "text_end"
+    let is_think: bool = kind == "thinking_delta" || kind == "thinking_end"
+    if !is_text && !is_think {
+        return open_ix
+    }
+    let ix: u64 = if open_ix == NO_INDEX { t.begin_assistant() } else { open_ix }
+    let m: GxMessage = t.messages[ix]
+    if is_text {
+        m.text.push(delta)
+    } else {
+        m.thinking.push(delta)
+    }
+    t.messages[ix] = m
+    ix
+}
+
+/// Sentinel for "no assistant turn is open".
+pub const NO_INDEX: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
+
+/// Applies one event line to `t`. Returns the index of the open assistant turn.
+/// Unknown event types are ignored so a newer sweet-go event never breaks the UI.
+pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails { std.json.Bad } {
+    let ev: std.json.Cursor = std.json.Cursor.new(line)
+    let kind: str = ev.opt_str("type")? ?? ""
+    let ix: u64 = open_ix
+    if kind == "message_update" {
+        let (sub_kind, delta) = gx_assistant_delta(mut ev)?
+        ix = gx_apply_delta(mut t, sub_kind, delta, mut ix)
+    } else if kind == "message_start" {
+        let msg: Option<std.json.Cursor> = ev.opt_field("message")?
+        match msg {
+            .Some(m) => {
+                let role: str = m.opt_str("role")? ?? ""
+                if role == "assistant" {
+                    ix = t.begin_assistant()
+                }
+            }
+            .None => {},
+        }
+    } else if kind == "message_end" {
+        let msg: Option<std.json.Cursor> = ev.opt_field("message")?
+        match msg {
+            .Some(m) => {
+                let role: str = m.opt_str("role")? ?? ""
+                if role == "assistant" {
+                    // The authoritative text arrives here; the deltas were only a preview.
+                    let ix_now: u64 = ix
+                    if ix_now != NO_INDEX {
+                        // Copy the entry out so it can be edited, then write it back.
+                        let cur: GxMessage = t.messages[ix_now].clone()
+                        // A missing content reads as empty, which never overwrites the delta text.
+                        let cc: std.json.Cursor = m.opt_field("content")? ?? std.json.Cursor.new("\"\"")
+                        let complete: str = gx_content_text(mut cc)?
+                        if complete.len > 0u64 {
+                            cur.text = complete
+                        }
+                        cur.streaming = false
+                        let stop: str = m.opt_str("stopReason")? ?? ""
+                        if stop == "error" {
+                            cur.failed = true
+                            cur.error_text = m.opt_str("errorMessage")? ?? ""
+                        }
+                        t.messages[ix_now] = cur
+                    }
+                    ix = NO_INDEX
+                }
+            }
+            .None => {},
+        }
+    } else if kind == "agent_end" || kind == "turn_end" {
+        if ix != NO_INDEX {
+            let cur: GxMessage = t.messages[ix]
+            cur.streaming = false
+            t.messages[ix] = cur
+            ix = NO_INDEX
+        }
+    }
+    ix
+}
+
+/// Text of a `content` value that is a string or a block array.
+pub fn gx_content_text(mut c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let k: std.json.Kind = c.kind()?
+    match k {
+        .Str => c.as_str()?,
+        .Array => {
+            let out: str = ""
+            let going: bool = true
+            while going {
+                let next: Option<std.json.Cursor> = c.next_elem()?
+                match next {
+                    .Some(block) => {
+                        let ty: str = block.opt_str("type")? ?? ""
+                        if ty == "text" {
+                            out.push(block.opt_str("text")? ?? "")
+                        }
+                    }
+                    .None => going = false,
+                }
+            }
+            out
+        }
+        _ => "",
+    }
+}

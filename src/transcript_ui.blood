@@ -1,0 +1,82 @@
+/// Draws a transcript inside the shell: one block per message, role above body.
+namespace gexix
+
+/// What the RPC-mode window draws.
+pub struct GxRpcApp {
+    pub shell: GxShell = GxShell {},
+    pub colors: GxColors = GxColors.dark(),
+    pub transcript: GxTranscript = GxTranscript {},
+    /// The prompt being typed, before Enter sends it.
+    pub draft: str = "",
+    pub status: str = "",
+}
+
+/// The label a message block starts with.
+pub fn gx_role_label(role: GxRole) -> str {
+    match role {
+        .User => "you",
+        .Assistant => "assistant",
+        .Tool => "tool",
+    }
+}
+
+/// Body text for one message: the answer, or the error when the turn failed.
+pub fn gx_message_body(m: GxMessage) -> str {
+    if m.failed {
+        if m.error_text.len > 0u64 {
+            return "error: ${m.error_text}"
+        }
+        return "error"
+    }
+    if m.text.len > 0u64 {
+        return m.text.clone()
+    }
+    if m.streaming {
+        return "..."
+    }
+    ""
+}
+
+/// The scrolling body: one block per message plus the prompt line.
+priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
+    let colors: GxColors = app.colors
+    v.col("transcript", ui.Box { style: v.style(ui.Style { pad: ui.Insets.all(16.0) }), w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+        let head_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.muted),
+            font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD),
+        })
+        let body_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+        })
+        let dim_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.subtle),
+            font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+        })
+        for i in 0..app.transcript.messages.len() {
+            let m: GxMessage = app.transcript.messages[i].clone()
+            let head: str = gx_role_label(m.role)
+            let body: str = gx_message_body(m)
+            let think: str = m.thinking.clone()
+            let show_think: bool = think.len > 0u64
+            v.col("msg_${i}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                v.text("msg_head_${i}", head, head_st)
+                if show_think {
+                    v.text("msg_think_${i}", think, dim_st)
+                }
+                if body.len > 0u64 {
+                    v.text("msg_body_${i}", body, body_st)
+                }
+            }
+        }
+        v.text("prompt", "> ${app.draft}", body_st)
+        if app.status.len > 0u64 {
+            v.text("status", app.status, dim_st)
+        }
+    }
+}
+
+/// Draws the RPC window: the shell, with the transcript as the pane body.
+pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
+    gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)
+}
