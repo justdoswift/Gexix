@@ -1,0 +1,14 @@
+/// Gexix: a Blood-written native terminal that hosts Sweet in a PTY.
+/// Dependency list mirrors apps/bterm in the Blood repository.
+Package {
+    name: "gexix"
+    src: "src"
+    entry: "gexix.main"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.terminal", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "vt" }
+        Dep { name: "pty", allow_ffi: true }
+    ]
+}

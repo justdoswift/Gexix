@@ -1,0 +1,25 @@
+/// Gexix entry point: one native window, one PTY running Sweet.
+namespace gexix
+
+priv const gx_FONT_SIZE_PT: f32 = 13.0
+priv const gx_EVENT_BUF_CAP: u64 = 32u64
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.FsSys,
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.os.Libc,
+        pty.PtySys,
+        ui.WindowHost,
+        std.tasks.Tasks = std.tasks.PoolTasks,
+    } {
+        std.sys.Process.ignore_sigpipe()
+        let words: Vec<str> = std.os.args()
+        let opts: GxOptions = parse_args(words)
+        run(opts, gx_FONT_SIZE_PT, gx_EVENT_BUF_CAP)
+    }
+}
