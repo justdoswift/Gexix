@@ -4,6 +4,7 @@ namespace gexix
 
 priv const gx_SHOT_BUDGET_NS: u64 = 8_000_000_000u64
 priv const gx_SHOT_SETTLE_NS: u64 = 900_000_000u64
+priv const gx_IME_BUF_CAP: u64 = 1024u64
 
 pub struct GxOptions {
     pub program: str = "sweet"
@@ -83,18 +84,18 @@ priv fn gx_scale(sh: ui.Window, headless: bool) -> f32 needs { ui.WindowHost } {
 /// Real cell metrics from the host's monospace face: ten ems give the advance, and the
 /// font's ascent/descent give the line box. Falls back to the built-in defaults when the
 /// host answers nothing (closed window, fontless stub).
-priv fn gx_metrics(sh: ui.Window, font_size_pt: f32, headless: bool) -> ui.terminal.CellMetrics
+priv fn gx_metrics(sh: ui.Window, face: u8, font_size_pt: f32, headless: bool) -> ui.terminal.CellMetrics
     needs { ui.WindowHost }
 {
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     let scale_factor: f32 = gx_scale(sh, headless)
-    let sample_w: f32 = sh.measure_text("MMMMMMMMMM", font_size_pt, ui.FACE_MONO, "")
+    let sample_w: f32 = sh.measure_text("MMMMMMMMMM", font_size_pt, face, "")
     let cell_w: f32 = if std.f32.is_finite(sample_w) && sample_w >= 20.0 {
         sample_w / 10.0
     } else {
         defaults.cell_w
     }
-    match sh.font_metrics(font_size_pt, ui.FACE_MONO) {
+    match sh.font_metrics(font_size_pt, face) {
         .Some(fm) => {
             if fm.valid() {
                 let raw_h: f32 = fm.line_h()
@@ -115,6 +116,95 @@ priv fn gx_metrics(sh: ui.Window, font_size_pt: f32, headless: bool) -> ui.termi
         }
         .None => ui.terminal.CellMetrics { cell_w, scale_factor, ..defaults },
     }
+}
+
+/// Font slots Gexix binds for the pane. `mono` is what the terminal draws with;
+/// the other three are the emphasis faces `view_pane` reaches for.
+@derive(Copy)
+pub struct GxFonts {
+    pub mono: u8 = ui.FACE_MONO
+    pub bold: u8 = ui.FACE_MONO
+    pub italic: u8 = ui.FACE_MONO
+    pub bold_italic: u8 = ui.FACE_MONO
+}
+
+/// Tries one PostScript or family name in `slot`; false when the host has no such face.
+priv fn gx_try_font(mut sh: ui.Window, slot: u8, spec: str, weight: u8) -> bool
+    needs { ui.WindowHost }
+{
+    sh.font(slot, spec, weight)
+}
+
+/// Binds a Nerd Font so private-use icons and CJK have a face to fall back to,
+/// then Menlo and SF Mono, and finally the built-in monospace face.
+pub fn gx_bind_fonts(mut sh: ui.Window) -> GxFonts needs { ui.WindowHost } {
+    let fonts: GxFonts = GxFonts {}
+    let reg_slot: u8 = ui.FACE_USER
+    if gx_try_font(mut sh, reg_slot, "CaskaydiaCoveNerdFont-Regular", 0u8)
+        || gx_try_font(mut sh, reg_slot, "CaskaydiaCove NF", 0u8)
+        || gx_try_font(mut sh, reg_slot, "JetBrainsMonoNL-Regular", 0u8)
+        || gx_try_font(mut sh, reg_slot, "JetBrains Mono NL", 0u8)
+        || gx_try_font(mut sh, reg_slot, "Menlo", 0u8)
+        || gx_try_font(mut sh, reg_slot, "SF Mono", 0u8)
+    {
+        fonts.mono = reg_slot
+    }
+    let bold_slot: u8 = ui.FACE_USER + 1u8
+    if gx_try_font(mut sh, bold_slot, "CaskaydiaCoveNerdFont-Bold", 0u8)
+        || gx_try_font(mut sh, bold_slot, "CaskaydiaCove NF", 3u8)
+        || gx_try_font(mut sh, bold_slot, "JetBrainsMonoNL-Bold", 0u8)
+        || gx_try_font(mut sh, bold_slot, "Menlo", 3u8)
+        || gx_try_font(mut sh, bold_slot, "SF Mono", 3u8)
+    {
+        fonts.bold = bold_slot
+    }
+    let it_slot: u8 = ui.FACE_USER + 2u8
+    if gx_try_font(mut sh, it_slot, "CaskaydiaCoveNerdFont-Italic", 0u8)
+        || gx_try_font(mut sh, it_slot, "JetBrainsMonoNL-Italic", 0u8)
+        || gx_try_font(mut sh, it_slot, "Menlo-Italic", 0u8)
+        || gx_try_font(mut sh, it_slot, "SFMono-RegularItalic", 0u8)
+    {
+        fonts.italic = it_slot
+    }
+    let bi_slot: u8 = ui.FACE_USER + 3u8
+    if gx_try_font(mut sh, bi_slot, "CaskaydiaCoveNerdFont-BoldItalic", 0u8)
+        || gx_try_font(mut sh, bi_slot, "JetBrainsMonoNL-BoldItalic", 0u8)
+        || gx_try_font(mut sh, bi_slot, "Menlo-BoldItalic", 0u8)
+        || gx_try_font(mut sh, bi_slot, "SFMono-BoldItalic", 0u8)
+    {
+        fonts.bold_italic = bi_slot
+    }
+    fonts
+}
+
+/// Applies `fonts` to the pane so emphasis runs use the bound faces.
+pub fn gx_apply_fonts(mut pane: ui.terminal.PaneState, fonts: GxFonts) {
+    pane.mono_face = fonts.mono
+    pane.bold_face = fonts.bold
+    pane.italic_face = fonts.italic
+    pane.bold_italic_face = fonts.bold_italic
+}
+
+/// Reads the IME text for one host event. Only preedit and commit events carry text;
+/// the window host stages it in a scratch buffer and hands back the byte count.
+priv fn gx_ime_text(sh: ui.Window, kind: u32, mut scratch: buf<u8>) -> str needs { ui.WindowHost } {
+    if kind != ui.engine.EV_PREEDIT && kind != ui.engine.EV_COMMIT {
+        return ""
+    }
+    let got: u64 = {
+        let dst: [u8] = std.buf.slice_u8_mut(mut scratch, 0u64, gx_IME_BUF_CAP)
+        if kind == ui.engine.EV_PREEDIT { sh.ime_preedit(mut dst) } else { sh.ime_commit(mut dst) }
+    }
+    if got == 0u64 {
+        return ""
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(got)
+    let i: u64 = 0u64
+    while i < got {
+        out.push_byte(scratch.get(i))
+        i += 1u64
+    }
+    out.into_str_lossy()
 }
 
 /// Converts a terminal palette colour into a view colour.
@@ -255,8 +345,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
     defer sh.close()
 
-    // Measure the real face, then size the window to whole cells so no row is half clipped.
-    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, font_size_pt, false)
+    // Bind the pane's faces first, then measure the face the terminal actually draws with,
+    // and size the window to whole cells so no row is half clipped.
+    let fonts: GxFonts = gx_bind_fonts(mut sh)
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, false)
     let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
     let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
@@ -267,6 +359,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let size: vt.GridSize = metrics.grid_for(win_w, win_h)
     let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
     pane.set_metrics(metrics, font_size_pt)
+    gx_apply_fonts(mut pane, fonts)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
     let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> = try {
@@ -288,6 +381,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         event_cap,
         ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 },
     )
+    let ime_buf: buf<u8> = std.buf.filled<u8>(gx_IME_BUF_CAP, 0u8)
     let tracker: ui.terminal.InputTracker = ui.terminal.InputTracker.new()
     let ctx: ui.terminal.InputContext = ui.terminal.InputContext {
         platform: ui.terminal.HostPlatform.current(),
@@ -305,8 +399,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 open = false
                 break
             }
+            let ime_text: str = gx_ime_text(sh, ev.kind, mut ime_buf)
             if ui.terminal.translate_host_event(
-                ev, app.pane.metrics, size, 0.0, 0.0, ctx, "", mut tracker,
+                ev, app.pane.metrics, size, 0.0, 0.0, ctx, ime_text, mut tracker,
             ) is .Some(inp) {
                 app.pane.handle_input(inp, now_ns, mut acts)
             }
@@ -347,7 +442,8 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     }
     defer sh.close()
 
-    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, font_size_pt, true)
+    let fonts: GxFonts = gx_bind_fonts(mut sh)
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, true)
     let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
     let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
     // Real cells rarely match the estimate, so resize to whole cells before painting;

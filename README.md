@@ -8,9 +8,8 @@
 
 - `blood check src/` 通过，`blood lint src/` 为 0 findings，`blood test src/` 通过
 - `blood build gexix.main -o /tmp/gexix` 产出可执行文件（约 2.9 MB）
-- 离屏截图验证：Sweet TUI 写入 1158 字节控制序列，渲染成 1646×992 PNG，底部输入区正常绘制
-- `/bin/echo`、`/bin/sh`、`/usr/bin/env` 等子进程输出都能正确读出并绘制
-- 字体度量取自宿主真实字体：13pt 等宽面实测 `cell_w=8.036`、`cell_h=17.148`、`scale=2.0`，不再是写死的默认值
+- 离屏截图验证：Sweet TUI 渲染成 1562×978 PNG，底部输入区正常绘制
+- `/bin/echo`、`/bin/sh`、`/usr/bin/env` 等子进程输出都能正确读出并绘制，中文也能画
 
 实现要点：
 
@@ -19,7 +18,8 @@
 - PTY：`ui.terminal.LocalSession`（基于 `pkg/pty`，非阻塞读写 + 4 MiB 写队列）
 - 输入：`ui.terminal.translate_host_event` 把宿主事件转成 `PaneInput`
 - 动作：`PaneAction` 的 SendBytes / ResizePty / CopyText / Paste / Bell / TitleChanged 都已分发
-- 字体：`measure_text("MMMMMMMMMM")` 取字符步进，`font_metrics` 取 ascent/descent 算行高，`window_display().scale × ui_scale()` 得缩放
+- 字体：先绑定 Nerd Font 槽位（CaskaydiaCove Nerd Font，回退到 JetBrains Mono / Menlo / SF Mono），再用绑定面测量 `cell_w` 与行高；中文与图标因此有确定的回退面
+- IME：`EV_PREEDIT` / `EV_COMMIT` 时从 `Window.ime_preedit` / `Window.ime_commit` 取文本，交给 `translate_host_event`，中文输入法的预编辑才会显示
 
 ## 用法
 
@@ -39,6 +39,6 @@ blood build gexix.main -o /tmp/gexix
 
 ## 还没做
 
-- IME 预编辑文本还没从 `Window.ime_preedit` 取出传给 `translate_host_event`
-- 字体族回退链没做：中文与 Nerd Font 图标现在依赖系统默认回退，没显式绑定仓耳今楷 / PingFang / Nerd Font
 - 没有 `.app` 打包、签名、公证
+- 中文回退只靠绑定面的系统回退，没显式挂仓耳今楷（Gexi 现有设计里的中文字体）
+
