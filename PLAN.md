@@ -54,8 +54,18 @@
 
 ### P5 设置（已完成）
 
-- 模型、主题、字体、动画开关；落盘并重启生效
-- 验证：改动写回配置，重启后读回一致
+- 五行为一行：外观、窗格密度、终端字号、动效、侧栏；⌘, 打开、Esc 关闭、点击行即改并落盘
+- 存 Gexix 自己的 `~/Library/Application Support/Gexix/settings.json`，不碰 Gexi 的配置；坏文件回退默认值
+- 字号真正驱动机态度量（15pt 时窗口从 1562×978 变 1796×1124）
+- 验证：真实窗口点击命中并改写磁盘配置（`pane_style` compact → comfortable）
+
+### 补缺口（完成，e78d989）
+
+- 滚动：消息区用 `View.scroll`，输入行固定在底部；滚轮、裁剪、滚过末尾回弹都由引擎负责
+- 长会话：400 轮（800 条消息）绘制 5 帧共 46 ms，单帧约 9.2 ms，低于 60fps 的 16.7 ms 预算，因此**不做虚拟化**，`src/perf_tests.blood` 留作回归护栏
+- markdown：`View.text` 不解析 ANSI，所以不用 `md.to_ansi`，改走 `md.parse_events` 的结构化 `Block`，按标题/段落/代码/列表项分派样式，内联标记用 `Inlines.parse` 剥掉
+- 缩放：`EV_RESIZE` 交给 `Scene.input_with(ui.Input.Resize)`，由引擎更新视口并触发重排
+- 设置页点击：页在 pane 卡片内，窗口坐标要减去 `gutter + 标题栏`，偏移由 `GX_GUTTER`/`GX_TITLEBAR_H`/`GX_SIDEBAR_W` 推导而非硬编码
 
 ### P6 精修（最后）
 
