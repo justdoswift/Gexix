@@ -92,3 +92,16 @@ test "parent folders are found without touching the file name" {
     assert gx_parent_dir("c.json") == ""
     assert gx_parent_dir("/c.json") == ""
 }
+
+test "the motion switch decides whether the window animates" {
+    assert gx_motion_for(true) is ui.MotionPref.Full
+    assert gx_motion_for(false) is ui.MotionPref.Instant
+}
+
+test "turning animations off and on maps back to the switch" {
+    let s: GxSettings = GxSettings.defaults()
+    assert gx_motion_for(s.animations) is ui.MotionPref.Full
+    s = gx_setting_apply(move s, .Animations)
+    assert !s.animations
+    assert gx_motion_for(s.animations) is ui.MotionPref.Instant
+}

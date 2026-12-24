@@ -105,6 +105,12 @@ priv fn gx_draw_side_row<Msg>(
         color: .Some(if row.selected { c.text } else { c.muted }),
         font: ui.Font.sized(13.0, ui.FACE_REGULAR),
     })
+    // The row shows the title the workspace gave it, falling back to the row number.
+    let shown: str = if row.title.len > 0u64 {
+        row.title.clone()
+    } else {
+        "session ${mark}"
+    }
     let key: str = "side_row_${mark}"
     v.row(key, ui.Box {
         style: st,
@@ -112,7 +118,9 @@ priv fn gx_draw_side_row<Msg>(
         h: .Fixed { pt: 28.0 },
         align: .Center,
     }) { mut v =>
-        v.text("side_row_label_${mark}", "session ${mark}", label)
+        v.text("side_row_label_${mark}", shown.clone(), label)
+        // Screen readers get the whole title, including any part the row clips.
+        v.describe(0u8, shown)
     }
 }
 

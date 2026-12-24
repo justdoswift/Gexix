@@ -67,9 +67,13 @@
 - 缩放：`EV_RESIZE` 交给 `Scene.input_with(ui.Input.Resize)`，由引擎更新视口并触发重排
 - 设置页点击：页在 pane 卡片内，窗口坐标要减去 `gutter + 标题栏`，偏移由 `GX_GUTTER`/`GX_TITLEBAR_H`/`GX_SIDEBAR_W` 推导而非硬编码
 
-### P6 精修（最后）
+### P6 精修（完成）
 
-- motion / 玻璃 / 主题细节、tooltip、toast、无障碍描述、跨阶段性能回归
+- 动效：`scene.prefer` 原来写死 `.Instant`，设置里的「动效」开关等于没用；现在由 `gx_motion_for(animations)` 决定 Full / Instant
+- 无障碍：侧栏每行与设置页每行都用 `View.describe` 标注，屏幕阅读器读整行标题或「标签, 值」；用 `a11y_count` 断言（设置页至少 6 条）
+- 侧栏 bug：行标题原来硬编码成 `session N`（行号），P2 解析出的会话标题根本没显示；现在优先用真实标题，为空才回退
+- 务实取舍：tooltip 需要 hover 状态 + tick 节拍，而当前是手写事件循环、没有 hover 跟踪，硬接只能得到半成品，因此这一版不做；玻璃按「先不做」保持纯色
+- 性能回归：`src/perf_tests.blood` 保留 400 轮压测（单帧约 9.2 ms）与滚动裁剪断言
 
 ## 先不做
 

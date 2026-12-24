@@ -215,3 +215,12 @@ pub fn gx_parent_dir(path: str) -> str {
     }
     path[0..found].clone()
 }
+
+/// The motion the window runs with: full motion when animations are on, none when off.
+/// Keeping this a pure function lets the mapping be tested without a window.
+pub fn gx_motion_for(animations: bool) -> ui.MotionPref {
+    if animations {
+        return ui.MotionPref.Full
+    }
+    ui.MotionPref.Instant
+}

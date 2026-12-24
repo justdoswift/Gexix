@@ -97,6 +97,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         }
     }
 
+    // Read the motion switch before the settings move into the app.
+    let animations: bool = settings.animations
     let app: GxRpcApp = GxRpcApp {
         shell: gx_sidebar_for(opts),
         colors: gx_colors_for(opts.light),
@@ -107,7 +109,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         show_settings: opts.open_settings,
     }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
-    scene.prefer(.Instant)
+    scene.prefer(gx_motion_for(animations))
     let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(
         event_cap,
         ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 },

@@ -161,6 +161,8 @@ priv fn gx_settings_page(app: GxRpcApp, mut v: ui.View<u8>) {
             }) { mut v =>
                 v.text("setting_label_${i}", label, label_st)
                 v.text("setting_value_${i}", value, value_st)
+                // A screen reader reads the row as one control, label and value together.
+                v.describe(ui.SELECTABLE, "${label}, ${value}")
             }
         }
         v.text("settings_hint", "click a row to change it, Esc to close", value_st)

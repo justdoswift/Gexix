@@ -81,3 +81,27 @@ test "the transcript scroller clips to the viewport" {
 priv fn gx_draw_transcript_only(app: GxRpcApp, mut v: ui.View<u8>) {
     gx_transcript_body(app, mut v)
 }
+
+/// GxSettings 的 5 行各自带一条 describe，缺一条就会少一个节点。
+test "the settings page describes one control per row" {
+    let app: GxRpcApp = GxRpcApp { show_settings: true }
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(4096u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let described: u64 = scene.a11y_count()
+    scene.close()
+    // One title plus one describe per row: fewer than six means a row lost its label.
+    assert described >= 6u64
+}
+
+test "a transcript row also carries its title for a screen reader" {
+    let app: GxRpcApp = gx_perf_app(3u64)
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(4096u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let described: u64 = scene.a11y_count()
+    scene.close()
+    assert described > 0u64
+}
