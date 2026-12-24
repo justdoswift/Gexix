@@ -15,6 +15,9 @@ pub struct GxOptions {
     pub probe: bool = false
     /// `--light` paints the light palette instead of the dark one.
     pub light: bool = false
+    /// `--workspace <path>` reads the sidebar from a workspace.json; empty means
+    /// Gexi's own layout file under Application Support.
+    pub workspace: str = ""
 }
 
 /// Flags: --sweet <path>, --dir <path>, --title <text>, --shot <png>; anything after -- goes to Sweet.
@@ -45,6 +48,9 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
         } else if w == "--light" {
             opts.light = true
             i += 1u64
+        } else if w == "--workspace" && has_next {
+            opts.workspace = words.get(i + 1u64) ?? ""
+            i += 2u64
         } else if w == "--" {
             i += 1u64
             while i < words.len() {
@@ -337,7 +343,7 @@ priv fn gx_pump_pty(
 
 /// Entry: dispatches to the offscreen capture or the live window.
 pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Process }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Env }
 {
     if opts.probe {
         let dir: str = if opts.cwd.len() > 0u64 { opts.cwd.clone() } else { "." }
@@ -351,7 +357,7 @@ pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64
 
 /// Opens the window, spawns Sweet behind a PTY, and pumps both until the window closes.
 pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env }
 {
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0
@@ -389,7 +395,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         .Err(_) => return 1u8,
     }
 
-    let app: GxApp = GxApp { pane: move pane, shell: gx_demo_shell(), colors: gx_colors_for(opts.light) }
+    let shell: GxShell = gx_sidebar_for(opts)
+    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(opts.light) }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)
@@ -448,7 +455,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
 
 /// Runs Sweet offscreen, paints one frame, and writes it as a PNG.
 pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env }
 {
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0
@@ -489,7 +496,8 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
         }
     }
 
-    let app: GxApp = GxApp { pane: move pane, shell: gx_demo_shell(), colors: gx_colors_for(opts.light) }
+    let shell: GxShell = gx_sidebar_for(opts)
+    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(opts.light) }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)

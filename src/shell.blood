@@ -14,15 +14,19 @@ pub const GX_CHIP_PAD_X: f32 = 7.0
 pub const GX_GUTTER: f32 = 10.0
 
 /// One row of the sidebar: a session inside a project.
-@derive(Copy)
 pub struct GxSideRow {
     pub selected: bool = false
+    /// Stable id, the key a click will resolve against later.
+    pub id: str = ""
+    /// What the row shows; falls back to the pane label or the folder name.
+    pub title: str = ""
 }
 
 /// One project grouping in the sidebar.
 pub struct GxSideGroup {
     pub title: str = ""
     pub rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
+    pub collapsed: bool = false
 }
 
 /// One pane: a title bar over a terminal body.

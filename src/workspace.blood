@@ -1,0 +1,121 @@
+/// Reads Gexi's `workspace.json` into the sidebar model.
+/// Only the fields the sidebar shows are read; everything else is skipped.
+namespace gexix
+
+/// The folder's last path component, which names a project with no label.
+pub fn gx_base_name(dir: str) -> str {
+    let path: str = dir.trim()
+    let end: u64 = path.len
+    while end > 0u64 && path.byte(end - 1u64) == 47u8 {
+        end -= 1u64
+    }
+    if end == 0u64 {
+        return ""
+    }
+    let start: u64 = 0u64
+    let i: u64 = end
+    while i > 0u64 {
+        if path.byte(i - 1u64) == 47u8 {
+            start = i
+            i = 0u64
+        } else {
+            i -= 1u64
+        }
+    }
+    path[start..end].clone()
+}
+
+/// The first pane label under a layout node: a leaf's own label, or the first
+/// labelled leaf of a split. Empty when nothing is labelled.
+priv fn gx_first_pane_label(c: std.json.Cursor, depth: u64) -> str fails { std.json.Bad } {
+    if depth > 32u64 {
+        return ""
+    }
+    let kind: Option<str> = c.opt_str("type")?
+    let is_split: bool = match kind {
+        .Some(k) => k == "split",
+        .None => false,
+    }
+    if is_split {
+        // The sidebar shows the first cell's name; when that cell has none the
+        // caller falls back to the project name, so do not borrow the second cell's.
+        let first: Option<std.json.Cursor> = c.opt_field("first")?
+        match first {
+            .Some(child) => return gx_first_pane_label(child, depth + 1u64)?,
+            .None => return "",
+        }
+    }
+    let pane: Option<std.json.Cursor> = c.opt_field("pane")?
+    match pane {
+        .Some(p) => p.opt_str("label")? ?? "",
+        .None => "",
+    }
+}
+
+/// One session row: its id, and the title the sidebar shows.
+priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: str) -> GxSideRow fails { std.json.Bad } {
+    let id: str = c.opt_str("id")? ?? ""
+    let label: str = c.opt_str("label")? ?? ""
+    let title: str = label.clone()
+    if title.len == 0u64 {
+        let root: Option<std.json.Cursor> = c.opt_field("root")?
+        match root {
+            .Some(r) => {
+                let pane_label: str = gx_first_pane_label(r, 0u64)?
+                if pane_label.len > 0u64 {
+                    title = pane_label
+                }
+            }
+            .None => {},
+        }
+    }
+    if title.len == 0u64 {
+        title = fallback_title.clone()
+    }
+    GxSideRow { selected: id == selected_id, id: id, title: title }
+}
+
+/// One project group: its heading and its session rows.
+priv fn gx_read_project(c: std.json.Cursor, selected_id: str) -> GxSideGroup
+    fails { std.json.Bad }
+{
+    let dir: str = c.opt_str("dir")? ?? ""
+    let label: str = c.opt_str("label")? ?? ""
+    let heading: str = if label.len > 0u64 { label } else { gx_base_name(dir) }
+    let collapsed: bool = c.opt_bool("collapsed")? ?? false
+    let group: GxSideGroup = GxSideGroup { title: heading.clone(), collapsed: collapsed }
+    // Missing sessions iterate as an empty array, so the loop needs no match.
+    let list: std.json.Cursor = c.opt_field("sessions")? ?? std.json.Cursor.new("[]")
+    let going: bool = true
+    while going {
+        let next: Option<std.json.Cursor> = list.next_elem()?
+        match next {
+            .Some(s) => group.rows.push(gx_read_session(s, heading, selected_id)?),
+            .None => going = false,
+        }
+    }
+    group
+}
+
+/// Parses a whole `workspace.json` into the sidebar model.
+/// Collapsed projects keep no rows, matching how Gexi hides them.
+pub fn gx_read_workspace(text: str) -> GxShell fails { std.json.Bad } {
+    let cur: std.json.Cursor = std.json.Cursor.new(text)
+    let selected: str = cur.opt_str("selectedSession")? ?? ""
+    let shell: GxShell = GxShell {}
+    let list: std.json.Cursor = cur.opt_field("projects")? ?? std.json.Cursor.new("[]")
+    let going: bool = true
+    while going {
+        let next: Option<std.json.Cursor> = list.next_elem()?
+        match next {
+            .Some(p) => {
+                let group: GxSideGroup = gx_read_project(p, selected)?
+                if !group.collapsed {
+                    shell.groups.push(group)
+                }
+            }
+            .None => going = false,
+        }
+    }
+    shell
+}

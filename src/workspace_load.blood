@@ -1,0 +1,65 @@
+/// Loads the sidebar from a workspace.json path, falling back to the demo shell.
+namespace gexix
+
+/// Gexi's own layout file under the user's Application Support folder.
+pub fn gx_default_workspace_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/Library/Application Support/Gexi/workspace.json",
+        .None => "",
+    }
+}
+
+/// Reads `path` and parses it. A missing or malformed file yields the demo shell so
+/// the window still opens; reading never writes to Gexi's state.
+pub fn gx_load_shell(path: str) -> GxShell needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return gx_demo_shell()
+    }
+    // A missing layout is normal (Gexi never ran here); a malformed one is worth
+    // reporting, since it means the sidebar is showing placeholders.
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            match kind {
+                std.sys.IoKind.NotFound => {},
+                _ => gx_log("gexix: cannot read ${path}\n"),
+            }
+            ""
+        },
+        std.Malformed { .. } => {
+            gx_log("gexix: ${path} is not UTF-8\n")
+            ""
+        },
+    }
+    if text.len == 0u64 {
+        return gx_demo_shell()
+    }
+    let parsed: Option<GxShell> = try {
+        .Some(gx_read_workspace(text)?)
+    } catch {
+        std.json.Bad { .. } => {
+            gx_log("gexix: ${path} did not parse as workspace JSON\n")
+            .None
+        },
+    }
+    match parsed {
+        .Some(shell) => {
+            if shell.groups.len() == 0u64 {
+                return gx_demo_shell()
+            }
+            shell
+        }
+        .None => gx_demo_shell(),
+    }
+}
+
+/// The sidebar for a run: an explicit `--workspace`, else Gexi's own layout file.
+pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
+    let path: str = if opts.workspace.len > 0u64 {
+        opts.workspace.clone()
+    } else {
+        gx_default_workspace_path()
+    }
+    gx_load_shell(path)
+}

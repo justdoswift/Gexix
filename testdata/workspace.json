@@ -1,0 +1,47 @@
+{
+  "version": 3,
+  "selectedSession": "s-1",
+  "focusedPane": "p-1",
+  "projects": [
+    {
+      "id": "pr-1",
+      "dir": "/Users/someone/coolweb/Gexi",
+      "sessions": [
+        {
+          "id": "s-1",
+          "root": {
+            "type": "leaf",
+            "pane": { "id": "p-1", "label": "fix sidebar", "workingDirectory": "/Users/someone/coolweb/Gexi", "agent": true }
+          }
+        },
+        {
+          "id": "s-2",
+          "root": {
+            "type": "split",
+            "axis": "row",
+            "ratio": 0.5,
+            "first": { "type": "leaf", "pane": { "id": "p-2", "workingDirectory": "/Users/someone/coolweb/Gexi", "agent": false } },
+            "second": { "type": "leaf", "pane": { "id": "p-3", "label": "split cell", "workingDirectory": "/tmp" } }
+          }
+        }
+      ]
+    },
+    {
+      "id": "pr-2",
+      "dir": "/Users/someone/coolweb/Gexix",
+      "label": "Gexix",
+      "collapsed": true,
+      "sessions": [
+        { "id": "s-3", "root": { "type": "leaf", "pane": { "id": "p-4", "workingDirectory": "/Users/someone/coolweb/Gexix" } } }
+      ]
+    },
+    { "id": "pr-3", "dir": "/Users/someone/empty", "sessions": [] }
+  ],
+  "idleSessions": [
+    {
+      "projectDir": "/Users/someone/coolweb/Gexi",
+      "session": { "id": "s-9", "root": { "type": "leaf", "pane": { "id": "p-9", "label": "idle one" } } },
+      "title": "idle one"
+    }
+  ]
+}

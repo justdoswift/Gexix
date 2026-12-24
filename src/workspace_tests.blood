@@ -1,0 +1,57 @@
+/// Sidebar reading tests against the synthetic testdata/workspace.json.
+namespace gexix
+
+priv fn gx_test_read_fixture() -> GxShell needs { std.sys.Fs } fails { std.json.Bad } {
+    let text: str = try {
+        std.sys.Fs.read_text("testdata/workspace.json")?
+    } catch {
+        std.sys.IoError { .. } => "{}",
+        std.Malformed { .. } => "{}",
+    }
+    gx_read_workspace(text)?
+}
+
+test "base names come from the last path component" {
+    assert gx_base_name("/Users/someone/coolweb/Gexi") == "Gexi"
+    assert gx_base_name("/Users/someone/coolweb/Gexi/") == "Gexi"
+    assert gx_base_name("Gexix") == "Gexix"
+    assert gx_base_name("/") == ""
+    assert gx_base_name("") == ""
+}
+
+test "projects become groups, collapsed ones are dropped" {
+    provide { std.sys.SystemFs } {
+        let shell: GxShell = gx_test_read_fixture() ?? GxShell {}
+        // Three projects in the fixture; the middle one is collapsed.
+        assert shell.groups.len() == 2u64
+        assert shell.groups[0u64].title == "Gexi"
+        assert shell.groups[1u64].title == "empty"
+    }
+}
+
+test "session titles fall back to the pane label then the project name" {
+    provide { std.sys.SystemFs } {
+        let shell: GxShell = gx_test_read_fixture() ?? GxShell {}
+        let g: GxSideGroup = shell.groups[0u64]
+        assert g.rows.len() == 2u64
+        // Row 0 carries a pane label.
+        assert g.rows[0u64].title == "fix sidebar"
+        assert g.rows[0u64].id == "s-1"
+        // Row 1 is a split whose first leaf has no label, so the project name wins.
+        assert g.rows[1u64].title == "Gexi"
+        assert g.rows[1u64].id == "s-2"
+    }
+}
+
+test "the selected session is marked" {
+    provide { std.sys.SystemFs } {
+        let shell: GxShell = gx_test_read_fixture() ?? GxShell {}
+        assert shell.groups[0u64].rows[0u64].selected
+        assert !shell.groups[0u64].rows[1u64].selected
+    }
+}
+
+test "an empty workspace reads as no groups" {
+    let shell: GxShell = gx_read_workspace("{}") ?? GxShell {}
+    assert shell.groups.len() == 0u64
+}
