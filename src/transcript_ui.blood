@@ -9,6 +9,9 @@ pub struct GxRpcApp {
     /// The prompt being typed, before Enter sends it.
     pub composer: GxComposer = GxComposer {},
     pub status: str = "",
+    /// The saved settings, and whether the settings page is open.
+    pub settings: GxSettings = GxSettings.defaults(),
+    pub show_settings: bool = false,
 }
 
 /// The label a message block starts with.
@@ -77,7 +80,53 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
     }
 }
 
-/// Draws the RPC window: the shell, with the transcript as the pane body.
+/// The settings page: one clickable row per setting, label left, value right.
+priv fn gx_settings_page(app: GxRpcApp, mut v: ui.View<u8>) {
+    let colors: GxColors = app.colors
+    let rows: Vec<GxSettingRow> = gx_settings_rows()
+    let page_pad: ui.Insets = ui.Insets { left: 20.0, top: GX_SETTING_TOP, right: 20.0, bottom: 16.0, specified: true }
+    v.col("settings_page", ui.Box {
+        style: v.style(ui.Style { pad: page_pad }),
+        w: .Fill,
+        h: .Fill,
+        gap: 0.0,
+    }) { mut v =>
+        let title_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD),
+        })
+        let label_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+        })
+        let value_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.muted),
+            font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+        })
+        v.text("settings_title", "Settings", title_st)
+        for i in 0..rows.len() {
+            let row: GxSettingRow = rows[i]
+            let label: str = gx_setting_label(row)
+            let value: str = gx_setting_value(app.settings, row)
+            v.row("setting_${i}", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: GX_SETTING_ROW_H },
+                align: .Center,
+                justify: .SpaceBetween,
+            }) { mut v =>
+                v.text("setting_label_${i}", label, label_st)
+                v.text("setting_value_${i}", value, value_st)
+            }
+        }
+        v.text("settings_hint", "click a row to change it, Esc to close", value_st)
+    }
+}
+
+/// Draws the RPC window: the settings page when open, otherwise the transcript.
 pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
+    if app.show_settings {
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app, mut v) }, mut v)
+        return
+    }
     gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)
 }

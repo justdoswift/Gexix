@@ -62,8 +62,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     }
     defer sh.close()
 
+    // Load the saved settings first: the chosen point size drives every measurement below.
+    let settings: GxSettings = gx_load_settings(gx_settings_path())
+    let effective_pt: f32 = gx_clamp_font_size(settings.font_size)
     let fonts: GxFonts = gx_bind_fonts(mut sh)
-    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, false)
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, effective_pt, false)
     let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
     let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
@@ -100,6 +103,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         transcript: GxTranscript {},
         composer: GxComposer {},
         status: "ready",
+        settings: move settings,
+        show_settings: opts.open_settings,
     }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)
@@ -128,6 +133,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let start_ns: u64 = std.sys.Clock.now()
     let dirty: bool = true
     let presented: bool = false
+    let continue_after_settings: bool = false
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
@@ -142,6 +148,40 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if ev.kind == ui.engine.EV_QUIT {
                 open = false
                 break
+            }
+            // Cmd+, opens and closes settings, as on macOS.
+            let cmd: bool = (ev.mods & 1u32) != 0u32
+            if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 44i32 {
+                app.show_settings = !app.show_settings
+                dirty = true
+                continue_after_settings = true
+            }
+            if continue_after_settings {
+                continue_after_settings = false
+                continue
+            }
+            // Inside settings, Esc closes and a click cycles the row it lands on.
+            if app.show_settings {
+                if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                    app.show_settings = false
+                    dirty = true
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    let y_pt: f32 = ev.b.to_f32() / 16.0
+                    let rows: Vec<GxSettingRow> = gx_settings_rows()
+                    match gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) {
+                        .Some(index) => {
+                            let row: GxSettingRow = rows[index]
+                            app.settings = gx_setting_apply(app.settings, row)
+                            let _ = gx_save_settings(gx_settings_path(), app.settings)
+                            dirty = true
+                        }
+                        .None => {},
+                    }
+                    continue
+                }
+                continue
             }
             if ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_KEY {
                 let code: i32 = if ev.kind == ui.engine.EV_KEY { ev.a } else { ev.b }

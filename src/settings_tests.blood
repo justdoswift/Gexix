@@ -1,0 +1,94 @@
+/// Settings defaults, healing of damaged values, and a round trip through a temp file.
+namespace gexix
+
+test "defaults are what a fresh install gets" {
+    let s: GxSettings = GxSettings.defaults()
+    assert s.appearance == ""
+    assert s.pane_style == "comfortable"
+    assert s.font_size == GX_FONT_DEFAULT
+    assert s.animations
+    assert !s.sidebar_collapsed
+}
+
+test "font sizes clamp into range, junk falls back" {
+    assert gx_clamp_font_size(0.0) == GX_FONT_DEFAULT
+    assert gx_clamp_font_size(-5.0) == GX_FONT_DEFAULT
+    assert gx_clamp_font_size(1.0) == GX_FONT_MIN
+    assert gx_clamp_font_size(100.0) == GX_FONT_MAX
+    assert gx_clamp_font_size(13.0) == 13.0
+}
+
+test "unknown enum spellings fall back to the safe choice" {
+    assert gx_parse_appearance("light") is GxAppearance.Light
+    assert gx_parse_appearance("dark") is GxAppearance.Dark
+    assert gx_parse_appearance("sepia") is GxAppearance.System
+    assert gx_parse_appearance("") is GxAppearance.System
+    assert gx_parse_pane_style("compact") is GxPaneStyle.Compact
+    assert gx_parse_pane_style("huge") is GxPaneStyle.Comfortable
+}
+
+test "healing repairs a damaged record" {
+    let bad: GxSettings = GxSettings {
+        appearance: "sepia",
+        pane_style: "weird",
+        font_family: "",
+        font_size: 999.0,
+        animations: false,
+        sidebar_collapsed: true,
+    }
+    let fixed: GxSettings = bad.healed()
+    assert fixed.appearance == ""
+    assert fixed.pane_style == "comfortable"
+    assert fixed.font_size == GX_FONT_MAX
+    // Values that were fine are left alone.
+    assert !fixed.animations
+    assert fixed.sidebar_collapsed
+}
+
+test "a round trip through a temp file keeps every field" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-settings") ?? {
+            assert false
+            return
+        }
+        let path: str = "${dir.path()}/settings.json"
+        let want: GxSettings = GxSettings {
+            appearance: "dark",
+            pane_style: "compact",
+            font_family: "CaskaydiaCove Nerd Font",
+            font_size: 15.0,
+            animations: false,
+            sidebar_collapsed: true,
+        }
+        assert gx_save_settings(path, want)
+        let got: GxSettings = gx_load_settings(path)
+        assert got.appearance == "dark"
+        assert got.pane_style == "compact"
+        assert got.font_family == "CaskaydiaCove Nerd Font"
+        assert got.font_size == 15.0
+        assert !got.animations
+        assert got.sidebar_collapsed
+        // Cleanup failure does not invalidate what the round trip proved.
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}
+
+test "a missing file loads the defaults" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let s: GxSettings = gx_load_settings("/nonexistent/gexix/settings.json")
+        assert s.font_size == GX_FONT_DEFAULT
+        assert s.pane_style == "comfortable"
+    }
+}
+
+test "parent folders are found without touching the file name" {
+    assert gx_parent_dir("/a/b/c.json") == "/a/b"
+    assert gx_parent_dir("c.json") == ""
+    assert gx_parent_dir("/c.json") == ""
+}

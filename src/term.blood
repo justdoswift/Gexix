@@ -19,6 +19,8 @@ pub struct GxOptions {
     pub rpc: bool = false
     /// `--prompt <text>` sends one prompt right after the RPC channel opens.
     pub prompt: str = ""
+    /// `--settings` opens the settings page instead of the transcript.
+    pub open_settings: bool = false
     /// `--workspace <path>` reads the sidebar from a workspace.json; empty means
     /// Gexi's own layout file under Application Support.
     pub workspace: str = ""
@@ -58,6 +60,9 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
         } else if w == "--prompt" && has_next {
             opts.prompt = words.get(i + 1u64) ?? ""
             i += 2u64
+        } else if w == "--settings" {
+            opts.open_settings = true
+            i += 1u64
         } else if w == "--workspace" && has_next {
             opts.workspace = words.get(i + 1u64) ?? ""
             i += 2u64

@@ -1,0 +1,217 @@
+/// Gexix's own settings: a small file beside the app's other state.
+/// Gexi's settings.json is never read or written from here.
+namespace gexix
+
+/// Font sizes the picker offers, and what an unset value becomes.
+pub const GX_FONT_MIN: f32 = 9.0
+pub const GX_FONT_MAX: f32 = 28.0
+pub const GX_FONT_DEFAULT: f32 = 13.0
+
+/// The appearance the window paints: follow the system, or pin one.
+@derive(Eq, Copy, Show)
+pub enum GxAppearance {
+    System,
+    Light,
+    Dark,
+}
+
+/// Pane density, matching Gexi's two styles.
+@derive(Eq, Copy, Show)
+pub enum GxPaneStyle {
+    Comfortable,
+    Compact,
+}
+
+/// What the app remembers between launches.
+@derive(std.Json, Eq, Show)
+pub struct GxSettings {
+    /// ""/"system", "light" or "dark".
+    pub appearance: str = ""
+    /// "comfortable" or "compact".
+    pub pane_style: str = ""
+    /// A font family or PostScript name; empty auto-detects a Nerd Font.
+    pub font_family: str = ""
+    /// Point size for the terminal face.
+    pub font_size: f32 = 0.0
+    /// Whether motion is drawn at all.
+    pub animations: bool = true
+    /// Whether the session sidebar starts hidden.
+    pub sidebar_collapsed: bool = false
+}
+
+/// The settings a fresh install starts with.
+pub fn GxSettings.defaults() -> GxSettings {
+    GxSettings {
+        appearance: "",
+        pane_style: "comfortable",
+        font_family: "",
+        font_size: GX_FONT_DEFAULT,
+        animations: true,
+        sidebar_collapsed: false,
+    }
+}
+
+/// Clamps a font size into the picker's range; a non-finite or zero value
+/// falls back to the default.
+pub fn gx_clamp_font_size(size: f32) -> f32 {
+    if !std.f32.is_finite(size) || size <= 0.0 {
+        return GX_FONT_DEFAULT
+    }
+    if size < GX_FONT_MIN {
+        return GX_FONT_MIN
+    }
+    if size > GX_FONT_MAX {
+        return GX_FONT_MAX
+    }
+    size
+}
+
+/// The appearance an unset or unknown value means.
+pub fn gx_parse_appearance(raw: str) -> GxAppearance {
+    let v: str = raw.trim()
+    if v == "light" {
+        return .Light
+    }
+    if v == "dark" {
+        return .Dark
+    }
+    .System
+}
+
+/// The pane style an unset or unknown value means.
+pub fn gx_parse_pane_style(raw: str) -> GxPaneStyle {
+    let v: str = raw.trim()
+    if v == "compact" {
+        return .Compact
+    }
+    .Comfortable
+}
+
+/// Repairs a loaded record: unknown enum values fall back, sizes clamp,
+/// and a missing font size takes the default.
+pub fn GxSettings.healed(move s: GxSettings) -> GxSettings {
+    let out: GxSettings = GxSettings {
+        appearance: s.appearance.clone(),
+        pane_style: s.pane_style.clone(),
+        font_family: s.font_family.clone(),
+        font_size: s.font_size,
+        animations: s.animations,
+        sidebar_collapsed: s.sidebar_collapsed,
+    }
+    match gx_parse_appearance(s.appearance) {
+        .Light => out.appearance = "light",
+        .Dark => out.appearance = "dark",
+        .System => out.appearance = "",
+    }
+    match gx_parse_pane_style(s.pane_style) {
+        .Compact => out.pane_style = "compact",
+        .Comfortable => out.pane_style = "comfortable",
+    }
+    out.font_size = gx_clamp_font_size(s.font_size)
+    out
+}
+
+/// Where Gexix keeps its settings: its own file, never Gexi's.
+pub fn gx_settings_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/Library/Application Support/Gexix/settings.json",
+        .None => "",
+    }
+}
+
+/// Reads settings from `path`, returning defaults when the file is missing,
+/// unreadable or malformed. A damaged file never blocks the window.
+pub fn gx_load_settings(path: str) -> GxSettings needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return GxSettings.defaults()
+    }
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            match kind {
+                std.sys.IoKind.NotFound => {},
+                _ => gx_log("gexix: cannot read ${path}\n"),
+            }
+            ""
+        },
+        std.Malformed { .. } => {
+            gx_log("gexix: ${path} is not UTF-8\n")
+            ""
+        },
+    }
+    if text.len == 0u64 {
+        return GxSettings.defaults()
+    }
+    let parsed: Option<GxSettings> = try {
+        .Some(std.json.decode<GxSettings>(text)?)
+    } catch {
+        std.json.Bad { .. } => {
+            gx_log("gexix: ${path} did not parse; using defaults\n")
+            .None
+        },
+    }
+    match parsed {
+        .Some(s) => s.healed(),
+        .None => GxSettings.defaults(),
+    }
+}
+
+/// Writes settings to `path`, creating the folder. Returns false on failure.
+pub fn gx_save_settings(path: str, s: GxSettings) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return false
+    }
+    let parent: str = gx_parent_dir(path)
+    if parent.len > 0u64 {
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(parent)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move made {
+            .Ok(_) => {},
+            .Err(_) => {
+                gx_log("gexix: cannot create ${parent}\n")
+                return false
+            }
+        }
+    }
+    let text: str = std.json.encode<GxSettings>(s)
+    let wrote: Result<(), std.sys.IoError> = try {
+        std.sys.write_text(path, text)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    match move wrote {
+        .Ok(_) => true,
+        .Err(_) => {
+            gx_log("gexix: cannot write ${path}\n")
+            false
+        },
+    }
+}
+
+/// The folder part of a path, or empty when there is none.
+pub fn gx_parent_dir(path: str) -> str {
+    let at: u64 = path.len
+    let i: u64 = path.len
+    let found: u64 = 0u64
+    let hit: bool = false
+    while i > 0u64 {
+        if path.byte(i - 1u64) == 47u8 {
+            found = i - 1u64
+            hit = true
+            i = 0u64
+        } else {
+            i -= 1u64
+        }
+    }
+    let _ = at
+    if !hit {
+        return ""
+    }
+    path[0..found].clone()
+}

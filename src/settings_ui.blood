@@ -1,0 +1,115 @@
+/// The settings page: which rows exist, what they read, and what a click does.
+/// Logic is pure so the row click mapping can be tested without a window.
+namespace gexix
+
+/// One row on the settings page, in draw order.
+@derive(Eq, Copy, Show)
+pub enum GxSettingRow {
+    Appearance,
+    PaneStyle,
+    FontSize,
+    Animations,
+    Sidebar,
+}
+
+/// Height of one settings row in points.
+pub const GX_SETTING_ROW_H: f32 = 34.0
+/// Top padding above the first row.
+pub const GX_SETTING_TOP: f32 = 52.0
+
+/// The rows, in the order they are drawn.
+pub fn gx_settings_rows() -> Vec<GxSettingRow> {
+    let rows: Vec<GxSettingRow> = Vec.new<GxSettingRow>()
+    rows.push(.Appearance)
+    rows.push(.PaneStyle)
+    rows.push(.FontSize)
+    rows.push(.Animations)
+    rows.push(.Sidebar)
+    rows
+}
+
+/// The label drawn on the left of a row.
+pub fn gx_setting_label(row: GxSettingRow) -> str {
+    match row {
+        .Appearance => "Appearance",
+        .PaneStyle => "Pane style",
+        .FontSize => "Terminal size",
+        .Animations => "Animations",
+        .Sidebar => "Sidebar",
+    }
+}
+
+/// The value drawn on the right of a row.
+pub fn gx_setting_value(s: GxSettings, row: GxSettingRow) -> str {
+    match row {
+        .Appearance => match gx_parse_appearance(s.appearance) {
+            .Light => "Light",
+            .Dark => "Dark",
+            .System => "System",
+        },
+        .PaneStyle => match gx_parse_pane_style(s.pane_style) {
+            .Compact => "Compact",
+            .Comfortable => "Comfortable",
+        },
+        .FontSize => gx_format_pt(s.font_size),
+        .Animations => if s.animations { "On" } else { "Off" },
+        .Sidebar => if s.sidebar_collapsed { "Hidden" } else { "Shown" },
+    }
+}
+
+/// A point size as text without a trailing .0 for whole numbers.
+pub fn gx_format_pt(size: f32) -> str {
+    let v: f32 = gx_clamp_font_size(size)
+    let whole: u64 = v.to_u64()
+    let frac: f32 = v - whole.to_f32()
+    if frac < 0.05 || frac > 0.95 {
+        return "${std.text.show<u64>(whole)} pt"
+    }
+    let tenths: u64 = (frac * 10.0 + 0.5).to_u64()
+    "${std.text.show<u64>(whole)}.${std.text.show<u64>(tenths)} pt"
+}
+
+/// The settings after clicking `row`: cycles a choice, flips a switch, or
+/// steps the size by one point.
+pub fn gx_setting_apply(move s: GxSettings, row: GxSettingRow) -> GxSettings {
+    let out: GxSettings = s.healed()
+    match row {
+        .Appearance => {
+            out.appearance = match gx_parse_appearance(out.appearance) {
+                .System => "light",
+                .Light => "dark",
+                .Dark => "",
+            }
+        }
+        .PaneStyle => {
+            out.pane_style = match gx_parse_pane_style(out.pane_style) {
+                .Comfortable => "compact",
+                .Compact => "comfortable",
+            }
+        }
+        .FontSize => {
+            let next: f32 = out.font_size + 1.0
+            // Wrap back to the smallest size so a click always changes something.
+            out.font_size = if next > GX_FONT_MAX { GX_FONT_MIN } else { next }
+        }
+        .Animations => out.animations = !out.animations,
+        .Sidebar => out.sidebar_collapsed = !out.sidebar_collapsed,
+    }
+    out
+}
+
+/// The row index under `y`, given the page's top inset and row height.
+pub fn gx_setting_hit(y: f32, top: f32, row_h: f32, count: u64) -> Option<u64> {
+    if !std.f32.is_finite(y) || !std.f32.is_finite(top) || !(row_h > 0.0) {
+        return .None
+    }
+    let local: f32 = y - top
+    if local < 0.0 {
+        return .None
+    }
+    let index: u64 = (local / row_h).to_u64()
+    if index >= count {
+        return .None
+    }
+    .Some(index)
+}

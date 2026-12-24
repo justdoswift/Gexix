@@ -1,0 +1,70 @@
+/// Settings page logic: what each row shows and what a click does.
+namespace gexix
+
+test "the page lists five rows in draw order" {
+    let rows: Vec<GxSettingRow> = gx_settings_rows()
+    assert rows.len() == 5u64
+    assert rows[0u64] is GxSettingRow.Appearance
+    assert rows[4u64] is GxSettingRow.Sidebar
+}
+
+test "values read the way the row prints them" {
+    let s: GxSettings = GxSettings.defaults()
+    assert gx_setting_value(s, .Appearance) == "System"
+    assert gx_setting_value(s, .PaneStyle) == "Comfortable"
+    assert gx_setting_value(s, .FontSize) == "13 pt"
+    assert gx_setting_value(s, .Animations) == "On"
+    assert gx_setting_value(s, .Sidebar) == "Shown"
+}
+
+test "appearance cycles system to light to dark and back" {
+    let s: GxSettings = GxSettings.defaults()
+    s = gx_setting_apply(move s, .Appearance)
+    assert s.appearance == "light"
+    s = gx_setting_apply(move s, .Appearance)
+    assert s.appearance == "dark"
+    s = gx_setting_apply(move s, .Appearance)
+    assert s.appearance == ""
+}
+
+test "pane style toggles between the two densities" {
+    let s: GxSettings = GxSettings.defaults()
+    s = gx_setting_apply(move s, .PaneStyle)
+    assert s.pane_style == "compact"
+    s = gx_setting_apply(move s, .PaneStyle)
+    assert s.pane_style == "comfortable"
+}
+
+test "font size steps by one point and wraps at the ceiling" {
+    let s: GxSettings = GxSettings.defaults()
+    s = gx_setting_apply(move s, .FontSize)
+    assert s.font_size == 14.0
+    let top: GxSettings = GxSettings { font_size: GX_FONT_MAX }
+    let wrapped: GxSettings = gx_setting_apply(move top, .FontSize)
+    assert wrapped.font_size == GX_FONT_MIN
+}
+
+test "switches flip and stay flipped" {
+    let s: GxSettings = GxSettings.defaults()
+    s = gx_setting_apply(move s, .Animations)
+    assert !s.animations
+    s = gx_setting_apply(move s, .Sidebar)
+    assert s.sidebar_collapsed
+    s = gx_setting_apply(move s, .Sidebar)
+    assert !s.sidebar_collapsed
+}
+
+test "clicks map to rows by offset, and misses stay misses" {
+    assert gx_setting_hit(GX_SETTING_TOP + 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .Some(0u64)
+    assert gx_setting_hit(GX_SETTING_TOP + GX_SETTING_ROW_H + 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .Some(1u64)
+    // Above the first row and past the last are both misses.
+    assert gx_setting_hit(GX_SETTING_TOP - 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .None
+    assert gx_setting_hit(GX_SETTING_TOP + GX_SETTING_ROW_H * 5.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .None
+}
+
+test "a fractional point size prints one decimal" {
+    assert gx_format_pt(13.5) == "13.5 pt"
+    assert gx_format_pt(14.0) == "14 pt"
+    // Out of range values print the clamped number.
+    assert gx_format_pt(999.0) == "28 pt"
+}
