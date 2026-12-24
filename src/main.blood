@@ -7,7 +7,6 @@ priv const gx_EVENT_BUF_CAP: u64 = 32u64
 pub fn main() -> u8 {
     provide {
         std.sys.SystemEnv,
-        std.sys.FsSys,
         std.sys.SystemFs,
         std.sys.SystemStdio,
         std.sys.SystemProcess,
@@ -19,7 +18,7 @@ pub fn main() -> u8 {
     } {
         std.sys.Process.ignore_sigpipe()
         let words: Vec<str> = std.os.args()
-        let opts: GxOptions = parse_args(words)
-        run(opts, gx_FONT_SIZE_PT, gx_EVENT_BUF_CAP)
+        let (opts, shot) = parse_args(words)
+        run(opts, shot, gx_FONT_SIZE_PT, gx_EVENT_BUF_CAP)
     }
 }

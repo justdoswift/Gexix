@@ -1,0 +1,60 @@
+/// PTY read-path regression tests for Gexix.
+namespace gexix
+
+/// A child that writes only after a delay must still reach the pane: this is the
+/// shape Sweet has (it sets up the alternate screen first, then paints).
+test "delayed child output is readable" {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.os.Libc,
+        pty.PtySys,
+        std.tasks.Tasks = std.tasks.PoolTasks,
+    } {
+        let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+        let size: vt.GridSize = metrics.grid_for(800.0, 400.0)
+        let args: Vec<str> = Vec.new<str>()
+        args.push("-c")
+        args.push("sleep 0.2; printf hello")
+        let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> = try {
+            .Ok(ui.terminal.LocalSession.spawn("/bin/sh", args.view_of(), "/tmp", size, .None)?)
+        } catch {
+            err => .Err(err),
+        }
+        let session: ui.terminal.LocalSession = match move spawned {
+            .Ok(s) => s,
+            .Err(_) => {
+                assert false
+                return
+            }
+        }
+        let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
+        let readable_count: u64 = 0u64
+        let total: u64 = 0u64
+        let polls: u64 = 0u64
+        while polls < 200u64 && total == 0u64 {
+            if session.wait_readable(20i32) {
+                readable_count += 1u64
+            }
+            let draining: bool = true
+            while draining {
+                let pr: ui.terminal.PollRead = session.poll_read(mut rx) ?? ui.terminal.PollRead.Pending
+                match pr {
+                    .Ready(n) => {
+                        total += n
+                        rx.clear()
+                    }
+                    .Pending => draining = false,
+                    .Eof => draining = false,
+                }
+            }
+            polls += 1u64
+        }
+        let _ = session.kill_and_close()
+        assert readable_count > 0u64
+        assert total > 0u64
+    }
+}

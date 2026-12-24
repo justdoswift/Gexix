@@ -1,0 +1,3 @@
+Blood 0.0.22 (#609f4152)
+install: curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+binary: $HOME/.blood/bin/blood

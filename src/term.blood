@@ -1,6 +1,9 @@
 /// Window loop, Sweet PTY transport, and pane input routing for Gexix.
-/// Terminal state, VT parsing, selection, find and IME all come from pkg/ui/terminal.
+/// Terminal state, VT parsing, selection, find and IME come from pkg/ui/terminal.
 namespace gexix
+
+priv const gx_SHOT_BUDGET_NS: u64 = 8_000_000_000u64
+priv const gx_SHOT_SETTLE_NS: u64 = 900_000_000u64
 
 pub struct GxOptions {
     pub program: str = "sweet"
@@ -9,25 +12,32 @@ pub struct GxOptions {
     pub title: str = "Gexix"
 }
 
-/// Flags: --sweet <path>, --dir <path>, --title <text>; anything after -- goes to Sweet.
-pub fn parse_args(words: Vec<str>) -> GxOptions {
+/// Flags: --sweet <path>, --dir <path>, --title <text>, --shot <png>; anything after -- goes to Sweet.
+/// `--shot` runs the pane offscreen, writes one PNG, and exits without opening a window.
+pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
     let opts: GxOptions = GxOptions { args: Vec.new<str>() }
-    let i: u64 = 1u64
+    let shot: Option<str> = .None
+    // std.os.args() omits the program name, so parsing starts at the first real flag.
+    let i: u64 = 0u64
     while i < words.len() {
-        let w: str = words.get(i)
-        if w == "--sweet" && i + 1u64 < words.len() {
-            opts.program = words.get(i + 1u64)
+        let w: str = words.get(i) ?? ""
+        let has_next: bool = i + 1u64 < words.len()
+        if w == "--sweet" && has_next {
+            opts.program = words.get(i + 1u64) ?? "sweet"
             i += 2u64
-        } else if w == "--dir" && i + 1u64 < words.len() {
-            opts.cwd = words.get(i + 1u64)
+        } else if w == "--dir" && has_next {
+            opts.cwd = words.get(i + 1u64) ?? ""
             i += 2u64
-        } else if w == "--title" && i + 1u64 < words.len() {
-            opts.title = words.get(i + 1u64)
+        } else if w == "--title" && has_next {
+            opts.title = words.get(i + 1u64) ?? "Gexix"
+            i += 2u64
+        } else if w == "--shot" && has_next {
+            shot = .Some(words.get(i + 1u64) ?? "gexix.png")
             i += 2u64
         } else if w == "--" {
             i += 1u64
             while i < words.len() {
-                opts.args.push(words.get(i))
+                opts.args.push(words.get(i) ?? "")
                 i += 1u64
             }
         } else {
@@ -35,7 +45,7 @@ pub fn parse_args(words: Vec<str>) -> GxOptions {
             i += 1u64
         }
     }
-    opts
+    (opts, shot)
 }
 
 struct GxApp {
@@ -46,16 +56,45 @@ struct GxTransport {
     local: ui.terminal.LocalSession,
 }
 
+/// Best-effort stderr line for diagnostics; a failed write is not fatal.
+priv fn gx_log(msg: str) needs { std.os.Libc } {
+    let written: Result<(), std.os.Errno> = try { std.os.eprint(msg)? }
+    match move written {
+        .Ok(_) => {}
+        .Err(_) => {}
+    }
+}
+
+/// Converts a terminal palette colour into a view colour.
+priv fn gx_color(c: ui.terminal.Srgb) -> ui.Color {
+    ui.Color.srgb(c.r, c.g, c.b, 1.0)
+}
+
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
-    let root_st: ui.StyleId = v.style(ui.Style { bg: .Some(app.pane.theme.bg) })
+    let root_st: ui.StyleId = v.style(ui.Style { bg: .Some(gx_color(app.pane.theme.bg)) })
     v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         ui.terminal.view_pane(app.pane, mut v)
     }
 }
 
-priv fn gx_send(mut tr: GxTransport, bytes: [u8]) {
-    let sent: u64 = try { tr.local.send(bytes)? } catch { err => 0u64 }
-    let _ = sent
+/// Writes keystrokes back to Sweet. A closed PTY or a full outbound queue ends the
+/// write quietly; any other failure is reported to stderr.
+priv fn gx_send(mut tr: GxTransport, bytes: [u8]) needs { pty.PtySys, std.os.Libc } {
+    let sent: Result<u64, std.sys.IoError> = try {
+        .Ok(tr.local.send(bytes)?)
+    } catch {
+        err => .Err(err),
+    }
+    match move sent {
+        .Ok(_wrote) => {}
+        .Err(err) => {
+            match err.kind {
+                std.sys.IoKind.BrokenPipe => {}
+                std.sys.IoKind.WouldBlock => {}
+                _ => gx_log("gexix: pty write failed\n"),
+            }
+        }
+    }
 }
 
 /// Applies the pane actions the terminal emitted for this frame.
@@ -65,7 +104,7 @@ priv fn gx_dispatch(
     mut app: GxApp,
     mut acts: Vec<ui.terminal.PaneAction>,
     now_ns: u64,
-) {
+) needs { pty.PtySys, std.os.Libc, ui.WindowHost } {
     if acts.len() == 0u64 {
         return
     }
@@ -74,7 +113,16 @@ priv fn gx_dispatch(
         match move act {
             .SendBytes(bytes) => gx_send(mut tr, bytes.view_of()),
             .ResizePty { size, pixels } => {
-                let _ = try { tr.local.resize(size, pixels)? } catch { err => () }
+                let resized: Result<(), std.sys.IoError> = try {
+                    tr.local.resize(size, pixels)?
+                    .Ok(())
+                } catch {
+                    err => .Err(err),
+                }
+                match move resized {
+                    .Ok(_) => {}
+                    .Err(_) => gx_log("gexix: pty resize failed\n"),
+                }
             }
             .CopyText(text) => { let _ = sh.clipboard_write(text) }
             .Bell => { let _ = sh.haptic(ui.HAPTIC_GENERIC) }
@@ -96,8 +144,14 @@ priv fn gx_dispatch(
     }
 }
 
-/// Drains everything the PTY has ready into the pane.
-priv fn gx_pump_pty(mut tr: GxTransport, mut app: GxApp, mut rx: std.bytes.Bytes, now_ns: u64) {
+/// Drains everything the PTY has ready into the pane, returning the byte count fed.
+priv fn gx_pump_pty(
+    mut tr: GxTransport,
+    mut app: GxApp,
+    mut rx: std.bytes.Bytes,
+    now_ns: u64,
+) -> u64 needs { pty.PtySys, std.os.Libc } {
+    let total: u64 = 0u64
     let running: bool = true
     while running {
         let read: Result<ui.terminal.PollRead, std.sys.IoError> = try {
@@ -112,6 +166,7 @@ priv fn gx_pump_pty(mut tr: GxTransport, mut app: GxApp, mut rx: std.bytes.Bytes
                         if got > 0u64 {
                             let acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
                             app.pane.feed(rx.view_of(), now_ns, mut acts)
+                            total += got
                         }
                         rx.clear()
                     }
@@ -122,10 +177,23 @@ priv fn gx_pump_pty(mut tr: GxTransport, mut app: GxApp, mut rx: std.bytes.Bytes
             .Err(_) => break,
         }
     }
+    total
+}
+
+/// Entry: dispatches to the offscreen capture or the live window.
+pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64) -> u8
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
+{
+    match shot {
+        .Some(path) => run_shot(opts, font_size_pt, path),
+        .None => run_window(opts, font_size_pt, event_cap),
+    }
 }
 
 /// Opens the window, spawns Sweet behind a PTY, and pumps both until the window closes.
-pub fn run(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8 {
+pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
+{
     let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
     let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
@@ -152,7 +220,7 @@ pub fn run(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8 {
 
     let app: GxApp = GxApp { pane: move pane }
     let tr: GxTransport = GxTransport { local: move session }
-    let scene: ui.Scene<u8> = ui.Scene.new<u8>(512u64, win_w, win_h)
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)
     let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
     let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(
@@ -203,4 +271,94 @@ pub fn run(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8 {
     let _ = tr.local.kill_and_close()
     scene.close()
     0u8
+}
+
+/// Runs Sweet offscreen, paints one frame, and writes it as a PNG.
+pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
+{
+    let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
+    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    let sh: ui.Window = ui.Window.open(win_w, win_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() {
+        return 2u8
+    }
+    defer sh.close()
+
+    let size: vt.GridSize = metrics.grid_for(win_w, win_h)
+    let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
+    pane.set_metrics(metrics, font_size_pt)
+    pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
+
+    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> = try {
+        .Ok(ui.terminal.LocalSession.spawn(opts.program, opts.args.view_of(), opts.cwd, size, .None)?)
+    } catch {
+        err => .Err(err),
+    }
+    let session: ui.terminal.LocalSession = match move spawned {
+        .Ok(session) => session,
+        .Err(err) => {
+            gx_log("gexix: spawn failed\n")
+            let _ = err
+            return 1u8
+        }
+    }
+
+    let app: GxApp = GxApp { pane: move pane }
+    let tr: GxTransport = GxTransport { local: move session }
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
+    scene.prefer(.Instant)
+    let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
+    let start_ns: u64 = std.sys.Clock.now()
+    let running: bool = true
+    let drew: bool = false
+    let saw_bytes: bool = false
+    while running {
+        let now_ns: u64 = std.sys.Clock.now()
+        let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
+        let acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+        let got: u64 = gx_pump_pty(mut tr, mut app, mut rx, now_ns)
+        if got > 0u64 {
+            saw_bytes = true
+        }
+        app.pane.tick(now_ns, mut acts)
+        gx_dispatch(sh, mut tr, mut app, mut acts, now_ns)
+        if app.pane.has_pending_snapshot() {
+            app.pane.flush_snapshot()
+        }
+        if app.pane.dirty {
+            app.pane.dirty = false
+            scene.invalidate()
+            let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw)
+            if !(kind is ui.engine.FrameKind.Idle) {
+                let _ = sh.present_offscreen(mut scene, kind, false)
+            }
+            drew = true
+        }
+        if elapsed >= gx_SHOT_BUDGET_NS {
+            break
+        }
+        if saw_bytes && drew && elapsed >= gx_SHOT_SETTLE_NS {
+            break
+        }
+        let _ = tr.local.wait_readable(4i32)
+    }
+
+    if app.pane.has_pending_snapshot() {
+        app.pane.flush_snapshot()
+    }
+    scene.invalidate()
+    let final_kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw)
+    if !(final_kind is ui.engine.FrameKind.Idle) {
+        let _ = sh.present_offscreen(mut scene, final_kind, false)
+    }
+    let ok: bool = sh.screenshot(path)
+    let _ = tr.local.kill_and_close()
+    scene.close()
+    if ok {
+        0u8
+    } else {
+        3u8
+    }
 }
