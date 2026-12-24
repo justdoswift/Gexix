@@ -65,6 +65,58 @@ priv fn gx_log(msg: str) needs { std.os.Libc } {
     }
 }
 
+/// Backing scale of the window (backing pixels per logical point), times the user's UI scale.
+priv fn gx_scale(sh: ui.Window, headless: bool) -> f32 needs { ui.WindowHost } {
+    if headless {
+        return 2.0
+    }
+    let backing: f32 = match sh.window_display() {
+        .Some(dm) => if std.f32.is_finite(dm.scale) && dm.scale > 0.0 { dm.scale } else { 1.0 },
+        .None => 1.0,
+    }
+    let ui_s: f32 = sh.ui_scale()
+    let eff: f32 = if std.f32.is_finite(ui_s) && ui_s > 0.0 { ui_s } else { 1.0 }
+    let total: f32 = backing * eff
+    if std.f32.is_finite(total) && total > 0.0 { total } else { 1.0 }
+}
+
+/// Real cell metrics from the host's monospace face: ten ems give the advance, and the
+/// font's ascent/descent give the line box. Falls back to the built-in defaults when the
+/// host answers nothing (closed window, fontless stub).
+priv fn gx_metrics(sh: ui.Window, font_size_pt: f32, headless: bool) -> ui.terminal.CellMetrics
+    needs { ui.WindowHost }
+{
+    let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+    let scale_factor: f32 = gx_scale(sh, headless)
+    let sample_w: f32 = sh.measure_text("MMMMMMMMMM", font_size_pt, ui.FACE_MONO, "")
+    let cell_w: f32 = if std.f32.is_finite(sample_w) && sample_w >= 20.0 {
+        sample_w / 10.0
+    } else {
+        defaults.cell_w
+    }
+    match sh.font_metrics(font_size_pt, ui.FACE_MONO) {
+        .Some(fm) => {
+            if fm.valid() {
+                let raw_h: f32 = fm.line_h()
+                // 1.12 keeps CJK glyphs and box drawing clear of each other in a cell.
+                let cell_h: f32 = if raw_h >= 8.0 { raw_h * 1.12 } else { defaults.cell_h }
+                ui.terminal.CellMetrics {
+                    cell_w,
+                    cell_h,
+                    ascent: fm.ascent,
+                    descent: fm.descent,
+                    pad_x: defaults.pad_x,
+                    pad_y: defaults.pad_y,
+                    scale_factor,
+                }
+            } else {
+                ui.terminal.CellMetrics { cell_w, scale_factor, ..defaults }
+            }
+        }
+        .None => ui.terminal.CellMetrics { cell_w, scale_factor, ..defaults },
+    }
+}
+
 /// Converts a terminal palette colour into a view colour.
 priv fn gx_color(c: ui.terminal.Srgb) -> ui.Color {
     ui.Color.srgb(c.r, c.g, c.b, 1.0)
@@ -194,14 +246,23 @@ pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64
 pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
 {
-    let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
-    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
-    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
-    let sh: ui.Window = ui.Window.open(win_w, win_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+    let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0
+    let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0
+    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { start_hidden: true })
     if !sh.is_open() {
         return 2u8
     }
     defer sh.close()
+
+    // Measure the real face, then size the window to whole cells so no row is half clipped.
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, font_size_pt, false)
+    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
+    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
+        sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
+    }
+    sh.set_visible(true)
 
     let size: vt.GridSize = metrics.grid_for(win_w, win_h)
     let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
@@ -277,14 +338,24 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
 pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock }
 {
-    let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
-    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
-    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
-    let sh: ui.Window = ui.Window.open(win_w, win_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+    let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0
+    let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0
+    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
     if !sh.is_open() {
         return 2u8
     }
     defer sh.close()
+
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, font_size_pt, true)
+    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
+    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    // Real cells rarely match the estimate, so resize to whole cells before painting;
+    // otherwise the right and bottom edges stay unpainted and read as black bands.
+    if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
+        sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
+    }
+
 
     let size: vt.GridSize = metrics.grid_for(win_w, win_h)
     let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
