@@ -13,6 +13,8 @@ pub struct GxOptions {
     pub title: str = "Gexix"
     /// `--rpc-probe` runs the JSONL RPC check instead of opening a window.
     pub probe: bool = false
+    /// `--light` paints the light palette instead of the dark one.
+    pub light: bool = false
 }
 
 /// Flags: --sweet <path>, --dir <path>, --title <text>, --shot <png>; anything after -- goes to Sweet.
@@ -40,6 +42,9 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
         } else if w == "--rpc-probe" {
             opts.probe = true
             i += 1u64
+        } else if w == "--light" {
+            opts.light = true
+            i += 1u64
         } else if w == "--" {
             i += 1u64
             while i < words.len() {
@@ -56,6 +61,10 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
 
 struct GxApp {
     pane: ui.terminal.PaneState,
+    /// Sidebar and title-bar content drawn around the terminal.
+    shell: GxShell,
+    /// Palette the shell paints with (`--light` selects the light one).
+    colors: GxColors,
 }
 
 struct GxTransport {
@@ -218,10 +227,9 @@ priv fn gx_color(c: ui.terminal.Srgb) -> ui.Color {
 }
 
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
-    let root_st: ui.StyleId = v.style(ui.Style { bg: .Some(gx_color(app.pane.theme.bg)) })
-    v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+    gx_draw_shell<u8>(app.shell, app.colors, |mut v: ui.View<u8>| -> () {
         ui.terminal.view_pane(app.pane, mut v)
-    }
+    }, mut v)
 }
 
 /// Writes keystrokes back to Sweet. A closed PTY or a full outbound queue ends the
@@ -381,7 +389,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         .Err(_) => return 1u8,
     }
 
-    let app: GxApp = GxApp { pane: move pane }
+    let app: GxApp = GxApp { pane: move pane, shell: gx_demo_shell(), colors: gx_colors_for(opts.light) }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)
@@ -481,7 +489,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
         }
     }
 
-    let app: GxApp = GxApp { pane: move pane }
+    let app: GxApp = GxApp { pane: move pane, shell: gx_demo_shell(), colors: gx_colors_for(opts.light) }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)

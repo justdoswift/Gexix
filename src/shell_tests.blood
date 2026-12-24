@@ -1,0 +1,35 @@
+/// Layout and palette invariants for the shell skeleton.
+namespace gexix
+
+test "sidebar and chip metrics match Gexi's design" {
+    assert GX_SIDEBAR_W == 240.0
+    assert GX_TITLEBAR_H == 36.0
+    assert GX_CHIP_H == 22.0
+    assert GX_CHIP_RADIUS == 6.0
+    assert GX_CHIP_PAD_X == 7.0
+}
+
+test "a canvas keeps at least 900 pt beside the sidebar at 1440 wide" {
+    let canvas: f32 = 1440.0 - GX_SIDEBAR_W
+    assert canvas >= 900.0
+}
+
+test "the demo shell has groups with rows and one pane" {
+    let shell: GxShell = gx_demo_shell()
+    assert shell.groups.len() == 2u64
+    assert shell.panes.len() == 1u64
+    assert (shell.panes[0u64].title) == "terminal"
+    let first: GxSideGroup = shell.groups[0u64]
+    assert first.title == "gexi"
+    assert first.rows.len() == 3u64
+    assert first.rows[0u64].selected
+    assert !first.rows[1u64].selected
+}
+
+test "dark and light palettes differ in background and text" {
+    let d: GxColors = GxColors.dark()
+    let l: GxColors = GxColors.light()
+    assert d.bg != l.bg
+    assert d.text != l.text
+    assert d.selection != l.selection
+}

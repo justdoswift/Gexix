@@ -1,0 +1,28 @@
+/// Placeholder shell content until the sidebar reads real project state (P2).
+namespace gexix
+
+/// Builds a two-group sidebar and one pane so the shell has something to draw.
+pub fn gx_demo_shell() -> GxShell {
+    let shell: GxShell = GxShell {}
+    let a: GxSideGroup = GxSideGroup { title: "gexi" }
+    let r0: GxSideRow = GxSideRow { selected: true }
+    let r1: GxSideRow = GxSideRow { selected: false }
+    let r2: GxSideRow = GxSideRow { selected: false }
+    a.rows.push(r0)
+    a.rows.push(r1)
+    a.rows.push(r2)
+    let b: GxSideGroup = GxSideGroup { title: "sweet" }
+    let r3: GxSideRow = GxSideRow { selected: false }
+    let r4: GxSideRow = GxSideRow { selected: false }
+    b.rows.push(r3)
+    b.rows.push(r4)
+    shell.groups.push(a)
+    shell.groups.push(b)
+    let pane: GxPane = GxPane {
+        title: "terminal",
+        path: "~/Documents/coolweb/Gexi",
+        branch: "main",
+    }
+    shell.panes.push(pane)
+    shell
+}
