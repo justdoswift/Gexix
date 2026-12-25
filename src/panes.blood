@@ -578,60 +578,91 @@ priv fn gx_layout_drop_zone(l: GxLayout, w: f32, h: f32, target_id: u64, x: f32,
     .None
 }
 
-/// Moves the pane `moved_id` around its sibling `target_id` per `zone`: the
-/// root split may flip direction or order. The dragged pane takes focus. In the
-/// same direction the slot widths stay where they were; a direction change
-/// starts from an even split.
+/// Moves the pane `moved_id` onto the pane `target_id` per `zone`, in any split
+/// tree: the moved leaf is taken out (its parent collapses to the sibling
+/// subtree), then re-inserted beside the target as an even split on the edge's
+/// side. `.Center` trades the two leaves' places instead, keeping slot sizes.
+/// The moved pane takes focus. False when either id is missing or the layout is
+/// zoomed or has a single pane.
 priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxDropZone) -> bool {
-    if moved_id == target_id {
+    if moved_id == target_id || l.zoomed {
         return false
     }
-    match gx_layout_root_pair(l) {
-        .Some(pair) => {
-            let (first_idx, second_idx) = pair
-            let a: GxPaneNode = l.nodes[first_idx].clone()
-            let b: GxPaneNode = l.nodes[second_idx].clone()
-            let moved_idx: u64 = if a.id == moved_id {
-                first_idx
-            } else if b.id == moved_id {
-                second_idx
-            } else {
-                return false
-            }
-            let sibling_id: u64 = if a.id == moved_id { b.id } else { a.id }
-            if sibling_id != target_id {
-                return false
-            }
-            let root_idx: u64 = l.root
-            let old_axis: GxPaneAxis = l.nodes[root_idx].axis
-            let old_ratio: f32 = l.nodes[root_idx].ratio
-            let old_first_id: u64 = a.id
-            let moved_first: bool = match zone {
-                .Left => true,
-                .Right => false,
-                .Top => true,
-                .Bottom => false,
-                .Center => old_first_id != moved_id,
-            }
-            let new_axis: GxPaneAxis = match zone {
-                .Left | .Right => .Row,
-                .Top | .Bottom => .Col,
-                .Center => old_axis,
-            }
-            let axis_changed: bool = if new_axis is GxPaneAxis.Row { old_axis is GxPaneAxis.Col } else { old_axis is GxPaneAxis.Row }
-            // Same direction: the slot widths stay put and only the panes trade
-            // places. A direction change starts from an even split.
-            let ratio: f32 = if axis_changed { 0.5 } else { old_ratio }
-            let target_idx: u64 = if moved_idx == first_idx { second_idx } else { first_idx }
-            l.nodes[root_idx].axis = new_axis
-            l.nodes[root_idx].ratio = ratio
-            l.nodes[root_idx].first = if moved_first { moved_idx } else { target_idx }
-            l.nodes[root_idx].second = if moved_first { target_idx } else { moved_idx }
-            l.focused = moved_id
-            true
-        }
-        .None => false,
+    let m_idx: u64 = gx_layout_node_index(l, moved_id)
+    let t_first: u64 = gx_layout_node_index(l, target_id)
+    if m_idx == GX_PANE_NO_NODE || t_first == GX_PANE_NO_NODE {
+        return false
     }
+    if zone is GxDropZone.Center {
+        // Trade places: exchange the two leaves' payloads, keeping the tree shape
+        // and therefore every slot's size.
+        let a: GxPaneNode = l.nodes[m_idx].clone()
+        let b: GxPaneNode = l.nodes[t_first].clone()
+        l.nodes[m_idx].id = b.id
+        l.nodes[m_idx].title = b.title.clone()
+        l.nodes[m_idx].session_id = b.session_id.clone()
+        l.nodes[t_first].id = a.id
+        l.nodes[t_first].title = a.title.clone()
+        l.nodes[t_first].session_id = a.session_id.clone()
+        l.focused = moved_id
+        return true
+    }
+    // 1. Take the moved leaf out: its parent collapses into the sibling subtree.
+    let parent: u64 = gx_pane_parent(l, moved_id)
+    if parent == GX_PANE_NO_NODE {
+        return false
+    }
+    let p: GxPaneNode = l.nodes[parent].clone()
+    let sibling_idx: u64 = if p.first == m_idx { p.second } else { p.first }
+    let sib: GxPaneNode = l.nodes[sibling_idx].clone()
+    let moved_title: str = l.nodes[m_idx].title.clone()
+    let moved_session: str = l.nodes[m_idx].session_id.clone()
+    l.nodes[parent].leaf = sib.leaf
+    l.nodes[parent].id = sib.id
+    l.nodes[parent].title = sib.title.clone()
+    l.nodes[parent].session_id = sib.session_id.clone()
+    l.nodes[parent].axis = sib.axis
+    l.nodes[parent].ratio = sib.ratio
+    l.nodes[parent].first = sib.first
+    l.nodes[parent].second = sib.second
+    // 2. The target's leaf node: its index may have become the collapsed parent
+    //    when the target was the moved leaf's sibling.
+    let t_idx: u64 = gx_layout_node_index(l, target_id)
+    if t_idx == GX_PANE_NO_NODE || !l.nodes[t_idx].leaf {
+        return false
+    }
+    let target_title: str = l.nodes[t_idx].title.clone()
+    let target_session: str = l.nodes[t_idx].session_id.clone()
+    let axis: GxPaneAxis = match zone {
+        .Left | .Right => .Row,
+        .Top | .Bottom => .Col,
+        .Center => .Row,
+    }
+    let moved_first: bool = match zone {
+        .Left => true,
+        .Right => false,
+        .Top => true,
+        .Bottom => false,
+        .Center => true,
+    }
+    // 3. Reuse the moved leaf's orphan node for the moved side and append one
+    //    fresh leaf for the target; the target node becomes their split.
+    l.nodes[m_idx].leaf = true
+    l.nodes[m_idx].id = moved_id
+    l.nodes[m_idx].title = moved_title
+    l.nodes[m_idx].session_id = moved_session
+    let t_copy: u64 = l.nodes.len()
+    l.nodes.push(GxPaneNode { leaf: true, id: target_id, title: target_title, session_id: target_session })
+    l.nodes[t_idx].leaf = false
+    l.nodes[t_idx].id = 0u64
+    l.nodes[t_idx].title = ""
+    l.nodes[t_idx].session_id = ""
+    l.nodes[t_idx].axis = axis
+    l.nodes[t_idx].ratio = 0.5
+    l.nodes[t_idx].first = if moved_first { m_idx } else { t_copy }
+    l.nodes[t_idx].second = if moved_first { t_copy } else { m_idx }
+    l.focused = moved_id
+    true
 }
 
 /// The one-line status shown while a dragged title bar hovers a drop zone.
@@ -643,4 +674,103 @@ priv fn gx_drop_hint(zone: GxDropZone) -> str {
         .Bottom => "drop: below",
         .Center => "drop: swap",
     }
+}
+
+/// One divider between the two children of a split node, in canvas points.
+pub struct GxPaneDivider {
+    pub node: u64 = 0u64,
+    pub axis: GxPaneAxis = .Row,
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+    pub w: f32 = 0.0,
+    pub h: f32 = 0.0,
+    /// Start and length of the split node along its axis, for ratio drags.
+    pub origin: f32 = 0.0,
+    pub usable: f32 = 0.0,
+}
+
+/// Walks every split node and records its divider gap rectangle.
+priv fn gx_pane_divider_walk(l: GxLayout, node: u64, x: f32, y: f32, w: f32, h: f32, depth: u64, mut out: Vec<GxPaneDivider>) {
+    if depth > 64u64 || node >= l.nodes.len() {
+        return
+    }
+    let n: GxPaneNode = l.nodes[node]
+    if n.leaf {
+        return
+    }
+    let gap: f32 = GX_PANE_GAP
+    let ratio: f32 = gx_pane_clamp_ratio(n.ratio)
+    if n.axis is GxPaneAxis.Row {
+        let usable: f32 = w - gap
+        if usable <= 0.0 {
+            return
+        }
+        let first_w: f32 = usable * ratio
+        out.push(GxPaneDivider { node: node, axis: .Row, x: x + first_w, y: y, w: gap, h: h, origin: x, usable: usable })
+        gx_pane_divider_walk(l, n.first, x, y, first_w, h, depth + 1u64, mut out)
+        gx_pane_divider_walk(l, n.second, x + first_w + gap, y, usable - first_w, h, depth + 1u64, mut out)
+    } else {
+        let usable: f32 = h - gap
+        if usable <= 0.0 {
+            return
+        }
+        let first_h: f32 = usable * ratio
+        out.push(GxPaneDivider { node: node, axis: .Col, x: x, y: y + first_h, w: w, h: gap, origin: y, usable: usable })
+        gx_pane_divider_walk(l, n.first, x, y, w, first_h, depth + 1u64, mut out)
+        gx_pane_divider_walk(l, n.second, x, y + first_h + gap, w, usable - first_h, depth + 1u64, mut out)
+    }
+}
+
+/// Every divider in the layout: one per split node, in tree order.
+priv fn gx_layout_dividers(l: GxLayout, w: f32, h: f32) -> Vec<GxPaneDivider> {
+    let out: Vec<GxPaneDivider> = Vec.new<GxPaneDivider>()
+    if l.zoomed || w <= 0.0 || h <= 0.0 || !std.f32.is_finite(w) || !std.f32.is_finite(h) {
+        return out
+    }
+    gx_pane_divider_walk(l, l.root, 0.0, 0.0, w, h, 0u64, mut out)
+    out
+}
+
+/// The split node whose divider a canvas point grabs, with `slop` points of
+/// extra room on every side; `.None` for a single pane, zoom, or a miss.
+priv fn gx_layout_divider_at(l: GxLayout, w: f32, h: f32, x: f32, y: f32, slop: f32) -> Option<u64> {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    let ds: Vec<GxPaneDivider> = gx_layout_dividers(l, w, h)
+    for i in 0..ds.len() {
+        let d: GxPaneDivider = ds[i]
+        if x >= d.x - slop && x <= d.x + d.w + slop && y >= d.y - slop && y <= d.y + d.h + slop {
+            return .Some(d.node)
+        }
+    }
+    .None
+}
+
+/// The ratio split `node` would take with the pointer at canvas point `x`, `y`.
+priv fn gx_layout_drag_ratio_at(l: GxLayout, w: f32, h: f32, node: u64, x: f32, y: f32) -> Option<f32> {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    let ds: Vec<GxPaneDivider> = gx_layout_dividers(l, w, h)
+    for i in 0..ds.len() {
+        let d: GxPaneDivider = ds[i]
+        if d.node == node {
+            if d.usable <= 0.0 {
+                return .None
+            }
+            let along: f32 = if d.axis is GxPaneAxis.Row { x } else { y }
+            return .Some(gx_pane_clamp_ratio((along - d.origin) / d.usable))
+        }
+    }
+    .None
+}
+
+/// Sets the ratio of split `node`; false when it is not a split node.
+priv fn gx_layout_set_ratio_at(mut l: GxLayout, node: u64, ratio: f32) -> bool {
+    if node >= l.nodes.len() || l.nodes[node].leaf {
+        return false
+    }
+    l.nodes[node].ratio = gx_pane_clamp_ratio(ratio)
+    true
 }

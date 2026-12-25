@@ -358,19 +358,20 @@ test "dropping a title bar on the other pane's right moves it to the right slot"
     assert gx_layout_drop(mut l, 2u64, 1u64, .Left)
     let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
     assert rs.len() == 2u64
-    // b now takes the left slot with the same width the left slot had.
+    // Dropping on the left edge re-splits the target: b takes the left half
+    // and the old 30/70 split gives way to an even one.
     assert rs[0u64].id == 2u64
     assert rs[1u64].id == 1u64
     assert gx_layout_axis(l) is GxPaneAxis.Row
-    assert rs[0u64].w == (1000.0 - GX_PANE_GAP) * 0.3
+    assert rs[0u64].w == (1000.0 - GX_PANE_GAP) * 0.5
+    assert rs[1u64].w == (1000.0 - GX_PANE_GAP) * 0.5
     // The dragged pane takes focus.
     assert l.focused == 2u64
     // And back: drag a (now on the right) onto b's left slot.
     assert gx_layout_drop(mut l, 1u64, 2u64, .Left)
     let back: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
     assert back[0u64].id == 1u64 && back[1u64].id == 2u64
-    // The slot widths follow the slots: the left one is still the narrow one.
-    assert back[0u64].w == (1000.0 - GX_PANE_GAP) * 0.3
+    assert back[0u64].w == (1000.0 - GX_PANE_GAP) * 0.5
     assert l.focused == 1u64
 }
 
@@ -450,4 +451,117 @@ test "drop hints name the zone for the status line" {
     assert gx_drop_hint(.Top) == "drop: above"
     assert gx_drop_hint(.Bottom) == "drop: below"
     assert gx_drop_hint(.Center) == "drop: swap"
+}
+
+/// Three leaves: left column leaf 1 full height; right column split into leaf 2
+/// (top) and leaf 3 (bottom). Focus is leaf 3. Canvas 1000x600.
+priv fn gx_drop_three() -> GxLayout {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    let _ = gx_layout_split(mut l, .Col)
+    l
+}
+
+test "a title bar dropped in a nested split pulls the leaf out and re-inserts it" {
+    let l: GxLayout = gx_drop_three()
+    // Drag leaf 3 onto leaf 1's right edge.
+    assert gx_layout_drop(mut l, 3u64, 1u64, .Right)
+    assert gx_layout_count(l) == 3u64
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 3u64
+    // Leaves in tree order: 1 and 3 share the left column, 2 keeps the right.
+    assert rs[0u64].id == 1u64 && rs[1u64].id == 3u64 && rs[2u64].id == 2u64
+    // 1 and 3 sit side by side inside what was the left column, full height.
+    assert rs[0u64].x == 0.0 && rs[0u64].h == 600.0
+    assert rs[1u64].x == rs[0u64].x + rs[0u64].w + GX_PANE_GAP
+    assert rs[1u64].y == 0.0 && rs[1u64].h == 600.0
+    // The right column is back to one full-height leaf, so the columns are even.
+    assert rs[2u64].y == 0.0 && rs[2u64].h == 600.0
+    assert rs[2u64].x == rs[1u64].x + rs[1u64].w + GX_PANE_GAP
+    assert rs[0u64].w == rs[1u64].w && rs[2u64].w == rs[0u64].w + rs[1u64].w + GX_PANE_GAP
+    assert l.focused == 3u64
+}
+
+test "dropping onto the middle trades places inside a three-pane tree" {
+    let l: GxLayout = gx_drop_three()
+    let before: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    // Leaf 1 (left, full height) and leaf 3 (bottom right) swap places.
+    assert gx_layout_drop(mut l, 1u64, 3u64, .Center)
+    assert gx_layout_count(l) == 3u64
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 3u64
+    assert rs[0u64].id == 3u64 && rs[1u64].id == 2u64 && rs[2u64].id == 1u64
+    // Slot sizes stay put: leaf 3 now fills the left column leaf 1 had.
+    assert rs[0u64].x == before[0u64].x && rs[0u64].w == before[0u64].w && rs[0u64].h == before[0u64].h
+    assert rs[2u64].x == before[2u64].x && rs[2u64].w == before[2u64].w && rs[2u64].h == before[2u64].h
+    assert l.focused == 1u64
+}
+
+test "a zoomed layout refuses drops" {
+    let l: GxLayout = gx_drop_three()
+    assert gx_layout_toggle_zoom(mut l)
+    let before: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert !gx_layout_drop(mut l, 3u64, 1u64, .Right)
+    let after: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert after.len() == before.len() && after[0u64].id == before[0u64].id
+}
+
+test "every split in a three-pane tree has its own divider" {
+    let l: GxLayout = gx_drop_three()
+    let ds: Vec<GxPaneDivider> = gx_layout_dividers(l, 1000.0, 600.0)
+    assert ds.len() == 2u64
+    // Root row divider: the 8 pt column gap at x 496..504, full height.
+    match gx_layout_divider_at(l, 1000.0, 600.0, 500.0, 300.0, 4.0) {
+        .Some(node) => assert node == l.root,
+        .None => assert false,
+    }
+    // The nested column on the right has a horizontal divider at y 296..304,
+    // x 504..1000. Point inside it grabs the nested split node.
+    let nested: u64 = l.nodes[l.root].second
+    match gx_layout_divider_at(l, 1000.0, 600.0, 700.0, 300.5, 4.0) {
+        .Some(node) => assert node == nested,
+        .None => assert false,
+    }
+    // Away from both gaps there is nothing to grab.
+    assert gx_layout_divider_at(l, 1000.0, 600.0, 100.0, 600.0, 4.0) is Option.None
+    assert gx_layout_divider_at(l, 1000.0, 600.0, 300.0, 100.0, 4.0) is Option.None
+}
+
+test "dragging a nested divider moves only that split's children" {
+    let l: GxLayout = gx_drop_three()
+    let nested: u64 = l.nodes[l.root].second
+    // Right column spans x 504..1000 (w 496), usable 488? no: vertical split so
+    // usable is the height minus the gap: 600 - 8 = 592. y=148 -> ratio 0.25.
+    let r: f32 = gx_layout_drag_ratio_at(l, 1000.0, 600.0, nested, 700.0, 148.0) ?? -1.0
+    assert r == 0.25
+    assert gx_layout_set_ratio_at(mut l, nested, r)
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 3u64
+    // Leaf 1 (left column) is untouched by the nested drag.
+    assert rs[0u64].id == 1u64 && rs[0u64].h == 600.0
+    assert rs[1u64].id == 2u64 && rs[1u64].h == (600.0 - GX_PANE_GAP) * 0.25
+    assert rs[2u64].id == 3u64 && rs[2u64].y == 148.0 + GX_PANE_GAP
+    // Clamped like any other divider.
+    let capped: f32 = gx_layout_drag_ratio_at(l, 1000.0, 600.0, nested, 700.0, 5000.0) ?? -1.0
+    assert capped == 0.85
+}
+
+test "dragging the root divider in a three-pane tree keeps the right column whole" {
+    let l: GxLayout = gx_drop_three()
+    let r: f32 = gx_layout_drag_ratio_at(l, 1000.0, 600.0, l.root, 248.0, 300.0) ?? -1.0
+    assert r == 0.25
+    assert gx_layout_set_ratio_at(mut l, l.root, r)
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs[0u64].id == 1u64 && rs[0u64].w == (1000.0 - GX_PANE_GAP) * 0.25
+    // Both right-column cards start after the new column width plus the gap.
+    assert rs[1u64].x == 248.0 + GX_PANE_GAP && rs[2u64].x == 248.0 + GX_PANE_GAP
+    assert rs[1u64].y == 0.0 && rs[2u64].y == rs[1u64].h + GX_PANE_GAP
+}
+
+test "a leaf that is neither in the tree nor a split target refuses moves" {
+    let l: GxLayout = gx_drop_three()
+    assert !gx_layout_drop(mut l, 9u64, 1u64, .Left)
+    assert !gx_layout_drop(mut l, 1u64, 9u64, .Left)
+    assert gx_layout_count(l) == 3u64
+    assert !gx_layout_set_ratio_at(mut l, 999u64, 0.3)
 }
