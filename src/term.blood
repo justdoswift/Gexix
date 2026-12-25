@@ -767,8 +767,34 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 let sx: f32 = ev.a.to_f32() / 16.0
                 let sy: f32 = ev.b.to_f32() / 16.0
                 if sx >= 0.0 && sx < GX_SIDEBAR_W {
-                    let hit: GxSideHit = gx_sidebar_hit(sx, sy, app.shell)
+                    let hit: GxSideHit = gx_sidebar_hit(sx, sy, app.view_h, app.shell)
                     match hit {
+                        .Search => {
+                            app.shell.menu_open = false
+                            app.search_open = true
+                            app.search_query = ""
+                            app.search_cursor = 0u64
+                            scene.invalidate()
+                        }
+                        .Group { index } => {
+                            if index < app.shell.groups.len() {
+                                app.shell.groups[index].collapsed = !app.shell.groups[index].collapsed
+                            }
+                            scene.invalidate()
+                        }
+                        .Stats => {
+                            app.shell.menu_open = false
+                            app.stats = gx_load_stats(gx_stats_path())
+                            app.show_stats = true
+                            app.show_settings = false
+                            scene.invalidate()
+                        }
+                        .Settings => {
+                            app.shell.menu_open = false
+                            app.show_settings = true
+                            app.show_stats = false
+                            scene.invalidate()
+                        }
                         .ToggleMenu => {
                             app.shell.menu_open = !app.shell.menu_open
                             scene.invalidate()

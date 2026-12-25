@@ -12,21 +12,32 @@ pub const GX_CHIP_RADIUS: f32 = 6.0
 pub const GX_CHIP_PAD_X: f32 = 7.0
 /// Gap between the sidebar and the canvas, and around pane cards.
 pub const GX_GUTTER: f32 = 10.0
-/// Room above the sidebar title for the window traffic lights.
-pub const GX_TRAFFIC_TOP: f32 = 44.0
-/// Horizontal padding inside the sidebar, and its vertical gap between blocks.
-pub const GX_SIDE_PAD_X: f32 = 12.0
-pub const GX_SIDE_GAP: f32 = 10.0
-/// Sidebar title row height and the two icon buttons it holds.
-pub const GX_SIDE_TITLE_H: f32 = 24.0
+/// Sidebar header: the traffic-light line, with the icon buttons at its right end.
+pub const GX_SIDE_HEADER_H: f32 = 42.0
+/// Horizontal padding of the sidebar list.
+pub const GX_SIDE_PAD_L: f32 = 10.0
+pub const GX_SIDE_PAD_R: f32 = 8.0
+/// Header icon buttons: 22 pt square, 6 pt apart, 8 pt from the right edge.
 pub const GX_SIDE_BTN_W: f32 = 22.0
 pub const GX_SIDE_BTN_H: f32 = 22.0
-pub const GX_SIDE_BTN_GAP: f32 = 4.0
-/// Project heading height, session row height, and the gaps between them.
-pub const GX_SIDE_GROUP_HEAD_H: f32 = 18.0
-pub const GX_SIDE_ROW_H: f32 = 28.0
-pub const GX_SIDE_GROUP_GAP: f32 = 2.0
-pub const GX_SIDE_GROUP_SPACING: f32 = 10.0
+pub const GX_SIDE_BTN_GAP: f32 = 6.0
+pub const GX_SIDE_BTN_RIGHT: f32 = 8.0
+/// Air between the header and the first group.
+pub const GX_SIDE_LIST_TOP: f32 = 6.0
+/// Sidebar rows: 32 pt tall, with 3 pt of air above and below each.
+pub const GX_SIDE_ROW_H: f32 = 32.0
+pub const GX_SIDE_ROW_MARGIN_Y: f32 = 3.0
+/// One row's pitch: its height plus the air above and below it.
+pub const GX_SIDE_ROW_PITCH: f32 = 38.0
+pub const GX_SIDE_ROW_RADIUS: f32 = 16.0
+/// Session rows step in from the group heading; the glyph slot sits first.
+pub const GX_SIDE_INDENT: f32 = 28.0
+pub const GX_SIDE_MARK: f32 = 18.0
+/// Air between two project groups.
+pub const GX_SIDE_GROUP_SPACING: f32 = 8.0
+/// Footer: a hairline over a 22 pt icon row with 8 pt under it.
+pub const GX_SIDE_FOOTER_H: f32 = 22.0
+pub const GX_SIDE_FOOTER_BOTTOM: f32 = 8.0
 /// Menu panel padding and row height.
 pub const GX_SIDE_MENU_PAD: f32 = 4.0
 pub const GX_SIDE_MENU_ROW_H: f32 = 28.0
@@ -89,10 +100,17 @@ pub enum GxSideMenuItem {
 @derive(Eq, Copy, Show)
 pub enum GxSideHit {
     None,
+    /// The magnifier in the header: opens the session search palette.
+    Search,
     NewSession,
     ToggleMenu,
     Menu { item: GxSideMenuItem },
+    /// A project heading: folds or unfolds its sessions.
+    Group { index: u64 },
     Session { group: u64, row: u64 },
+    /// Footer icons: stats at the left, settings at the right.
+    Stats,
+    Settings,
 }
 
 /// Menu entries in draw order; Settings is only offered when the shell has a
@@ -123,34 +141,52 @@ pub fn gx_sidebar_menu_height(count: u64) -> f32 {
     GX_SIDE_MENU_PAD * 2.0 + count.to_f32() * GX_SIDE_MENU_ROW_H
 }
 
-/// Maps a window point to a sidebar target before any scrolling. Clicks outside
-/// the sidebar, on a group heading, or below the last row miss.
-pub fn gx_sidebar_hit(x: f32, y: f32, shell: GxShell) -> GxSideHit {
+/// Maps a window point to a sidebar target. `win_h` is the window's height in
+/// points: the footer icons are pinned to its bottom edge.
+pub fn gx_sidebar_hit(x: f32, y: f32, win_h: f32, shell: GxShell) -> GxSideHit {
     if !shell.sidebar_shown || !std.f32.is_finite(x) || !std.f32.is_finite(y) {
         return .None
     }
     if x < 0.0 || x >= GX_SIDEBAR_W {
         return .None
     }
-    let content_left: f32 = GX_SIDE_PAD_X
-    let content_right: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_X
-    let title_top: f32 = GX_TRAFFIC_TOP
-    if y >= title_top && y < title_top + GX_SIDE_TITLE_H {
-        let btn_top: f32 = title_top + (GX_SIDE_TITLE_H - GX_SIDE_BTN_H) * 0.5
-        if y >= btn_top && y < btn_top + GX_SIDE_BTN_H {
-            let menu_left: f32 = content_right - GX_SIDE_BTN_W
-            if x >= menu_left && x < content_right {
-                return .ToggleMenu
-            }
-            let new_right: f32 = menu_left - GX_SIDE_BTN_GAP
-            let new_left: f32 = new_right - GX_SIDE_BTN_W
-            if x >= new_left && x < new_right {
-                return .NewSession
-            }
+    let content_left: f32 = GX_SIDE_PAD_L
+    let content_right: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_R
+    // Header: search, menu and new-session icons at the right end of the traffic-light line.
+    let btn_top: f32 = (GX_SIDE_HEADER_H - GX_SIDE_BTN_H) * 0.5
+    if y >= btn_top && y < btn_top + GX_SIDE_BTN_H {
+        let plus_right: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT
+        let plus_left: f32 = plus_right - GX_SIDE_BTN_W
+        if x >= plus_left && x < plus_right {
+            return .NewSession
+        }
+        let menu_right: f32 = plus_left - GX_SIDE_BTN_GAP
+        let menu_left: f32 = menu_right - GX_SIDE_BTN_W
+        if x >= menu_left && x < menu_right {
+            return .ToggleMenu
+        }
+        let search_right: f32 = menu_left - GX_SIDE_BTN_GAP
+        let search_left: f32 = search_right - GX_SIDE_BTN_W
+        if x >= search_left && x < search_right {
+            return .Search
         }
         return .None
     }
-    let top: f32 = title_top + GX_SIDE_TITLE_H + GX_SIDE_GAP
+    // Footer icons sit at the bottom edge of the window.
+    if std.f32.is_finite(win_h) && win_h > 0.0 {
+        let footer_top: f32 = win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
+        if y >= footer_top && y < footer_top + GX_SIDE_FOOTER_H {
+            let gear_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+            if x >= gear_left && x < gear_left + GX_SIDE_BTN_W {
+                return .Settings
+            }
+            if x >= GX_SIDE_BTN_RIGHT && x < GX_SIDE_BTN_RIGHT + GX_SIDE_BTN_W {
+                return .Stats
+            }
+            return .None
+        }
+    }
+    let top: f32 = GX_SIDE_HEADER_H
     let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
     let list_top: f32 = if shell.menu_open {
         let menu_h: f32 = gx_sidebar_menu_height(items.len())
@@ -164,26 +200,31 @@ pub fn gx_sidebar_hit(x: f32, y: f32, shell: GxShell) -> GxSideHit {
             }
             return .None
         }
-        top + menu_h + GX_SIDE_GAP
+        top + menu_h + GX_SIDE_LIST_TOP
     } else {
-        top
+        top + GX_SIDE_LIST_TOP
     }
     let cursor: f32 = list_top
     for gi in 0..shell.groups.len() {
-        let rows_len: u64 = shell.groups[gi].rows.len()
-        if y >= cursor && y < cursor + GX_SIDE_GROUP_HEAD_H {
+        // Group heading: 32 pt row inside a 38 pt pitch.
+        if y >= cursor + GX_SIDE_ROW_MARGIN_Y && y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
+            if x >= content_left && x < content_right {
+                return .Group { index: gi }
+            }
             return .None
         }
-        cursor += GX_SIDE_GROUP_HEAD_H
-        for ri in 0..rows_len {
-            cursor += GX_SIDE_GROUP_GAP
-            if y >= cursor && y < cursor + GX_SIDE_ROW_H {
-                if x >= content_left && x < content_right {
-                    return .Session { group: gi, row: ri }
+        cursor += GX_SIDE_ROW_PITCH
+        if !shell.groups[gi].collapsed {
+            let rows_len: u64 = shell.groups[gi].rows.len()
+            for ri in 0..rows_len {
+                if y >= cursor + GX_SIDE_ROW_MARGIN_Y && y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
+                    if x >= content_left && x < content_right {
+                        return .Session { group: gi, row: ri }
+                    }
+                    return .None
                 }
-                return .None
+                cursor += GX_SIDE_ROW_PITCH
             }
-            cursor += GX_SIDE_ROW_H
         }
         cursor += GX_SIDE_GROUP_SPACING
     }
@@ -199,6 +240,8 @@ pub struct GxColors {
     pub muted: ui.Color,
     pub subtle: ui.Color,
     pub selection: ui.Color,
+    /// Whether this is the light palette: selected capsules then lift with a shadow.
+    pub light: bool = false,
 }
 
 /// The palette for `light` when true, otherwise the dark one.
@@ -218,7 +261,9 @@ pub fn GxColors.dark() -> GxColors {
         text: ui.Color.from_rgb(0xf4f4f5u32, 1.0),
         muted: ui.Color.from_rgb(0xa1a1aau32, 1.0),
         subtle: ui.Color.from_rgb(0x71717au32, 1.0),
-        selection: ui.Color.from_rgb(0x3f3f46u32, 1.0),
+        // 10% white over the dark surface: a quiet capsule, no outline.
+        selection: ui.Color.from_rgb(0x2a2a2eu32, 1.0),
+        light: false,
     }
 }
 
@@ -231,25 +276,50 @@ pub fn GxColors.light() -> GxColors {
         text: ui.Color.from_rgb(0x17171au32, 1.0),
         muted: ui.Color.from_rgb(0x5f5f66u32, 1.0),
         subtle: ui.Color.from_rgb(0x8a8a93u32, 1.0),
-        selection: ui.Color.from_rgb(0xe8e8e4u32, 1.0),
+        // The selected row is a white capsule on the warm paper.
+        selection: ui.Color.from_rgb(0xffffffu32, 1.0),
+        light: true,
     }
 }
 
-/// Draws one sidebar row: a 28 pt band, the selected one filled as a capsule.
+/// Draws one quiet icon button: a 22 pt square holding an SF Symbol.
+priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, color: ui.Color, mut v: ui.View<Msg>) {
+    let key: str = "sidebar_icon_${mark}"
+    v.row(key, ui.Box {
+        w: .Fixed { pt: GX_SIDE_BTN_W },
+        h: .Fixed { pt: GX_SIDE_BTN_H },
+        align: .Center,
+        justify: .Center,
+    }) { mut v =>
+        let icon_key: str = "sidebar_icon_glyph_${mark}"
+        v.system_symbol(icon_key, symbol, 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: color })
+    }
+}
+
+/// Draws one session row: a 32 pt capsule with a terminal glyph and the title.
+/// The selected row is a white capsule with a hairline ring and a soft lift.
 priv fn gx_draw_side_row<Msg>(
     mark: u32,
     row: GxSideRow,
     c: GxColors,
     mut v: ui.View<Msg>,
 ) {
-    let bg: Option<ui.Color> = if row.selected { .Some(c.selection) } else { .None }
+    let selected: bool = row.selected
+    let bg: Option<ui.Color> = if selected { .Some(c.selection) } else { .None }
+    let ring: Option<ui.Color> = if selected { .Some(c.border) } else { .None }
+    let lift: f32 = if selected && c.light { 8.0 } else { 0.0 }
     let st: ui.StyleId = v.style(ui.Style {
         bg: bg,
-        radius: 6.0,
-        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
+        radius: GX_SIDE_ROW_RADIUS,
+        border_w: if selected { 1.0 } else { 0.0 },
+        border: ring,
+        shadow_blur: lift,
+        shadow_dy: if lift > 0.0 { 1.0 } else { 0.0 },
+        shadow_alpha: if lift > 0.0 { 0.08 } else { 0.0 },
     })
+    let ink: ui.Color = if selected { c.text } else { c.muted }
     let label: ui.StyleId = v.style(ui.Style {
-        color: .Some(if row.selected { c.text } else { c.muted }),
+        color: .Some(ink),
         font: ui.Font.sized(13.0, ui.FACE_REGULAR),
     })
     // The row shows the title the workspace gave it, falling back to the row number.
@@ -258,20 +328,33 @@ priv fn gx_draw_side_row<Msg>(
     } else {
         "session ${mark}"
     }
+    let box_key: str = "side_row_box_${mark}"
     let key: str = "side_row_${mark}"
-    v.row(key, ui.Box {
-        style: st,
-        w: .Fill,
-        h: .Fixed { pt: 28.0 },
-        align: .Center,
-    }) { mut v =>
-        v.text("side_row_label_${mark}", shown.clone(), label)
-        // Screen readers get the whole title, including any part the row clips.
-        v.describe(0u8, shown)
+    v.col(box_key, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_ROW_PITCH }, justify: .Center }) { mut v =>
+        v.row(key, ui.Box {
+            style: st,
+            w: .Fill,
+            h: .Fixed { pt: GX_SIDE_ROW_H },
+            align: .Center,
+            gap: 8.0,
+            pad: ui.Insets { left: GX_SIDE_INDENT, top: 0.0, right: GX_SIDE_PAD_R + 6.0, bottom: 0.0, specified: true },
+        }) { mut v =>
+            let mark_key: str = "side_row_mark_${mark}"
+            let glyph_key: str = "side_row_glyph_${mark}"
+            v.row(mark_key, ui.Box { w: .Fixed { pt: GX_SIDE_MARK }, h: .Fixed { pt: GX_SIDE_MARK }, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol(glyph_key, "terminal", 14.0, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: ink })
+            }
+            // A fixed single-line height (below the wrap threshold) keeps the title
+            // on one line; the engine then ellipsizes whatever does not fit.
+            let label_key: str = "side_row_label_${mark}"
+            v.text_box(label_key, shown.clone(), .Fill, .Fixed { pt: 18.0 }, label)
+            // Screen readers get the whole title, including any part the row clips.
+            v.describe(0u8, shown)
+        }
     }
 }
 
-/// Draws one project group: a quiet 11.5 pt heading over its rows.
+/// Draws one project group: a chevron and a quiet 11.5 pt heading over its rows.
 priv fn gx_draw_side_group<Msg>(
     gi: u64,
     group: GxSideGroup,
@@ -283,50 +366,46 @@ priv fn gx_draw_side_group<Msg>(
         font: ui.Font.sized(11.5, ui.FACE_REGULAR),
     })
     let key: str = "side_group_${gi}"
-    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-        let head_key: str = "side_group_head_${gi}"
-        v.text_box(head_key, group.title, .Fill, .Fixed { pt: 18.0 }, head)
-        for ri in 0..group.rows.len() {
-            gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, mut v)
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        let head_box: str = "side_group_head_box_${gi}"
+        let head_row: str = "side_group_head_${gi}"
+        v.col(head_box, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_ROW_PITCH }, justify: .Center }) { mut v =>
+            v.row(head_row, ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: GX_SIDE_ROW_H },
+                align: .Center,
+                gap: 8.0,
+                pad: ui.Insets { left: GX_SIDE_PAD_L + 2.0, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
+            }) { mut v =>
+                let chev: str = if group.collapsed { "chevron.right" } else { "chevron.down" }
+                let chev_key: str = "side_group_chevron_${gi}"
+                v.system_symbol(chev_key, chev, 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: c.subtle })
+                let title_key: str = "side_group_title_${gi}"
+                v.text_box(title_key, group.title, .Fill, .Fixed { pt: 18.0 }, head)
+            }
         }
+        if !group.collapsed {
+            for ri in 0..group.rows.len() {
+                gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, mut v)
+            }
+        }
+        let gap_key: str = "side_group_gap_${gi}"
+        v.spacer(gap_key, .Fill, .Fixed { pt: GX_SIDE_GROUP_SPACING })
     }
 }
 
-/// Draws one quiet square icon button in the sidebar title row.
-priv fn gx_draw_side_button<Msg>(mark: u32, label: str, c: GxColors, mut v: ui.View<Msg>) {
-    let st: ui.StyleId = v.style(ui.Style {
-        radius: 6.0,
-        bg: .Some(c.surface),
-        border_w: 1.0,
-        border: .Some(c.border),
-    })
-    let ink: ui.StyleId = v.style(ui.Style {
-        color: .Some(c.muted),
-        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
-        text_align: .Some(.Center),
-    })
-    let key: str = "sidebar_btn_${mark}"
-    v.row(key, ui.Box {
-        style: st,
-        w: .Fixed { pt: GX_SIDE_BTN_W },
-        h: .Fixed { pt: GX_SIDE_BTN_H },
-        align: .Center,
-        justify: .Center,
-    }) { mut v =>
-        let label_key: str = "sidebar_btn_label_${mark}"
-        v.text(label_key, label, ink)
-    }
-}
-
-/// Draws the open "⋯" menu as a quiet panel under the title row.
+/// Draws the open "⋯" menu as a quiet panel under the header.
 priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
     let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
     let panel: ui.StyleId = v.style(ui.Style {
-        radius: 8.0,
+        radius: 10.0,
         bg: .Some(c.surface),
         border_w: 1.0,
         border: .Some(c.border),
         pad: ui.Insets.all(GX_SIDE_MENU_PAD),
+        shadow_blur: 16.0,
+        shadow_dy: 4.0,
+        shadow_alpha: 0.12,
     })
     let ink: ui.StyleId = v.style(ui.Style {
         color: .Some(c.text),
@@ -334,53 +413,72 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
         pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
     })
     let menu_h: f32 = gx_sidebar_menu_height(items.len())
-    v.col("sidebar_menu", ui.Box { style: panel, w: .Fill, h: .Fixed { pt: menu_h }, gap: 0.0 }) { mut v =>
-        for i in 0..items.len() {
-            let item: GxSideMenuItem = items[i]
-            let label: str = gx_sidebar_menu_label(item, shell.lang)
-            let key: str = "sidebar_menu_item_${i}"
-            v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_MENU_ROW_H }, align: .Center }) { mut v =>
-                v.text("sidebar_menu_label_${i}", label, ink)
+    v.col("sidebar_menu_wrap", ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: menu_h },
+        pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
+    }) { mut v =>
+        v.col("sidebar_menu", ui.Box { style: panel, w: .Fill, h: .Fixed { pt: menu_h }, gap: 0.0 }) { mut v =>
+            for i in 0..items.len() {
+                let item: GxSideMenuItem = items[i]
+                let label: str = gx_sidebar_menu_label(item, shell.lang)
+                let key: str = "sidebar_menu_item_${i}"
+                v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_MENU_ROW_H }, align: .Center }) { mut v =>
+                    v.text("sidebar_menu_label_${i}", label, ink)
+                }
             }
         }
     }
 }
 
-/// Draws the session sidebar at its fixed 240 pt width.
+/// Draws the session sidebar at its fixed 240 pt width: an icon header, the
+/// scrollable list of projects and sessions, and a footer with stats and settings.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
-    let pad: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets { left: GX_SIDE_PAD_X, top: GX_TRAFFIC_TOP, right: GX_SIDE_PAD_X, bottom: 12.0, specified: true },
+    let list_pad: ui.StyleId = v.style(ui.Style {
+        pad: ui.Insets { left: GX_SIDE_PAD_L, top: GX_SIDE_LIST_TOP, right: GX_SIDE_PAD_R, bottom: GX_SIDE_PAD_R, specified: true },
     })
-    let title: ui.StyleId = v.style(ui.Style {
-        color: .Some(c.text),
-        font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD),
-    })
+    let divider: ui.StyleId = v.style(ui.Style { bg: .Some(c.border) })
     v.col("sidebar", ui.Box {
-        style: pad,
         w: .Fixed { pt: GX_SIDEBAR_W },
         h: .Fill,
-        gap: GX_SIDE_GAP,
+        gap: 0.0,
     }) { mut v =>
-        v.row("sidebar_title_row", ui.Box {
+        // Header: the icon buttons sit at the right end of the traffic-light line.
+        v.row("sidebar_header", ui.Box {
             w: .Fill,
-            h: .Fixed { pt: GX_SIDE_TITLE_H },
+            h: .Fixed { pt: GX_SIDE_HEADER_H },
             align: .Center,
-            justify: .SpaceBetween,
+            justify: .End,
+            gap: GX_SIDE_BTN_GAP,
+            pad: ui.Insets { left: GX_SIDE_PAD_L, top: 0.0, right: GX_SIDE_BTN_RIGHT, bottom: 0.0, specified: true },
         }) { mut v =>
-            v.text("sidebar_title", "Gexix", title)
-            v.row("sidebar_actions", ui.Box { gap: GX_SIDE_BTN_GAP, align: .Center }) { mut v =>
-                gx_draw_side_button(1u32, "＋", c, mut v)
-                gx_draw_side_button(2u32, "⋯", c, mut v)
-            }
+            gx_draw_side_icon(1u32, "magnifyingglass", c.muted, mut v)
+            gx_draw_side_icon(2u32, "ellipsis", c.muted, mut v)
+            gx_draw_side_icon(3u32, "plus", c.muted, mut v)
         }
         if shell.menu_open {
             gx_draw_side_menu(shell, c, mut v)
         }
-        v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: GX_SIDE_GROUP_SPACING }) { mut v =>
-            for gi in 0..shell.groups.len() {
-                gx_draw_side_group(gi, shell.groups[gi], c, mut v)
+        v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.col("sidebar_list", ui.Box { style: list_pad, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                for gi in 0..shell.groups.len() {
+                    gx_draw_side_group(gi, shell.groups[gi], c, mut v)
+                }
             }
         }
+        // Footer: a hairline over stats on the left and settings on the right.
+        v.rect("sidebar_footer_divider", ui.Box { style: divider, w: .Fill, h: .Fixed { pt: 1.0 } })
+        v.row("sidebar_footer", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: GX_SIDE_FOOTER_H },
+            align: .Center,
+            justify: .SpaceBetween,
+            pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
+        }) { mut v =>
+            gx_draw_side_icon(11u32, "chart.bar", c.muted, mut v)
+            gx_draw_side_icon(12u32, "gearshape", c.muted, mut v)
+        }
+        v.spacer("sidebar_footer_bottom", .Fill, .Fixed { pt: GX_SIDE_FOOTER_BOTTOM })
     }
 }
 
