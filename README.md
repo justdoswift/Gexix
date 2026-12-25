@@ -1,6 +1,6 @@
 # Gexix
 
-用 Blood 重写的 Gexi 终端：一个原生窗口、一个 PTY，里面跑 `sweet`。只适配 Sweet，不做通用终端，也不做其他 UI。
+用 Blood 重写的 Gexi 终端：一个原生窗口、一个 PTY，里面跑 `sweet-bolt`（Sweet TUI + Pi-Bolt 运行时）。只适配 Sweet，不做通用终端，也不做其他 UI。
 
 ## 现状
 
@@ -27,9 +27,9 @@
 export PATH="$HOME/.blood/bin:$PATH"
 blood build gexix.main -o /tmp/gexix
 
-/tmp/gexix                     # 在 $PWD 启动 sweet
+/tmp/gexix                     # 在 $PWD 启动 sweet-bolt
 /tmp/gexix --dir ~/repo        # 指定工作目录
-/tmp/gexix --sweet /path/to/sweet -- --model <name>   # -- 之后的参数原样传给 sweet
+/tmp/gexix --sweet /path/to/sweet-bolt -- --model <name>   # -- 之后的参数原样传给 sweet-bolt
 
 # 离屏截图：不打开窗口，渲染一帧后写 PNG
 /tmp/gexix --dir ~/repo --shot /tmp/shot.png

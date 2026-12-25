@@ -59,16 +59,16 @@ test "delayed child output is readable" {
     }
 }
 
-test "sweet falls back to per-user install paths" {
+test "sweet-bolt falls back to per-user install paths" {
     let home: str = "/Users/someone"
     let candidates: Vec<str> = gx_sweet_candidates(home)
     assert candidates.len() == 2u64
-    assert candidates[0] == "/Users/someone/.local/bin/sweet"
-    assert candidates[1] == "/Users/someone/.local/share/sweet/current/bin/sweet"
+    assert candidates[0] == "/Users/someone/.local/bin/sweet-bolt"
+    assert candidates[1] == "/Users/someone/.local/share/sweet-bolt/bin/sweet-bolt"
     assert gx_sweet_candidates("").len() == 0u64
 }
 
-test "bare sweet resolves to an existing per-user install; explicit programs pass through" {
+test "bare sweet-bolt resolves to an existing per-user install; explicit programs pass through" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
         let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-sweet-home") ?? {
             assert false
@@ -76,7 +76,7 @@ test "bare sweet resolves to an existing per-user install; explicit programs pas
         }
         let home: str = dir.path()
         // Nothing installed yet: keep the bare name so PATH lookup still applies.
-        assert gx_resolve_program_in("sweet", home) == "sweet"
+        assert gx_resolve_program_in("sweet-bolt", home) == "sweet-bolt"
         assert gx_resolve_program_in("/bin/sh", home) == "/bin/sh"
         assert gx_resolve_program_in("pi", home) == "pi"
         let bin: str = "${home}/.local/bin"
@@ -94,7 +94,7 @@ test "bare sweet resolves to an existing per-user install; explicit programs pas
             }
         }
         let wrote: Result<(), std.sys.IoError> = try {
-            std.sys.write_text("${bin}/sweet", "")?
+            std.sys.write_text("${bin}/sweet-bolt", "")?
             .Ok(())
         } catch {
             err => .Err(err),
@@ -106,7 +106,7 @@ test "bare sweet resolves to an existing per-user install; explicit programs pas
                 return
             }
         }
-        assert gx_resolve_program_in("sweet", home) == "${bin}/sweet"
+        assert gx_resolve_program_in("sweet-bolt", home) == "${bin}/sweet-bolt"
         assert gx_resolve_program_in("/bin/sh", home) == "/bin/sh"
         let closed: Result<(), std.sys.IoError> = try {
             dir.close()?

@@ -7,7 +7,7 @@ priv const gx_SHOT_SETTLE_NS: u64 = 900_000_000u64
 priv const gx_IME_BUF_CAP: u64 = 1024u64
 
 pub struct GxOptions {
-    pub program: str = "sweet"
+    pub program: str = "sweet-bolt"
     pub args: Vec<str> = Vec.new<str>()
     pub cwd: str = ""
     pub title: str = "Gexix"
@@ -39,7 +39,7 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
         let w: str = words.get(i) ?? ""
         let has_next: bool = i + 1u64 < words.len()
         if w == "--sweet" && has_next {
-            opts.program = words.get(i + 1u64) ?? "sweet"
+            opts.program = words.get(i + 1u64) ?? "sweet-bolt"
             i += 2u64
         } else if w == "--dir" && has_next {
             opts.cwd = words.get(i + 1u64) ?? ""
@@ -94,7 +94,7 @@ struct GxApp {
     /// Appearance used to theme the window, pane and spawned Sweet.
     light: bool = false,
     /// How to relaunch Sweet when the sidebar picks another session.
-    program: str = "sweet",
+    program: str = "sweet-bolt",
     cwd: str = "",
     base_args: Vec<str> = Vec.new<str>(),
     session_id: str = "",
@@ -303,15 +303,15 @@ pub fn gx_session_args(base: Vec<str>, id: str) -> Vec<str> {
     out
 }
 
-/// Absolute fallbacks for the default `sweet` program. A GUI launch (Finder/Dock)
+/// Absolute fallbacks for the default `sweet-bolt` program. A GUI launch (Finder/Dock)
 /// inherits a minimal PATH without `~/.local/bin`, so a bare name would not resolve.
 pub fn gx_sweet_candidates(home: str) -> Vec<str> {
     let out: Vec<str> = Vec.new<str>()
     if home.len() == 0u64 {
         return out
     }
-    out.push("${home}/.local/bin/sweet")
-    out.push("${home}/.local/share/sweet/current/bin/sweet")
+    out.push("${home}/.local/bin/sweet-bolt")
+    out.push("${home}/.local/share/sweet-bolt/bin/sweet-bolt")
     out
 }
 
@@ -327,9 +327,9 @@ pub fn gx_term_pane_h(win_h: f32) -> f32 {
 }
 
 /// Resolves `program` for `home`: explicit programs pass through, while the bare
-/// default `sweet` falls back to its per-user install locations when they exist.
+/// default `sweet-bolt` falls back to its per-user install locations when they exist.
 pub fn gx_resolve_program_in(program: str, home: str) -> str needs { std.sys.Fs } {
-    if program != "sweet" {
+    if program != "sweet-bolt" {
         return program.clone()
     }
     let candidates: Vec<str> = gx_sweet_candidates(home)
@@ -528,7 +528,7 @@ pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64
 {
     if opts.probe {
         let dir: str = if opts.cwd.len() > 0u64 { opts.cwd.clone() } else { "." }
-        return run_probe(opts.program, dir)
+        return run_probe(gx_rpc_program(opts.program), dir)
     }
     if opts.rpc {
         return run_rpc_window(opts, shot, font_size_pt, event_cap)

@@ -28,7 +28,16 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let dir: str = match std.sys.Env.var("SWEET_HARNESS_DIR") {
         .Some(d) => "${d}/extensions",
         .None => match std.sys.Env.var("HOME") {
-            .Some(h) => "${h}/Library/Application Support/sweet/harness/extensions",
+            .Some(h) => {
+                let bolt: str = "${h}/.local/share/sweet-bolt/harness/extensions"
+                let plain: str = "${h}/Library/Application Support/sweet/harness/extensions"
+                let bolt_ok: bool = try {
+                    std.sys.Fs.exists(bolt)?
+                } catch {
+                    std.sys.IoError { .. } => false,
+                }
+                if bolt_ok { bolt } else { plain }
+            }
             .None => "",
         },
     }
@@ -51,8 +60,22 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     out
 }
 
-/// The program the RPC channel runs: `--sweet` when given, else Pi.
+/// The program the RPC channel runs: Pi-Bolt for the default `sweet-bolt`,
+/// `SWEET_PI` for `sweet`, or an explicit program unchanged.
 pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env } {
+    if program == "sweet-bolt" {
+        let base: str = match std.sys.Env.var("SWEET_BOLT_HOME") {
+            .Some(b) => b,
+            .None => match std.sys.Env.var("HOME") {
+                .Some(h) => "${h}/.local/share/sweet-bolt",
+                .None => "",
+            },
+        }
+        if base.len > 0u64 {
+            return "${base}/pi-bolt/pi"
+        }
+        return "pi-bolt"
+    }
     if program == "sweet" {
         return std.sys.Env.var("SWEET_PI") ?? "pi"
     }
