@@ -65,6 +65,49 @@ pub fn gx_encode_prompt(text: str) -> str {
     "{\"type\":\"prompt\",\"message\":${quoted}}"
 }
 
+/// Encodes a submitted command as one JSONL line; unknown commands send nothing.
+pub fn gx_command_line(cmd: GxCommand) -> str {
+    match cmd {
+        .Prompt { text } => gx_encode_prompt(text),
+        .Compact => "{\"type\":\"compact\"}",
+        .NewSession => "{\"type\":\"new_session\"}",
+        .Abort => "{\"type\":\"abort\"}",
+        .Steer { message } => {
+            let quoted: str = std.json.encode<str>(message)
+            "{\"type\":\"steer\",\"message\":${quoted}}"
+        }
+        .FollowUp { message } => {
+            let quoted: str = std.json.encode<str>(message)
+            "{\"type\":\"follow_up\",\"message\":${quoted}}"
+        }
+        .Think { level } => {
+            let quoted: str = std.json.encode<str>(level)
+            "{\"type\":\"set_thinking_level\",\"level\":${quoted}}"
+        }
+        .Unknown { name } => {
+            let _ = name
+            ""
+        }
+    }
+}
+
+/// Sends one line; records a send failure on the app and returns whether it went out.
+priv fn gx_rpc_send(mut rpc: GxRpc, line: str, mut app: GxRpcApp) -> bool {
+    let res: Result<(), std.sys.IoError> = try {
+        GxRpc.send_line(mut rpc, line)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    match move res {
+        .Ok(_) => true,
+        .Err(_) => {
+            app.status = "send failed"
+            false
+        }
+    }
+}
+
 /// Feeds every complete line the RPC channel has ready into `t`.
 priv fn gx_pump_rpc(mut rpc: GxRpc, mut t: GxTranscript, mut ix: u64) -> u64
     needs { std.os.Libc }
@@ -338,24 +381,72 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 continue
             }
             if ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_KEY {
-                let code: i32 = if ev.kind == ui.engine.EV_KEY { ev.a } else { ev.b }
-                let edit: GxEdit = gx_edit_for_event(ev.kind, ev.a, ev.b)
-                let _ = code
+                // Escape stops a running turn instead of discarding the draft.
+                let streaming_now: bool = open_ix != NO_INDEX || app.transcript.streaming_index() is .Some(_)
+                if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 && streaming_now {
+                    if gx_rpc_send(mut rpc, gx_command_line(.Abort), mut app) {
+                        app.status = "aborting"
+                    }
+                    dirty = true
+                    continue
+                }
+                let shift: bool = (ev.mods & 2u32) != 0u32
+                let edit: GxEdit = if ev.kind == ui.engine.EV_KEY && ev.a == 13i32 && shift {
+                    GxEdit.Newline
+                } else {
+                    gx_edit_for_event(ev.kind, ev.a, ev.b)
+                }
                 let sent_now: Option<str> = app.composer.apply(edit)
                 dirty = true
                 match sent_now {
                     .Some(text) => {
-                        app.transcript.push_user(text.clone())
-                        let line: str = gx_encode_prompt(text)
-                        let res: Result<(), std.sys.IoError> = try {
-                            GxRpc.send_line(mut rpc, line)?
-                            .Ok(())
-                        } catch {
-                            err => .Err(err),
-                        }
-                        match move res {
-                            .Ok(_) => app.status = "sent",
-                            .Err(_) => app.status = "send failed",
+                        let cmd: GxCommand = gx_parse_command(text)
+                        match cmd {
+                            .Prompt { text: msg } => {
+                                app.transcript.push_user(msg.clone())
+                                if gx_rpc_send(mut rpc, gx_command_line(.Prompt { text: msg }), mut app) {
+                                    app.status = "sent"
+                                }
+                            }
+                            .Steer { message } => {
+                                app.transcript.push_user(message.clone())
+                                if gx_rpc_send(mut rpc, gx_command_line(.Steer { message: message }), mut app) {
+                                    app.status = "steered"
+                                }
+                            }
+                            .FollowUp { message } => {
+                                app.transcript.push_user(message.clone())
+                                if gx_rpc_send(mut rpc, gx_command_line(.FollowUp { message: message }), mut app) {
+                                    app.status = "queued"
+                                }
+                            }
+                            .Compact => {
+                                if gx_rpc_send(mut rpc, gx_command_line(.Compact), mut app) {
+                                    app.status = "compacting"
+                                }
+                            }
+                            .NewSession => {
+                                app.transcript.messages.clear()
+                                app.transcript.tools.clear()
+                                app.transcript.checklist.clear()
+                                app.show_settings = false
+                                if gx_rpc_send(mut rpc, gx_command_line(.NewSession), mut app) {
+                                    app.status = "new session"
+                                }
+                            }
+                            .Abort => {
+                                if gx_rpc_send(mut rpc, gx_command_line(.Abort), mut app) {
+                                    app.status = "aborting"
+                                }
+                            }
+                            .Think { level } => {
+                                if gx_rpc_send(mut rpc, gx_command_line(.Think { level: level.clone() }), mut app) {
+                                    app.status = "thinking: ${level}"
+                                }
+                            }
+                            .Unknown { name } => {
+                                app.status = "unknown command: ${name}"
+                            }
                         }
                     }
                     .None => {},

@@ -60,3 +60,52 @@ test "backspace respects multi-byte boundaries" {
     let _ = c.apply(.Backspace)
     assert c.draft == "ab"
 }
+
+test "newline edit keeps a multi-line draft and submit sends it whole" {
+    let c: GxComposer = GxComposer {}
+    let _ = c.apply(.Insert { text: "line one" })
+    let _ = c.apply(.Newline)
+    let _ = c.apply(.Insert { text: "line two" })
+    assert c.draft == "line one\nline two"
+    match c.apply(.Submit) {
+        .Some(text) => assert text == "line one\nline two",
+        .None => assert false,
+    }
+}
+
+test "plain text parses as a prompt" {
+    match gx_parse_command("  hello there ") {
+        .Prompt { text } => assert text == "hello there",
+        _ => assert false,
+    }
+}
+
+test "slash commands parse into their RPC commands" {
+    assert gx_parse_command("/compact") is GxCommand.Compact
+    assert gx_parse_command("/new") is GxCommand.NewSession
+    assert gx_parse_command("/abort") is GxCommand.Abort
+    match gx_parse_command("/steer change course") {
+        .Steer { message } => assert message == "change course",
+        _ => assert false,
+    }
+    match gx_parse_command("/follow after this") {
+        .FollowUp { message } => assert message == "after this",
+        _ => assert false,
+    }
+    match gx_parse_command("/think high") {
+        .Think { level } => assert level == "high",
+        _ => assert false,
+    }
+}
+
+test "an unknown slash command is reported, not sent as a prompt" {
+    match gx_parse_command("/bogus now") {
+        .Unknown { name } => assert name == "/bogus",
+        _ => assert false,
+    }
+    match gx_parse_command("/steer") {
+        .Unknown { name } => assert name == "/steer",
+        _ => assert false,
+    }
+}
+

@@ -10,8 +10,69 @@ pub enum GxEdit {
     Submit,
     /// Escape: drop the draft.
     Cancel,
+    /// Shift+Enter: start a new line inside the draft.
+    Newline,
     /// Anything else; the caller ignores it.
     Ignore,
+}
+
+/// What a submitted line asks the RPC channel to do.
+pub enum GxCommand {
+    /// A normal prompt.
+    Prompt { text: str },
+    /// Fold the conversation into a summary.
+    Compact,
+    /// Start a fresh conversation.
+    NewSession,
+    /// Inject a message into the running turn.
+    Steer { message: str },
+    /// Queue a message for after the running turn.
+    FollowUp { message: str },
+    /// Stop the running turn.
+    Abort,
+    /// Change the reasoning effort.
+    Think { level: str },
+    /// A slash command this client does not know.
+    Unknown { name: str },
+}
+
+/// Parses one submitted line: a slash command, or a plain prompt.
+pub fn gx_parse_command(text: str) -> GxCommand {
+    let body: str = text.trim().clone()
+    if !body.starts_with("/") {
+        return .Prompt { text: move body }
+    }
+    let parts: Vec<str> = body.split(" ")
+    let name: str = if parts.len() > 0u64 { parts[0].clone() } else { "" }
+    let rest: str = if body.len > name.len { body[name.len()..].trim().clone() } else { "" }
+    if name == "/compact" {
+        return .Compact
+    }
+    if name == "/new" {
+        return .NewSession
+    }
+    if name == "/abort" || name == "/stop" {
+        return .Abort
+    }
+    if name == "/steer" {
+        if rest.len > 0u64 {
+            return .Steer { message: rest.clone() }
+        }
+        return .Unknown { name: move name }
+    }
+    if name == "/follow" || name == "/followup" {
+        if rest.len > 0u64 {
+            return .FollowUp { message: rest.clone() }
+        }
+        return .Unknown { name: move name }
+    }
+    if name == "/think" || name == "/thinking" {
+        if rest.len > 0u64 {
+            return .Think { level: rest.clone() }
+        }
+        return .Unknown { name: move name }
+    }
+    .Unknown { name: move name }
 }
 
 /// A single-line prompt buffer.
@@ -83,6 +144,10 @@ pub fn GxComposer.apply(mut c: GxComposer, edit: GxEdit) -> Option<str> {
         }
         .Cancel => {
             c.clear()
+            .None
+        }
+        .Newline => {
+            c.draft.push("\n")
             .None
         }
         .Ignore => .None,
