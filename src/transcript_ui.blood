@@ -68,7 +68,7 @@ priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId,
         ""
     }
     let title: str = if status.len > 0u64 { "${head}  ${status}" } else { head }
-    let result: str = gx_clip_chars(tool.result.clone(), 600u64)
+    let result: str = gx_clip_chars(tool.result, 600u64)
     let ink: ui.StyleId = if tool.is_error { head_st } else { dim_st }
     v.col("tool_${i}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.text("tool_head_${i}", title, head_st)
@@ -214,8 +214,7 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
 }
 
 /// The settings page: one clickable row per setting, label left, value right.
-priv fn gx_settings_page(app: GxRpcApp, mut v: ui.View<u8>) {
-    let colors: GxColors = app.colors
+pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
     let rows: Vec<GxSettingRow> = gx_settings_rows()
     let page_pad: ui.Insets = ui.Insets { left: 20.0, top: 16.0, right: 20.0, bottom: 16.0, specified: true }
     v.col("settings_page", ui.Box {
@@ -240,7 +239,7 @@ priv fn gx_settings_page(app: GxRpcApp, mut v: ui.View<u8>) {
         for i in 0..rows.len() {
             let row: GxSettingRow = rows[i]
             let label: str = gx_setting_label(row)
-            let value: str = gx_setting_value(app.settings, row)
+            let value: str = gx_setting_value(s, row)
             v.row("setting_${i}", ui.Box {
                 w: .Fill,
                 h: .Fixed { pt: GX_SETTING_ROW_H },
@@ -260,7 +259,7 @@ priv fn gx_settings_page(app: GxRpcApp, mut v: ui.View<u8>) {
 /// Draws the RPC window: the settings page when open, otherwise the transcript.
 pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
     if app.show_settings {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
         return
     }
     gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)

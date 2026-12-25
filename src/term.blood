@@ -93,6 +93,8 @@ struct GxApp {
     cwd: str = "",
     base_args: Vec<str> = Vec.new<str>(),
     session_id: str = "",
+    settings: GxSettings = GxSettings.defaults(),
+    show_settings: bool = false,
 }
 
 struct GxTransport {
@@ -312,6 +314,10 @@ pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
 }
 
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
+    if app.show_settings {
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
+        return
+    }
     gx_draw_shell<u8>(app.shell, app.colors, |mut v: ui.View<u8>| -> () {
         ui.terminal.view_pane(app.pane, mut v)
     }, mut v)
@@ -447,7 +453,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let chrome_h: f32 = GX_GUTTER * 2.0 + 2.0
     let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0 + chrome_w
     let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0 + chrome_h
-    let light: bool = opts.light
+    let settings: GxSettings = gx_load_settings(gx_settings_path())
+    let light: bool = gx_effective_light(opts.light, settings.appearance)
+    let effective_pt: f32 = gx_clamp_font_size(settings.font_size)
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Standard { start_hidden: true })
     if !sh.is_open() {
         return 2u8
@@ -457,7 +465,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     // Bind the pane's faces first, then measure the face the terminal actually draws with,
     // and size the window to whole cells so no row is half clipped.
     let fonts: GxFonts = gx_bind_fonts(mut sh)
-    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, false)
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, effective_pt, false)
     // The terminal draws inside the pane card, so its grid is the window minus the chrome.
     let pane_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
     let pane_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
@@ -470,7 +478,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
     let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(light))
-    pane.set_metrics(metrics, font_size_pt)
+    pane.set_metrics(metrics, effective_pt)
     gx_apply_fonts(mut pane, fonts)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
@@ -482,7 +490,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
 
     let shell: GxShell = gx_sidebar_for(opts)
+    shell.sidebar_shown = !settings.sidebar_collapsed
+    shell.menu_settings = true
     let base_args: Vec<str> = opts.args.clone()
+    let animations: bool = settings.animations
     let app: GxApp = GxApp {
         pane: move pane,
         shell: move shell,
@@ -491,10 +502,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         program: opts.program.clone(),
         cwd: opts.cwd.clone(),
         base_args: move base_args,
+        settings: move settings,
+        show_settings: false,
     }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
-    scene.prefer(.Instant)
+    scene.prefer(gx_motion_for(animations))
     let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
     let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(
         event_cap,
@@ -522,6 +535,50 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if ev.kind == ui.engine.EV_QUIT {
                 open = false
                 break
+            }
+            // Cmd+, opens and closes the settings page, as on macOS.
+            let cmd_mod: bool = (ev.mods & 1u32) != 0u32
+            if ev.kind == ui.engine.EV_KEY && cmd_mod && ev.a == 44i32 {
+                app.show_settings = !app.show_settings
+                app.shell.menu_open = false
+                scene.invalidate()
+                continue
+            }
+            if app.show_settings {
+                if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                    app.show_settings = false
+                    scene.invalidate()
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    let x_pt: f32 = ev.a.to_f32() / 16.0
+                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y()
+                    let rows: Vec<GxSettingRow> = gx_settings_rows()
+                    let in_page: bool = x_pt >= gx_setting_page_offset_x()
+                    let hit: Option<u64> = if in_page { gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) } else { .None }
+                    match hit {
+                        .Some(index) => {
+                            let row: GxSettingRow = rows[index]
+                            app.settings = gx_setting_apply(app.settings, row)
+                            let _ = gx_save_settings(gx_settings_path(), app.settings)
+                            if row is GxSettingRow.Appearance {
+                                let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
+                                app.light = now_light
+                                let _ = sh.set_theme(gx_tokens_theme(now_light))
+                                app.colors = gx_colors_for(now_light)
+                                app.pane.set_theme(gx_terminal_theme(now_light))
+                                app.pane.dirty = true
+                            }
+                            if row is GxSettingRow.Sidebar {
+                                app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                            }
+                            scene.invalidate()
+                        }
+                        .None => {},
+                    }
+                    continue
+                }
+                continue
             }
             // Sidebar clicks never reach the PTY: they drive the title buttons, the
             // menu and session rows instead.
@@ -555,7 +612,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                     restart_id = ""
                                     clear_selection = true
                                 }
-                                .Settings => {}
+                                .Settings => {
+                                    app.show_settings = true
+                                }
                             }
                             scene.invalidate()
                         }
@@ -606,7 +665,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     tr.local = move session
                     let next_pane: ui.terminal.PaneState =
                         ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(app.light))
-                    next_pane.set_metrics(metrics, font_size_pt)
+                    next_pane.set_metrics(metrics, effective_pt)
                     gx_apply_fonts(mut next_pane, fonts)
                     next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
                     app.pane = move next_pane
@@ -656,7 +715,9 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     let chrome_h: f32 = GX_GUTTER * 2.0 + 2.0
     let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0 + chrome_w
     let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0 + chrome_h
-    let light: bool = opts.light
+    let settings: GxSettings = gx_load_settings(gx_settings_path())
+    let light: bool = gx_effective_light(opts.light, settings.appearance)
+    let effective_pt: f32 = gx_clamp_font_size(settings.font_size)
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Headless {})
     if !sh.is_open() {
         return 2u8
@@ -664,7 +725,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     defer sh.close()
 
     let fonts: GxFonts = gx_bind_fonts(mut sh)
-    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, true)
+    let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, effective_pt, true)
     // The terminal draws inside the pane card, so its grid is the window minus the chrome.
     let pane_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
     let pane_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
@@ -679,7 +740,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
     let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(light))
-    pane.set_metrics(metrics, font_size_pt)
+    pane.set_metrics(metrics, effective_pt)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
     let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
@@ -694,10 +755,14 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     }
 
     let shell: GxShell = gx_sidebar_for(opts)
-    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(light), light: light }
+    shell.sidebar_shown = !settings.sidebar_collapsed
+    shell.menu_settings = true
+    let animations: bool = settings.animations
+    let show_settings: bool = opts.open_settings
+    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(light), light: light, settings: move settings, show_settings: show_settings }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
-    scene.prefer(.Instant)
+    scene.prefer(gx_motion_for(animations))
     let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
     let start_ns: u64 = std.sys.Clock.now()
     let running: bool = true

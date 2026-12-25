@@ -39,7 +39,7 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     for i in 0..names.len() {
         let path: str = "${dir}/${names[i]}"
         let present: bool = try {
-            std.sys.Fs.exists(path.clone())?
+            std.sys.Fs.exists(path)?
         } catch {
             std.sys.IoError { .. } => false,
         }
