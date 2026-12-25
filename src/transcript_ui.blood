@@ -1,8 +1,10 @@
 /// Draws a transcript inside the shell: one block per message, role above body.
 namespace gexix
 
-/// State of the pane that is not focused: its own conversation and draft.
+/// State of a pane that is not focused: its own conversation and draft, and
+/// the layout leaf id it belongs to.
 pub struct GxBehindPane {
+    pub id: u64 = 0u64,
     pub transcript: GxTranscript = GxTranscript {},
     pub composer: GxComposer = GxComposer {},
     pub status: str = "",
@@ -27,8 +29,8 @@ pub struct GxRpcApp {
     pub state_path: str = "",
     /// Pane split layout; starts as a single pane.
     pub layout: GxLayout = GxLayout {},
-    /// The other pane's conversation while two panes are shown.
-    pub behind: GxBehindPane = GxBehindPane {},
+    /// Conversations of every pane that is not the focused one, keyed by leaf id.
+    pub behind: Vec<GxBehindPane> = Vec.new<GxBehindPane>(),
     /// Canvas size in points (window minus sidebar and gutters) for pane rects.
     pub canvas_w: f32 = 0.0,
     pub canvas_h: f32 = 0.0,
@@ -288,6 +290,127 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
     gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, mut v)
 }
 
+/// Index of the state entry for pane `id` in the unfocused list, or
+/// GX_PANE_NO_NODE when that pane is the focused one or gone.
+pub fn gx_behind_index(app: GxRpcApp, id: u64) -> u64 {
+    for i in 0..app.behind.len() {
+        if app.behind[i].id == id {
+            return i
+        }
+    }
+    GX_PANE_NO_NODE
+}
+
+/// Whether any unfocused pane's transcript is still streaming an answer.
+pub fn gx_behind_streaming(app: GxRpcApp) -> bool {
+    for i in 0..app.behind.len() {
+        if app.behind[i].transcript.streaming_index() is .Some(_) {
+            return true
+        }
+    }
+    false
+}
+
+/// Draws the shell around a canvas of arbitrary pane cards, laid out by the
+/// split tree: the sidebar when shown, then the canvas with the gutter.
+priv fn gx_draw_shell_tree(app: GxRpcApp, mut v: ui.View<u8>) {
+    let shell: GxShell = app.shell
+    let c: GxColors = app.colors
+    let root_st: ui.StyleId = v.style(ui.Style { bg: .Some(c.bg) })
+    let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets.all(GX_GUTTER) })
+    v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            if shell.sidebar_shown {
+                gx_draw_sidebar(shell, c, mut v)
+            }
+            let w: f32 = if app.canvas_w > 0.0 { app.canvas_w } else { 640.0 }
+            let h: f32 = if app.canvas_h > 0.0 { app.canvas_h } else { 600.0 }
+            v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                gx_draw_pane_node(app, app.layout.root, w, h, .Fill, .Fill, 0u64, mut v)
+            }
+        }
+    }
+}
+
+/// Draws one node of the split tree: a leaf becomes a pane card, a split
+/// becomes a row or column of its two children with the divider gap between.
+priv fn gx_draw_pane_node(
+    app: GxRpcApp,
+    node: u64,
+    w_pt: f32,
+    h_pt: f32,
+    w_sz: ui.Sizing,
+    h_sz: ui.Sizing,
+    depth: u64,
+    mut v: ui.View<u8>,
+) {
+    if depth > 32u64 || node >= app.layout.nodes.len() {
+        return
+    }
+    let n: GxPaneNode = app.layout.nodes[node].clone()
+    if n.leaf {
+        gx_draw_pane_leaf(app, n.id, n.title.clone(), w_sz, h_sz, mut v)
+        return
+    }
+    let ratio: f32 = gx_pane_clamp_ratio(n.ratio)
+    if n.axis is GxPaneAxis.Row {
+        let usable: f32 = w_pt - GX_PANE_GAP
+        if usable <= 0.0 {
+            return
+        }
+        let first_w: f32 = usable * ratio
+        let rk: str = if node == app.layout.root { "pane_split_row" } else { "pane_split_row_${node}" }
+        v.row(rk, ui.Box { w: w_sz, h: h_sz, gap: GX_PANE_GAP }) { mut v =>
+            gx_draw_pane_node(app, n.first, first_w, h_pt, ui.Sizing.Fixed { pt: first_w }, .Fill, depth + 1u64, mut v)
+            gx_draw_pane_node(app, n.second, usable - first_w, h_pt, .Fill, .Fill, depth + 1u64, mut v)
+        }
+    } else {
+        let usable: f32 = h_pt - GX_PANE_GAP
+        if usable <= 0.0 {
+            return
+        }
+        let first_h: f32 = usable * ratio
+        let ck: str = if node == app.layout.root { "pane_split_col" } else { "pane_split_col_${node}" }
+        v.col(ck, ui.Box { w: w_sz, h: h_sz, gap: GX_PANE_GAP }) { mut v =>
+            gx_draw_pane_node(app, n.first, w_pt, first_h, .Fill, ui.Sizing.Fixed { pt: first_h }, depth + 1u64, mut v)
+            gx_draw_pane_node(app, n.second, w_pt, usable - first_h, .Fill, .Fill, depth + 1u64, mut v)
+        }
+    }
+}
+
+/// Draws one pane card: a focused or plain border, the title bar, then the
+/// transcript of the pane it belongs to.
+priv fn gx_draw_pane_leaf(
+    app: GxRpcApp,
+    id: u64,
+    title: str,
+    w_sz: ui.Sizing,
+    h_sz: ui.Sizing,
+    mut v: ui.View<u8>,
+) {
+    let c: GxColors = app.colors
+    let focused: bool = id == app.layout.focused
+    let card: ui.StyleId = v.style(ui.Style {
+        radius: 10.0,
+        bg: .Some(c.surface),
+        border_w: 1.0,
+        border: .Some(if focused { c.muted } else { c.border }),
+        clip_children: true,
+    })
+    v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
+        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone() }, c, mut v)
+        if focused {
+            gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, mut v)
+        } else {
+            let j: u64 = gx_behind_index(app, id)
+            if j < app.behind.len() {
+                let base: u64 = 5000u64 + id * 1000u64
+                gx_render_transcript(app.colors, app.shell, app.behind[j].transcript, app.behind[j].composer, app.behind[j].status, base, mut v)
+            }
+        }
+    }
+}
+
 /// The settings page: one clickable row per setting, label left, value right.
 pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
     let rows: Vec<GxSettingRow> = gx_settings_rows()
@@ -441,28 +564,10 @@ priv fn gx_draw_rpc_main(app: GxRpcApp, mut v: ui.View<u8>) {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
         return
     }
-    let split: bool = gx_layout_count(app.layout) == 2u64 && !app.layout.zoomed
+    let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
     if !split {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)
         return
     }
-    // Two panes: the focused one is in app's own fields, the other in `behind`.
-    let leaves: Vec<u64> = gx_layout_leaves(app.layout)
-    let focused_first: bool = leaves[0u64] == app.layout.focused
-    let focused_title: str = gx_layout_pane_title(app.layout, app.layout.focused)
-    let other_id: u64 = if focused_first { leaves[1u64] } else { leaves[0u64] }
-    let other_title: str = gx_layout_pane_title(app.layout, other_id)
-    gx_draw_shell_split<u8>(
-        app.shell,
-        app.colors,
-        app.layout,
-        app.canvas_w,
-        app.canvas_h,
-        focused_title,
-        other_title,
-        focused_first,
-        { mut v: ui.View<u8> => gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, mut v) },
-        { mut v: ui.View<u8> => gx_render_transcript(app.colors, app.shell, app.behind.transcript, app.behind.composer, app.behind.status, 5000u64, mut v) },
-        mut v,
-    )
+    gx_draw_shell_tree(app, mut v)
 }

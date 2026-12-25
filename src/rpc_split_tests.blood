@@ -36,7 +36,9 @@ priv fn gx_split_app(axis: GxPaneAxis) -> GxRpcApp {
     let _ = fresh
     app.canvas_w = 640.0
     app.canvas_h = 680.0
-    app.behind.transcript.push_user("question in the other pane")
+    // The focused leaf is the new one (id 2); the left leaf (id 1) sits behind.
+    app.behind.push(GxBehindPane { id: 1u64 })
+    app.behind[0u64].transcript.push_user("question in the other pane")
     app
 }
 

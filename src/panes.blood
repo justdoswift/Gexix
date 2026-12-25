@@ -352,7 +352,7 @@ priv fn gx_layout_hit(l: GxLayout, w: f32, h: f32, x: f32, y: f32) -> Option<u64
 
 /// Split direction of the root when the layout holds a split; `.Row` for a
 /// single pane, which has no split.
-pub fn gx_layout_axis(l: GxLayout) -> GxPaneAxis {
+priv fn gx_layout_axis(l: GxLayout) -> GxPaneAxis {
     if l.root < l.nodes.len() {
         let n: GxPaneNode = l.nodes[l.root]
         if !n.leaf {

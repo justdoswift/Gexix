@@ -161,10 +161,10 @@ priv fn gx_rpc_send(mut rpc: GxRpc, line: str, mut app: GxRpcApp) -> bool {
 }
 
 /// One pane's RPC channel plus the assistant turn it is currently streaming.
-/// The child sits in an Option so a second pane can open and close its own.
-/// Slots travel by value: the child handle is linear, so the updated slot is
-/// returned rather than written back through a borrowed parameter.
+/// `id` is the layout leaf the channel serves; `GxRpcSlot` is linear because it
+/// owns a child handle, so slots travel by value and live in a linear Vec.
 struct GxRpcSlot {
+    id: u64 = 0u64,
     rpc: Option<GxRpc> = .None,
     open_ix: u64 = NO_INDEX,
 }
@@ -179,34 +179,32 @@ priv fn gx_slot_close(move s: GxRpcSlot) needs { std.sys.Process } {
     }
 }
 
-/// Opens a channel into `s`, replacing any old one. Returns the slot and
-/// whether the child could be spawned.
-priv fn gx_slot_open(move s: GxRpcSlot, program: str, args: Vec<str>, cwd: str) -> (GxRpcSlot, bool) needs { std.sys.Process } {
+/// Opens a channel for pane `id`. Returns the slot and whether the child could
+/// be spawned; a failed slot has no child and is closed by the caller's list.
+priv fn gx_slot_open(id: u64, program: str, args: Vec<str>, cwd: str) -> (GxRpcSlot, bool) needs { std.sys.Process } {
     let opened: Result<GxRpc, std.sys.IoError> = try {
         .Ok(GxRpc.open(program, args, cwd)?)
     } catch {
         err => .Err(err),
     }
     match move opened {
-        .Ok(r) => {
-            gx_slot_close(s)
-            (GxRpcSlot { rpc: .Some(move r), open_ix: NO_INDEX }, true)
-        }
-        .Err(_) => (s, false),
+        .Ok(r) => (GxRpcSlot { id: id, rpc: .Some(move r), open_ix: NO_INDEX }, true),
+        .Err(_) => (GxRpcSlot { id: id, rpc: .None, open_ix: NO_INDEX }, false),
     }
 }
 
 /// Sends one line on the slot's channel. Returns the slot and whether it went out.
 priv fn gx_slot_send(move s: GxRpcSlot, line: str, mut app: GxRpcApp) -> (GxRpcSlot, bool) {
     let ix: u64 = s.open_ix
+    let id: u64 = s.id
     match move s.rpc {
         .Some(live) => {
             let ok: bool = gx_rpc_send(mut live, line, mut app)
-            (GxRpcSlot { rpc: .Some(move live), open_ix: ix }, ok)
+            (GxRpcSlot { id: id, rpc: .Some(move live), open_ix: ix }, ok)
         }
         .None => {
             app.status = "send failed"
-            (GxRpcSlot { rpc: .None, open_ix: ix }, false)
+            (GxRpcSlot { id: id, rpc: .None, open_ix: ix }, false)
         }
     }
 }
@@ -214,35 +212,193 @@ priv fn gx_slot_send(move s: GxRpcSlot, line: str, mut app: GxRpcApp) -> (GxRpcS
 /// Drains the slot's channel into `t`, returning the slot and its open turn index.
 priv fn gx_slot_poll(move s: GxRpcSlot, mut t: GxTranscript) -> (GxRpcSlot, u64) needs { std.os.Libc } {
     let ix_old: u64 = s.open_ix
+    let id: u64 = s.id
     match move s.rpc {
         .Some(live) => {
             let ix: u64 = gx_pump_rpc(mut live, mut t, ix_old)
-            (GxRpcSlot { rpc: .Some(move live), open_ix: ix }, ix)
+            (GxRpcSlot { id: id, rpc: .Some(move live), open_ix: ix }, ix)
         }
-        .None => (GxRpcSlot { rpc: .None, open_ix: ix_old }, ix_old),
+        .None => (GxRpcSlot { id: id, rpc: .None, open_ix: ix_old }, ix_old),
     }
 }
 
-/// Exchanges the channels (and streaming indexes) of two slots.
-priv fn gx_slot_swap(move a: GxRpcSlot, move b: GxRpcSlot) -> (GxRpcSlot, GxRpcSlot) {
-    let ix_a: u64 = a.open_ix
-    let ix_b: u64 = b.open_ix
-    let ra: Option<GxRpc> = a.rpc
-    let rb: Option<GxRpc> = b.rpc
-    (GxRpcSlot { rpc: rb, open_ix: ix_b }, GxRpcSlot { rpc: ra, open_ix: ix_a })
+/// Consumes a linear slot list by closing every channel left in it.
+priv fn gx_slots_release(move slots: Vec<GxRpcSlot>) needs { std.sys.Process } {
+    Vec.drain_with<GxRpcSlot>(move slots, |move s: GxRpcSlot| { gx_slot_close(move s) })
 }
 
-/// Swaps the focused pane's conversation and draft with the other pane's.
-priv fn gx_rpc_swap_sides(mut app: GxRpcApp) {
-    let t_a: GxTranscript = std.mem.replace(mut app.transcript, GxTranscript {})
-    let t_b: GxTranscript = std.mem.replace(mut app.behind.transcript, t_a)
-    app.transcript = t_b
-    let c_a: GxComposer = std.mem.replace(mut app.composer, GxComposer {})
-    let c_b: GxComposer = std.mem.replace(mut app.behind.composer, c_a)
-    app.composer = c_b
-    let s_a: str = app.status.clone()
-    app.status = app.behind.status.clone()
-    app.behind.status = s_a
+/// Pops one slot, or an empty slot when the list is exhausted.
+priv fn gx_slots_pop(mut slots: Vec<GxRpcSlot>) -> (GxRpcSlot, bool) {
+    let popped: Result<GxRpcSlot, std.NotFound> = try {
+        .Ok(slots.pop_linear()?)
+    } catch {
+        err => .Err(err),
+    }
+    match move popped {
+        .Ok(slot) => (slot, true),
+        .Err(_) => (GxRpcSlot {}, false),
+    }
+}
+
+/// Opens a channel for pane `id` and adds it to the list.
+priv fn gx_slots_open(move slots: Vec<GxRpcSlot>, id: u64, program: str, args: Vec<str>, cwd: str) -> (Vec<GxRpcSlot>, bool) needs { std.sys.Process } {
+    let (slot, ok) = gx_slot_open(id, program, args, cwd)
+    if ok {
+        slots.push_linear(move slot)
+    } else {
+        gx_slot_close(move slot)
+    }
+    (slots, ok)
+}
+
+/// Sends one line to the channel of pane `id`; every other channel is carried over.
+priv fn gx_slots_send(move slots: Vec<GxRpcSlot>, id: u64, line: str, mut app: GxRpcApp) -> (Vec<GxRpcSlot>, bool) needs { std.sys.Process } {
+    let out: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+    let n: u64 = slots.len()
+    let sent: bool = false
+    for _ in 0..n {
+        let (slot, ok) = gx_slots_pop(mut slots)
+        if ok {
+            if slot.id == id {
+                let (next, went) = gx_slot_send(move slot, line, mut app)
+                sent = went
+                out.push_linear(move next)
+            } else {
+                out.push_linear(move slot)
+            }
+        } else {
+            gx_slot_close(move slot)
+        }
+    }
+    gx_slots_release(move slots)
+    (out, sent)
+}
+
+/// Drains every channel into the transcript of the pane it serves: the focused
+/// pane's transcript is the app's own, the others live in `behind`. Returns the
+/// updated list, whether any transcript grew, and whether any turn is open.
+priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxRpcSlot>, bool, bool) needs { std.sys.Process, std.os.Libc } {
+    let out: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+    let n: u64 = slots.len()
+    let changed: bool = false
+    let streaming: bool = false
+    for _ in 0..n {
+        let (slot, ok) = gx_slots_pop(mut slots)
+        if ok {
+            let sid: u64 = slot.id
+            if sid == app.layout.focused {
+                let before: u64 = app.transcript.messages.len() + app.transcript.tools.len()
+                let (next, _ix) = gx_slot_poll(move slot, mut app.transcript)
+                if next.open_ix != NO_INDEX {
+                    streaming = true
+                }
+                if app.transcript.messages.len() + app.transcript.tools.len() != before {
+                    changed = true
+                }
+                out.push_linear(move next)
+            } else {
+                let j: u64 = gx_behind_index(app, sid)
+                if j < app.behind.len() {
+                    let before: u64 = app.behind[j].transcript.messages.len() + app.behind[j].transcript.tools.len()
+                    let (next, _ix) = gx_slot_poll(move slot, mut app.behind[j].transcript)
+                    if next.open_ix != NO_INDEX {
+                        streaming = true
+                    }
+                    if app.behind[j].transcript.messages.len() + app.behind[j].transcript.tools.len() != before {
+                        changed = true
+                    }
+                    out.push_linear(move next)
+                } else {
+                    gx_slot_close(move slot)
+                }
+            }
+        } else {
+            gx_slot_close(move slot)
+        }
+    }
+    gx_slots_release(move slots)
+    (out, changed, streaming)
+}
+
+/// Closes the channel of pane `id`, keeping every other channel.
+priv fn gx_slots_close_id(move slots: Vec<GxRpcSlot>, id: u64) -> Vec<GxRpcSlot> needs { std.sys.Process } {
+    let out: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+    let n: u64 = slots.len()
+    for _ in 0..n {
+        let (slot, ok) = gx_slots_pop(mut slots)
+        if ok {
+            if slot.id == id {
+                gx_slot_close(move slot)
+            } else {
+                out.push_linear(move slot)
+            }
+        } else {
+            gx_slot_close(move slot)
+        }
+    }
+    gx_slots_release(move slots)
+    out
+}
+
+/// Whether any channel in the list has an open assistant turn.
+priv fn gx_slots_busy(slots: Vec<GxRpcSlot>) -> bool {
+    for i in 0..slots.len() {
+        if slots[i].open_ix != NO_INDEX {
+            return true
+        }
+    }
+    false
+}
+
+/// Drops the unfocused state entry for pane `id`.
+priv fn gx_behind_remove(mut app: GxRpcApp, id: u64) {
+    let kept: Vec<GxBehindPane> = Vec.new<GxBehindPane>()
+    let n: u64 = app.behind.len()
+    for _ in 0..n {
+        let e: GxBehindPane = app.behind.pop() ?? GxBehindPane {}
+        if e.id != id {
+            kept.push(e)
+        }
+    }
+    app.behind = kept
+}
+
+/// Makes pane `want` the focused one: its state moves into the app's own
+/// fields and the old focused pane's state is parked in the list under
+/// `old_id`. False when `want` has no state entry.
+priv fn gx_rpc_focus_swap(mut app: GxRpcApp, old_id: u64, want: u64) -> bool {
+    let j: u64 = gx_behind_index(app, want)
+    if j >= app.behind.len() {
+        return false
+    }
+    let placeholder: GxBehindPane = GxBehindPane { id: 0u64 }
+    let incoming: GxBehindPane = std.mem.replace(mut app.behind[j], placeholder)
+    let t_old: GxTranscript = std.mem.replace(mut app.transcript, move incoming.transcript)
+    let c_old: GxComposer = std.mem.replace(mut app.composer, move incoming.composer)
+    let s_old: str = app.status.clone()
+    app.status = incoming.status.clone()
+    app.behind[j] = GxBehindPane { id: old_id, transcript: t_old, composer: c_old, status: s_old }
+    app.layout.focused = want
+    true
+}
+
+/// Loads the state of the layout's focused pane into the app fields, used
+/// after the previously focused pane was closed and its state discarded.
+priv fn gx_rpc_adopt_focus(mut app: GxRpcApp) {
+    let want: u64 = app.layout.focused
+    let j: u64 = gx_behind_index(app, want)
+    if j < app.behind.len() {
+        let placeholder: GxBehindPane = GxBehindPane { id: 0u64 }
+        let incoming: GxBehindPane = std.mem.replace(mut app.behind[j], placeholder)
+        app.transcript = move incoming.transcript
+        app.composer = move incoming.composer
+        app.status = incoming.status.clone()
+    } else {
+        app.transcript = GxTranscript {}
+        app.composer = GxComposer {}
+        app.status = "ready"
+    }
+    gx_behind_remove(mut app, 0u64)
 }
 
 /// Arguments every RPC pane's child gets: rpc mode, the harness extensions, then
@@ -347,13 +503,14 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
 
     let program: str = gx_rpc_program(opts.program)
     let cwd: str = gx_rpc_cwd(opts)
-    let (rpc, rpc_ok) = gx_slot_open(move GxRpcSlot {}, program, gx_rpc_launch_args(opts), cwd)
+    let (first_slot, rpc_ok) = gx_slot_open(1u64, program, gx_rpc_launch_args(opts), cwd)
     if !rpc_ok {
-        gx_slot_close(move rpc)
+        gx_slot_close(move first_slot)
         gx_log("gexix: cannot spawn the RPC channel\n")
         return 1u8
     }
-    let behind: GxRpcSlot = GxRpcSlot {}
+    let slots: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+    slots.push_linear(move first_slot)
 
     // Read the motion switch before the settings move into the app.
     let animations: bool = settings.animations
@@ -386,7 +543,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         app_state: saved_state.clone(),
         state_path: state_path.clone(),
         layout: gx_layout_single(first_title),
-        behind: GxBehindPane {},
+        behind: Vec.new<GxBehindPane>(),
         canvas_w: canvas_w,
         canvas_h: canvas_h,
         view_w: win_w,
@@ -395,14 +552,18 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         search_query: "",
         search_cursor: 0u64,
     }
-    // A split remembered from last launch comes back with its own second child;
-    // if that child cannot be spawned the window falls back to one pane.
+    // A split remembered from last launch comes back with a channel for its
+    // second pane; if that child cannot be spawned the window falls back to one.
     if !headless {
         match gx_layout_restore(saved_layout) {
             .Some(restored) => {
-                let (behind_next, opened_second) = gx_slot_open(move behind, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
-                behind = behind_next
+                let (slots_next, opened_second) = gx_slots_open(move slots, 2u64, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
+                slots = slots_next
                 if opened_second {
+                    // The focused leaf owns the app's own fields; the other leaf
+                    // starts empty in the unfocused list.
+                    let other_id: u64 = if restored.focused == 1u64 { 2u64 } else { 1u64 }
+                    app.behind.push(GxBehindPane { id: other_id })
                     app.layout = restored
                 }
             }
@@ -424,8 +585,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     if opts.prompt.len > 0u64 {
         app.transcript.push_user(opts.prompt.clone())
         let line: str = gx_encode_prompt(opts.prompt)
-        let (rpc_next, _sent) = gx_slot_send(move rpc, line, mut app)
-        rpc = rpc_next
+        let (slots_next, _sent) = gx_slots_send(move slots, app.layout.focused, line, mut app)
+        slots = slots_next
     }
 
     let start_ns: u64 = std.sys.Clock.now()
@@ -440,7 +601,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         if headless && presented && !dirty && elapsed >= gx_RPC_SHOT_BUDGET_NS {
             open = false
         }
-        if headless && presented && !dirty && saw_output && rpc.open_ix == NO_INDEX && elapsed >= gx_RPC_SHOT_MIN_NS {
+        if headless && presented && !dirty && saw_output && !gx_slots_busy(slots) && elapsed >= gx_RPC_SHOT_MIN_NS {
             open = false
         }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
@@ -798,56 +959,47 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if ev.kind == ui.engine.EV_KEY && cmd {
                 let shift_key: bool = (ev.mods & 2u32) != 0u32
                 if ev.a == 100i32 {
-                    // Two panes at most for now: each one runs its own child.
-                    if gx_layout_count(app.layout) < 2u64 {
-                        let was_focused: u64 = app.layout.focused
-                        let axis: GxPaneAxis = if shift_key { .Col } else { .Row }
-                        let fresh: u64 = gx_layout_split(mut app.layout, axis)
-                        if fresh != 0u64 {
-                            let (behind_next, opened_second) = gx_slot_open(move behind, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
-                            behind = behind_next
-                            if opened_second {
-                                // The new pane starts fresh beside the one you were in;
-                                // focus stays on the original so the draft is not lost.
-                                app.behind = GxBehindPane {}
-                                let _ = gx_layout_focus(mut app.layout, was_focused)
-                                app.status = "pane split"
-                            } else {
-                                let _ = gx_layout_close(mut app.layout, fresh)
-                                app.status = "cannot open a second pane"
-                            }
+                    // Split the focused pane right, or down with Shift: the new
+                    // pane gets a fresh child of its own and focus stays put.
+                    let was_focused: u64 = app.layout.focused
+                    let axis: GxPaneAxis = if shift_key { .Col } else { .Row }
+                    let fresh: u64 = gx_layout_split(mut app.layout, axis)
+                    if fresh != 0u64 {
+                        let (slots_next, opened_new) = gx_slots_open(move slots, fresh, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
+                        slots = slots_next
+                        if opened_new {
+                            app.behind.push(GxBehindPane { id: fresh })
+                            let _ = gx_layout_focus(mut app.layout, was_focused)
+                            app.status = "pane split"
+                        } else {
+                            let _ = gx_layout_close(mut app.layout, fresh)
+                            app.status = "cannot open another pane"
                         }
-                        dirty = true
                     }
+                    dirty = true
                     continue
                 }
                 if ev.a == 119i32 {
-                    // Cmd+W closes the focused pane, keeping the other one.
-                    if gx_layout_count(app.layout) == 2u64 {
+                    // Cmd+W closes the focused pane; the layout hands focus to a
+                    // sibling leaf whose state moves into the app's own fields.
+                    if gx_layout_count(app.layout) >= 2u64 {
                         let closing: u64 = app.layout.focused
                         dragging = false
                         drag_pane = 0u64
-                        gx_rpc_swap_sides(mut app)
-                        let (rpc_next, behind_dead) = gx_slot_swap(move rpc, move behind)
-                        rpc = rpc_next
+                        slots = gx_slots_close_id(move slots, closing)
                         let _ = gx_layout_close(mut app.layout, closing)
-                        app.behind = GxBehindPane {}
-                        gx_slot_close(move behind_dead)
-                        behind = GxRpcSlot {}
+                        gx_rpc_adopt_focus(mut app)
                         dirty = true
                     }
                     continue
                 }
                 if ev.a == 91i32 || ev.a == 93i32 {
-                    if gx_layout_count(app.layout) == 2u64 {
+                    if gx_layout_count(app.layout) >= 2u64 {
                         let delta: i64 = if ev.a == 91i32 { -1i64 } else { 1i64 }
                         let before_id: u64 = app.layout.focused
                         let after_id: u64 = gx_layout_focus_by(mut app.layout, delta)
                         if after_id != before_id {
-                            gx_rpc_swap_sides(mut app)
-                            let (rpc_next, behind_next) = gx_slot_swap(move rpc, move behind)
-                            rpc = rpc_next
-                            behind = behind_next
+                            let _ = gx_rpc_focus_swap(mut app, before_id, after_id)
                             dirty = true
                         }
                     }
@@ -862,10 +1014,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             }
             if ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_KEY {
                 // Escape stops a running turn instead of discarding the draft.
-                let streaming_now: bool = rpc.open_ix != NO_INDEX || app.transcript.streaming_index() is .Some(_)
+                let streaming_now: bool = gx_slots_busy(slots) || app.transcript.streaming_index() is .Some(_) || gx_behind_streaming(app)
                 if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 && streaming_now {
-                    let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_command_line(.Abort), mut app)
-                    rpc = rpc_next
+                    let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Abort), mut app)
+                    slots = slots_next
                     if sent_ok {
                         app.status = "aborting"
                     }
@@ -900,31 +1052,31 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let images: Vec<GxPromptImage> = gx_collect_prompt_images(atts)
                                 let body: str = gx_prompt_with_attachments(msg, atts)
                                 app.transcript.push_user(msg.clone())
-                                let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_encode_prompt_images(body, images), mut app)
-                                rpc = rpc_next
+                                let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_encode_prompt_images(body, images), mut app)
+                                slots = slots_next
                                 if sent_ok {
                                     app.status = "sent"
                                 }
                             }
                             .Steer { message } => {
                                 app.transcript.push_user(message.clone())
-                                let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_command_line(.Steer { message: message }), mut app)
-                                rpc = rpc_next
+                                let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Steer { message: message }), mut app)
+                                slots = slots_next
                                 if sent_ok {
                                     app.status = "steered"
                                 }
                             }
                             .FollowUp { message } => {
                                 app.transcript.push_user(message.clone())
-                                let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_command_line(.FollowUp { message: message }), mut app)
-                                rpc = rpc_next
+                                let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.FollowUp { message: message }), mut app)
+                                slots = slots_next
                                 if sent_ok {
                                     app.status = "queued"
                                 }
                             }
                             .Compact => {
-                                let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_command_line(.Compact), mut app)
-                                rpc = rpc_next
+                                let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Compact), mut app)
+                                slots = slots_next
                                 if sent_ok {
                                     app.status = "compacting"
                                 }
@@ -934,22 +1086,22 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 app.transcript.tools.clear()
                                 app.transcript.checklist.clear()
                                 app.show_settings = false
-                                let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_command_line(.NewSession), mut app)
-                                rpc = rpc_next
+                                let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.NewSession), mut app)
+                                slots = slots_next
                                 if sent_ok {
                                     app.status = "new session"
                                 }
                             }
                             .Abort => {
-                                let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_command_line(.Abort), mut app)
-                                rpc = rpc_next
+                                let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Abort), mut app)
+                                slots = slots_next
                                 if sent_ok {
                                     app.status = "aborting"
                                 }
                             }
                             .Think { level } => {
-                                let (rpc_next, sent_ok) = gx_slot_send(move rpc, gx_command_line(.Think { level: level.clone() }), mut app)
-                                rpc = rpc_next
+                                let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Think { level: level.clone() }), mut app)
+                                slots = slots_next
                                 if sent_ok {
                                     app.status = "thinking: ${level}"
                                 }
@@ -978,14 +1130,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         if !open {
             break
         }
-        let before: u64 = app.transcript.messages.len()
-        let before_tools: u64 = app.transcript.tools.len()
-        let before_behind: u64 = app.behind.transcript.messages.len() + app.behind.transcript.tools.len()
-        let (rpc_next, _rpc_ix) = gx_slot_poll(move rpc, mut app.transcript)
-        rpc = rpc_next
-        let (behind_next, _behind_ix) = gx_slot_poll(move behind, mut app.behind.transcript)
-        behind = behind_next
-        if app.transcript.messages.len() != before || app.transcript.tools.len() != before_tools || (app.behind.transcript.messages.len() + app.behind.transcript.tools.len()) != before_behind {
+        let (slots_next, polled_changed, any_open) = gx_slots_poll(move slots, mut app)
+        slots = slots_next
+        if polled_changed {
             dirty = true
             saw_output = true
         }
@@ -993,8 +1140,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         if headless && !presented && elapsed < gx_RPC_SHOT_MIN_NS {
             dirty = true
         }
-        // Either the reducer or the transcript says a turn is still streaming.
-        let streaming: bool = rpc.open_ix != NO_INDEX || behind.open_ix != NO_INDEX || app.transcript.streaming_index() is .Some(_) || app.behind.transcript.streaming_index() is .Some(_)
+        // Any channel with an open turn, or any transcript still streaming, keeps frames coming.
+        let streaming: bool = any_open || app.transcript.streaming_index() is .Some(_) || gx_behind_streaming(app)
         if dirty || streaming {
             dirty = false
             scene.invalidate()
@@ -1030,8 +1177,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
         let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout));
     }
-    gx_slot_close(move rpc)
-    gx_slot_close(move behind)
+    gx_slots_release(move slots)
     scene.close()
     if !wrote {
         return 3u8
