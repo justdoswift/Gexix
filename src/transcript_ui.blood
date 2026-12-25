@@ -333,15 +333,22 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
 }
 
 /// Draws the search palette over the window: one query field, a divider, and the
-/// hits the query finds with the highlighted one filled.
-priv fn gx_search_palette(app: GxRpcApp, mut v: ui.View<u8>) {
-    let lang: GxLang = gx_lang_for(app.settings.locale)
-    let colors: GxColors = app.colors
-    let hits: Vec<GxSearchHit> = gx_search_hits(app.shell, app.search_query)
+/// hits the query finds with the highlighted one filled. Shared by both windows.
+pub fn gx_search_palette(
+    colors: GxColors,
+    lang: GxLang,
+    shell: GxShell,
+    query: str,
+    cursor: u64,
+    view_w: f32,
+    view_h: f32,
+    mut v: ui.View<u8>,
+) {
+    let hits: Vec<GxSearchHit> = gx_search_hits(shell, query)
     let count: u64 = hits.len()
-    let rect: GxSearchRect = gx_search_panel(app.view_w, app.view_h, count)
+    let rect: GxSearchRect = gx_search_panel(view_w, view_h, count)
     let rows_shown: u64 = gx_search_rows(count)
-    let first: u64 = gx_search_window(app.search_cursor, count, GX_SEARCH_VISIBLE)
+    let first: u64 = gx_search_window(cursor, count, GX_SEARCH_VISIBLE)
     let panel_st: ui.StyleId = v.style(ui.Style {
         overlay: true
         blocks_input: true
@@ -371,11 +378,11 @@ priv fn gx_search_palette(app: GxRpcApp, mut v: ui.View<u8>) {
     v.col("search_layer", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
         v.col("search_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Fixed { pt: rect.h }, gap: 0.0 }) { mut v =>
             v.row("search_field", ui.Box { w: .Fill, h: .Fixed { pt: GX_SEARCH_FIELD_H }, align: .Center }) { mut v =>
-                let empty: bool = app.search_query.len == 0u64
+                let empty: bool = query.len == 0u64
                 if empty {
                     v.text("search_prompt", gx_text(lang, "Search sessions…", "搜索会话…"), dim_st)
                 } else {
-                    v.text("search_prompt", app.search_query.clone(), field_st)
+                    v.text("search_prompt", query.clone(), field_st)
                 }
             }
             v.rect("search_divider", ui.Box { style: divider_st, w: .Fill, h: .Fixed { pt: GX_SEARCH_DIVIDER_H } })
@@ -388,7 +395,7 @@ priv fn gx_search_palette(app: GxRpcApp, mut v: ui.View<u8>) {
                 let index: u64 = first + i
                 if index < count {
                     let hit: GxSearchHit = hits[index].clone()
-                    let selected: bool = index == app.search_cursor
+                    let selected: bool = index == cursor
                     let row_st: ui.StyleId = v.style(ui.Style {
                         bg: .Some(colors.selection)
                         radius: 6.0
@@ -420,7 +427,7 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
     v.stack("rpc_root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
         gx_draw_rpc_main(app, mut v)
         if app.search_open {
-            gx_search_palette(app, mut v)
+            gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }
     })
 }

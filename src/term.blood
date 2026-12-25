@@ -106,6 +106,13 @@ struct GxApp {
     app_state: GxAppState = GxAppState.defaults(),
     /// Where `app_state` is saved.
     state_path: str = "",
+    /// Session search palette: open flag, query typed so far, highlighted hit.
+    search_open: bool = false,
+    search_query: str = "",
+    search_cursor: u64 = 0u64,
+    /// Window size in points: the search palette centres itself in this frame.
+    view_w: f32 = 0.0,
+    view_h: f32 = 0.0,
 }
 
 /// Remembers `id` as the session to show next launch and writes it down.
@@ -330,7 +337,17 @@ pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
     ev
 }
 
+/// Draws the terminal window with the search palette layered over it while open.
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
+    v.stack("term_root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+        gx_draw_main(app, mut v)
+        if app.search_open {
+            gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
+        }
+    })
+}
+
+priv fn gx_draw_main(app: GxApp, mut v: ui.View<u8>) {
     if app.show_stats {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), mut v) }, mut v)
         return
@@ -545,6 +562,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         show_settings: false,
         app_state: saved_state.clone(),
         state_path: state_path.clone(),
+        search_open: false,
+        search_query: "",
+        search_cursor: 0u64,
+        view_w: win_w,
+        view_h: win_h,
     }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
@@ -583,6 +605,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 let rh_pt: f32 = ev.b.to_f32() / 16.0
                 if rw_pt > 0.0 && rh_pt > 0.0 {
                     app.app_state = gx_state_with_size(app.app_state.clone(), rw_pt.to_u64(), rh_pt.to_u64())
+                    app.view_w = rw_pt
+                    app.view_h = rh_pt
                 }
             }
             // Cmd+, opens and closes the settings page, as on macOS.
@@ -591,6 +615,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 app.show_settings = !app.show_settings
                 app.show_stats = false
                 app.shell.menu_open = false
+                app.search_open = false
+                app.search_query = ""
+                app.search_cursor = 0u64
                 scene.invalidate()
                 continue
             }
@@ -635,6 +662,100 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             scene.invalidate()
                         }
                         .None => {},
+                    }
+                    continue
+                }
+                continue
+            }
+            // Session search: Cmd+K toggles the palette; while it is open it keeps
+            // the keyboard and the pointer. Choosing a hit resumes that session by
+            // restarting Sweet with --session, exactly as clicking its row does.
+            if ev.kind == ui.engine.EV_KEY && cmd_mod && ev.a == 107i32 {
+                app.search_open = !app.search_open
+                app.search_query = ""
+                app.search_cursor = 0u64
+                scene.invalidate()
+                continue
+            }
+            if app.search_open {
+                let hits: Vec<GxSearchHit> = gx_search_hits(app.shell, app.search_query)
+                let hit_count: u64 = hits.len()
+                if ev.kind == ui.engine.EV_TEXT {
+                    let code: u32 = ev.b.to_u32()
+                    if code >= 32u32 && code != 127u32 {
+                        app.search_query.push(gx_char_text(code))
+                        app.search_cursor = 0u64
+                        scene.invalidate()
+                    }
+                    continue
+                }
+                if ev.kind == ui.engine.EV_KEY {
+                    if ev.a == 27i32 {
+                        app.search_open = false
+                        app.search_query = ""
+                        app.search_cursor = 0u64
+                        scene.invalidate()
+                        continue
+                    }
+                    if ev.a == 127i32 || ev.a == 8i32 {
+                        app.search_query = gx_search_backspace(app.search_query)
+                        app.search_cursor = 0u64
+                        scene.invalidate()
+                        continue
+                    }
+                    if ev.a == ui.engine.HOST_KEY_DOWN {
+                        app.search_cursor = gx_search_move(app.search_cursor, 1i64, hit_count)
+                        scene.invalidate()
+                        continue
+                    }
+                    if ev.a == ui.engine.HOST_KEY_UP {
+                        app.search_cursor = gx_search_move(app.search_cursor, -1i64, hit_count)
+                        scene.invalidate()
+                        continue
+                    }
+                    if ev.a == 13i32 {
+                        if hit_count > 0u64 {
+                            let pick: u64 = if app.search_cursor < hit_count { app.search_cursor } else { hit_count - 1u64 }
+                            let chosen: GxSearchHit = hits[pick].clone()
+                            let picked: str = gx_shell_select(mut app.shell, chosen.group, chosen.row)
+                            app.shell.menu_open = false
+                            app.search_open = false
+                            app.search_query = ""
+                            app.search_cursor = 0u64
+                            restart_wanted = true
+                            restart_id = picked
+                            clear_selection = false
+                            scene.invalidate()
+                        }
+                        continue
+                    }
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    let px: f32 = ev.a.to_f32() / 16.0
+                    let py: f32 = ev.b.to_f32() / 16.0
+                    if gx_search_inside(app.view_w, app.view_h, hit_count, px, py) {
+                        match gx_search_row_at(app.view_w, app.view_h, hit_count, app.search_cursor, px, py) {
+                            .Some(index) => {
+                                let chosen: GxSearchHit = hits[index].clone()
+                                let picked: str = gx_shell_select(mut app.shell, chosen.group, chosen.row)
+                                app.shell.menu_open = false
+                                app.search_open = false
+                                app.search_query = ""
+                                app.search_cursor = 0u64
+                                restart_wanted = true
+                                restart_id = picked
+                                clear_selection = false
+                                scene.invalidate()
+                            }
+                            .None => {},
+                        }
+                    } else {
+                        // A click outside the palette closes it and drops the filter.
+                        app.search_open = false
+                        app.search_query = ""
+                        app.search_cursor = 0u64
+                        scene.invalidate()
                     }
                     continue
                 }
