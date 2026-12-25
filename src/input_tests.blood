@@ -109,3 +109,98 @@ test "an unknown slash command is reported, not sent as a prompt" {
     }
 }
 
+test "base64 encodes with padding" {
+    assert gx_base64(std.bytes.of_str("").view_of()) == ""
+    assert gx_base64(std.bytes.of_str("f").view_of()) == "Zg=="
+    assert gx_base64(std.bytes.of_str("hi").view_of()) == "aGk="
+    assert gx_base64(std.bytes.of_str("abc").view_of()) == "YWJj"
+    let raw: Vec<u8> = Vec.new<u8>()
+    raw.push(255u8)
+    raw.push(0u8)
+    raw.push(16u8)
+    assert gx_base64(raw.view_of()) == "/wAQ"
+}
+
+test "attachments deduplicate and classify images" {
+    let c: GxComposer = GxComposer {}
+    assert c.add_attachment("/tmp/shot.PNG")
+    assert !c.add_attachment("/tmp/shot.PNG")
+    assert c.add_attachment("/tmp/notes.md")
+    assert c.attachments.len() == 2u64
+    assert c.attachments[0u64].name == "shot.PNG"
+    assert c.attachments[0u64].image
+    assert !c.attachments[1u64].image
+    assert gx_attachment_mime("/tmp/shot.PNG") == "image/png"
+    assert gx_attachment_mime("/tmp/a.JPG") == "image/jpeg"
+    assert gx_attachment_mime("/tmp/a.webp") == "image/webp"
+    assert gx_path_base_name("/tmp/dir/notes.md") == "notes.md"
+}
+
+test "prompt text lists attached files and images" {
+    let atts: Vec<GxAttachment> = Vec.new<GxAttachment>()
+    atts.push(GxAttachment { path: "/tmp/a.png", name: "a.png", image: true })
+    atts.push(GxAttachment { path: "/tmp/n.md", name: "n.md", image: false })
+    let body: str = gx_prompt_with_attachments("look", atts)
+    assert body.contains("- n.md: /tmp/n.md")
+    assert body.contains("Attached images: a.png")
+}
+
+test "prompt with an image carries base64 data and mime type" {
+    let images: Vec<GxPromptImage> = Vec.new<GxPromptImage>()
+    images.push(GxPromptImage { data: "aGk=", mime: "image/png" })
+    let line: str = gx_encode_prompt_images("look", images)
+    assert line.contains("\"type\":\"image\"")
+    assert line.contains("\"data\":\"aGk=\"")
+    assert line.contains("\"mimeType\":\"image/png\"")
+    let plain: str = gx_encode_prompt_images("hi", Vec.new<GxPromptImage>())
+    assert !plain.contains("images")
+}
+
+test "mention query finds the trailing at token" {
+    match gx_mention_query("hi @sw") {
+        .Some(pair) => {
+            let (q, pos) = pair
+            assert q == "sw"
+            assert pos == 3u64
+        }
+        .None => assert false,
+    }
+    match gx_mention_query("@") {
+        .Some(pair) => {
+            let (q, pos) = pair
+            assert q == ""
+            assert pos == 0u64
+        }
+        .None => assert false,
+    }
+    assert gx_mention_query("mail me@example.com") is .None
+    assert gx_mention_query("hello there") is .None
+}
+
+test "tab completes a mention from sidebar session titles" {
+    let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
+    rows.push(GxSideRow { id: "1", title: "sweet session" })
+    rows.push(GxSideRow { id: "2", title: "gexi work" })
+    let groups: Vec<GxSideGroup> = Vec.new<GxSideGroup>()
+    groups.push(GxSideGroup { title: "Gexi", rows: rows })
+    let shell: GxShell = GxShell { groups: groups }
+    match gx_complete_mention("hi @ge", shell) {
+        .Some(s) => assert s == "hi @gexi work ",
+        .None => assert false,
+    }
+    assert gx_mention_candidates(shell, "sw").len() == 1u64
+    assert gx_complete_mention("no mention", shell) is .None
+}
+
+test "attach command parses into a local attach" {
+    match gx_parse_command("/attach /tmp/a.png") {
+        .Attach { path } => assert path == "/tmp/a.png",
+        _ => assert false,
+    }
+    match gx_parse_command("/attach") {
+        .Unknown { name } => assert name == "/attach",
+        _ => assert false,
+    }
+}
+
+

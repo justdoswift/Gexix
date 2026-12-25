@@ -202,6 +202,35 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
         })
         v.col("composer", ui.Box { style: field_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             let draft: str = app.composer.draft.clone()
+            if app.composer.attachments.len() > 0u64 {
+                let names: str = ""
+                for i in 0..app.composer.attachments.len() {
+                    if i > 0u64 {
+                        names.push("  ")
+                    }
+                    let name: str = app.composer.attachments[i].name.clone()
+                    names.push("📎 ${name}")
+                }
+                v.text("attachments", names, dim_st)
+            }
+            match gx_mention_query(draft) {
+                .Some(pair) => {
+                    let (query, _pos) = pair
+                    let found: Vec<str> = gx_mention_candidates(app.shell, query)
+                    if found.len() > 0u64 {
+                        let hint: str = "Tab 补全: "
+                        for i in 0..found.len() {
+                            if i > 0u64 {
+                                hint.push("  ")
+                            }
+                            let t: str = found[i].clone()
+                            hint.push("@${t}")
+                        }
+                        v.text("mention_hint", hint, dim_st)
+                    }
+                }
+                .None => {},
+            }
             let empty: bool = draft.len == 0u64
             let shown: str = if empty { "输入消息…" } else { "> ${draft}" }
             let ink: ui.StyleId = if empty { dim_st } else { body_st }

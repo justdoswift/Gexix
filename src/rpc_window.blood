@@ -65,6 +65,48 @@ pub fn gx_encode_prompt(text: str) -> str {
     "{\"type\":\"prompt\",\"message\":${quoted}}"
 }
 
+/// Encodes a prompt with optional base64 images attached.
+pub fn gx_encode_prompt_images(text: str, images: Vec<GxPromptImage>) -> str {
+    let quoted: str = std.json.encode<str>(text)
+    if images.len() == 0u64 {
+        return "{\"type\":\"prompt\",\"message\":${quoted}}"
+    }
+    let items: str = ""
+    for i in 0..images.len() {
+        let img: GxPromptImage = images[i].clone()
+        let d: str = std.json.encode<str>(img.data)
+        let m: str = std.json.encode<str>(img.mime)
+        if i > 0u64 {
+            items.push(",")
+        }
+        items.push("{\"type\":\"image\",\"data\":${d},\"mimeType\":${m}}")
+    }
+    "{\"type\":\"prompt\",\"message\":${quoted},\"images\":[${items}]}"
+}
+
+/// Reads attached images and encodes them as base64 prompt payloads.
+pub fn gx_collect_prompt_images(atts: Vec<GxAttachment>) -> Vec<GxPromptImage> needs { std.sys.Fs } {
+    let out: Vec<GxPromptImage> = Vec.new<GxPromptImage>()
+    for i in 0..atts.len() {
+        let a: GxAttachment = atts[i].clone()
+        if !a.image {
+            continue
+        }
+        let data: Result<Vec<u8>, std.sys.IoError> = try {
+            .Ok(std.sys.Fs.read(a.path)?)
+        } catch {
+            err => .Err(err),
+        }
+        match data {
+            .Ok(bytes) => {
+                out.push(GxPromptImage { data: gx_base64(bytes.view_of()), mime: gx_attachment_mime(a.path) })
+            }
+            .Err(_) => {},
+        }
+    }
+    out
+}
+
 /// Encodes a submitted command as one JSONL line; unknown commands send nothing.
 pub fn gx_command_line(cmd: GxCommand) -> str {
     match cmd {
@@ -83,6 +125,10 @@ pub fn gx_command_line(cmd: GxCommand) -> str {
         .Think { level } => {
             let quoted: str = std.json.encode<str>(level)
             "{\"type\":\"set_thinking_level\",\"level\":${quoted}}"
+        }
+        .Attach { path } => {
+            let _ = path
+            ""
         }
         .Unknown { name } => {
             let _ = name
@@ -390,6 +436,17 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     dirty = true
                     continue
                 }
+                // Tab completes the trailing @mention from the sidebar's sessions.
+                if ev.kind == ui.engine.EV_KEY && ev.a == 9i32 {
+                    match gx_complete_mention(app.composer.draft, app.shell) {
+                        .Some(next) => {
+                            app.composer.draft = next
+                            dirty = true
+                        }
+                        .None => {},
+                    }
+                    continue
+                }
                 let shift: bool = (ev.mods & 2u32) != 0u32
                 let edit: GxEdit = if ev.kind == ui.engine.EV_KEY && ev.a == 13i32 && shift {
                     GxEdit.Newline
@@ -403,8 +460,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         let cmd: GxCommand = gx_parse_command(text)
                         match cmd {
                             .Prompt { text: msg } => {
+                                let atts: Vec<GxAttachment> = std.mem.replace(mut app.composer.attachments, Vec.new<GxAttachment>())
+                                let images: Vec<GxPromptImage> = gx_collect_prompt_images(atts)
+                                let body: str = gx_prompt_with_attachments(msg, atts)
                                 app.transcript.push_user(msg.clone())
-                                if gx_rpc_send(mut rpc, gx_command_line(.Prompt { text: msg }), mut app) {
+                                if gx_rpc_send(mut rpc, gx_encode_prompt_images(body, images), mut app) {
                                     app.status = "sent"
                                 }
                             }
@@ -442,6 +502,18 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             .Think { level } => {
                                 if gx_rpc_send(mut rpc, gx_command_line(.Think { level: level.clone() }), mut app) {
                                     app.status = "thinking: ${level}"
+                                }
+                            }
+                            .Attach { path } => {
+                                let present: bool = try {
+                                    std.sys.Fs.exists(path)?
+                                } catch {
+                                    std.sys.IoError { .. } => false,
+                                }
+                                if present && app.composer.add_attachment(path.clone()) {
+                                    app.status = "attached: ${gx_path_base_name(path)}"
+                                } else {
+                                    app.status = "cannot attach: ${path}"
                                 }
                             }
                             .Unknown { name } => {

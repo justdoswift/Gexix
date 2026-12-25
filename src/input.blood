@@ -32,8 +32,208 @@ pub enum GxCommand {
     Abort,
     /// Change the reasoning effort.
     Think { level: str },
+    /// Attach a local file to the next prompt.
+    Attach { path: str },
     /// A slash command this client does not know.
     Unknown { name: str },
+}
+
+/// One file picked for the next prompt; images ride along as image blocks.
+pub struct GxAttachment {
+    pub path: str = "",
+    pub name: str = "",
+    pub image: bool = false,
+}
+
+/// One image's base64 payload and MIME type, ready for the prompt command.
+pub struct GxPromptImage {
+    pub data: str = "",
+    pub mime: str = "",
+}
+
+/// The last path component of `path`.
+pub fn gx_path_base_name(path: str) -> str {
+    let trimmed: str = path.trim().clone()
+    let cut: u64 = 0u64
+    let found: bool = false
+    let i: u64 = trimmed.len
+    while i > 0u64 && !found {
+        i -= 1u64
+        if trimmed.byte(i) == 47u8 {
+            cut = i + 1u64
+            found = true
+        }
+    }
+    trimmed[cut..trimmed.len].clone()
+}
+
+/// Whether the file extension is one the model reads as an image.
+pub fn gx_attachment_is_image(path: str) -> bool {
+    let lower: str = std.text.ascii_lower_str(path)
+    lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".gif") || lower.ends_with(".webp") || lower.ends_with(".bmp") || lower.ends_with(".heic") || lower.ends_with(".heif") || lower.ends_with(".tif") || lower.ends_with(".tiff")
+}
+
+/// MIME type for an attached image, falling back to PNG.
+pub fn gx_attachment_mime(path: str) -> str {
+    let lower: str = std.text.ascii_lower_str(path)
+    if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        return "image/jpeg"
+    }
+    if lower.ends_with(".gif") {
+        return "image/gif"
+    }
+    if lower.ends_with(".webp") {
+        return "image/webp"
+    }
+    if lower.ends_with(".bmp") {
+        return "image/bmp"
+    }
+    if lower.ends_with(".heic") {
+        return "image/heic"
+    }
+    if lower.ends_with(".heif") {
+        return "image/heif"
+    }
+    if lower.ends_with(".tif") || lower.ends_with(".tiff") {
+        return "image/tiff"
+    }
+    "image/png"
+}
+
+/// Standard base64 with padding, for embedding image bytes in the RPC payload.
+pub fn gx_base64(data: [u8]) -> str {
+    let alphabet: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    let out: str = ""
+    let i: u64 = 0u64
+    while i + 3u64 <= data.len() {
+        let n: u64 = (data[i].to_u64() << 16u64) | (data[i + 1u64].to_u64() << 8u64) | data[i + 2u64].to_u64()
+        let a0: u64 = (n >> 18u64) & 63u64
+        let a1: u64 = (n >> 12u64) & 63u64
+        let a2: u64 = (n >> 6u64) & 63u64
+        let a3: u64 = n & 63u64
+        out.push(alphabet[a0..a0 + 1u64].clone())
+        out.push(alphabet[a1..a1 + 1u64].clone())
+        out.push(alphabet[a2..a2 + 1u64].clone())
+        out.push(alphabet[a3..a3 + 1u64].clone())
+        i += 3u64
+    }
+    let rem: u64 = data.len - i
+    if rem == 1u64 {
+        let n: u64 = data[i].to_u64() << 16u64
+        let a0: u64 = (n >> 18u64) & 63u64
+        let a1: u64 = (n >> 12u64) & 63u64
+        out.push(alphabet[a0..a0 + 1u64].clone())
+        out.push(alphabet[a1..a1 + 1u64].clone())
+        out.push("==")
+    } else if rem == 2u64 {
+        let n: u64 = (data[i].to_u64() << 16u64) | (data[i + 1u64].to_u64() << 8u64)
+        let a0: u64 = (n >> 18u64) & 63u64
+        let a1: u64 = (n >> 12u64) & 63u64
+        let a2: u64 = (n >> 6u64) & 63u64
+        out.push(alphabet[a0..a0 + 1u64].clone())
+        out.push(alphabet[a1..a1 + 1u64].clone())
+        out.push(alphabet[a2..a2 + 1u64].clone())
+        out.push("=")
+    }
+    out
+}
+
+/// The trailing `@query` being typed: its text and the byte offset of the '@'.
+pub fn gx_mention_query(draft: str) -> Option<(str, u64)> {
+    if draft.len == 0u64 {
+        return .None
+    }
+    let at: i64 = -1i64
+    let i: u64 = 0u64
+    while i < draft.len {
+        if draft.byte(i) == 64u8 {
+            at = i.to_i64()
+        }
+        i += 1u64
+    }
+    if at < 0i64 {
+        return .None
+    }
+    let pos: u64 = at.to_u64()
+    if pos > 0u64 {
+        let before: u8 = draft.byte(pos - 1u64)
+        if before != 32u8 && before != 9u8 && before != 10u8 {
+            return .None
+        }
+    }
+    let query: str = draft[pos + 1u64..draft.len].clone()
+    if query.contains(" ") || query.contains("\n") || query.contains("\t") {
+        return .None
+    }
+    .Some((move query, pos))
+}
+
+/// Session titles in the sidebar that match a mention query, capped at six.
+pub fn gx_mention_candidates(shell: GxShell, query: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let q: str = std.text.ascii_lower_str(query)
+    for g in 0..shell.groups.len() {
+        let rows: Vec<GxSideRow> = shell.groups[g].rows.clone()
+        for r in 0..rows.len() {
+            let title: str = rows[r].title.clone()
+            if title.len == 0u64 {
+                continue
+            }
+            let lower: str = std.text.ascii_lower_str(title)
+            if q.len == 0u64 || lower.contains(q) {
+                out.push(title)
+                if out.len() >= 6u64 {
+                    return out
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Replaces the trailing `@query` with the first matching session title.
+pub fn gx_complete_mention(draft: str, shell: GxShell) -> Option<str> {
+    let found: Option<(str, u64)> = gx_mention_query(draft)
+    match found {
+        .Some(pair) => {
+            let (query, pos) = pair
+            let matches: Vec<str> = gx_mention_candidates(shell, query)
+            if matches.len() == 0u64 {
+                return .None
+            }
+            let title: str = matches[0u64].clone()
+            let head: str = draft[0u64..pos].clone()
+            let tail: str = draft[pos..draft.len].clone()
+            let _ = tail
+            .Some("${head}@${title} ")
+        }
+        .None => .None,
+    }
+}
+
+/// Appends attached files and image names to the prompt text, as Gexi does.
+pub fn gx_prompt_with_attachments(text: str, atts: Vec<GxAttachment>) -> str {
+    let out: str = text.clone()
+    let file_lines: str = ""
+    let image_names: str = ""
+    for i in 0..atts.len() {
+        let a: GxAttachment = atts[i].clone()
+        if a.image {
+            if image_names.len > 0u64 {
+                image_names.push(", ")
+            }
+            image_names.push(a.name)
+        } else {
+            file_lines.push("\n- ${a.name}: ${a.path}")
+        }
+    }
+    if file_lines.len > 0u64 {
+        out.push("\n\nAttached files:${file_lines}")
+    }
+    if image_names.len > 0u64 {
+        out.push("\n\nAttached images: ${image_names}")
+    }
+    out
 }
 
 /// Parses one submitted line: a slash command, or a plain prompt.
@@ -72,12 +272,40 @@ pub fn gx_parse_command(text: str) -> GxCommand {
         }
         return .Unknown { name: move name }
     }
+    if name == "/attach" {
+        if rest.len > 0u64 {
+            return .Attach { path: rest.clone() }
+        }
+        return .Unknown { name: move name }
+    }
     .Unknown { name: move name }
 }
 
 /// A single-line prompt buffer.
 pub struct GxComposer {
     pub draft: str = "",
+    /// Files picked for the next prompt, drained when it is sent.
+    pub attachments: Vec<GxAttachment> = Vec.new<GxAttachment>(),
+}
+
+/// Adds a file to the composer unless the same path is already attached.
+pub fn GxComposer.add_attachment(mut c: GxComposer, path: str) -> bool {
+    let clean: str = path.trim().clone()
+    if clean.len == 0u64 {
+        return false
+    }
+    for i in 0..c.attachments.len() {
+        if c.attachments[i].path == clean {
+            return false
+        }
+    }
+    let image: bool = gx_attachment_is_image(clean)
+    c.attachments.push(GxAttachment {
+        name: gx_path_base_name(clean),
+        image: image,
+        path: clean,
+    })
+    true
 }
 
 /// The draft without surrounding whitespace; empty means "nothing to send".
