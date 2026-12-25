@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Builds Gexix in release mode, wraps it in Gexix.app, signs it with the local
+# Developer ID certificate, and installs it to /Applications.
+#   scripts/package-macos.sh            build, sign, install
+#   scripts/package-macos.sh --no-install   build and sign only
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export PATH="$HOME/.blood/bin:$PATH"
+VERSION="$(tr -d '[:space:]' < VERSION)"
+APP="build/Gexix.app"
+SIGN_ID="Developer ID Application: Peng Ge (6SUWJ2JVNM)"
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+blood build gexix.main --release -o "$APP/Contents/MacOS/Gexix"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>Gexix</string>
+    <key>CFBundleExecutable</key><string>Gexix</string>
+    <key>CFBundleIdentifier</key><string>dev.gexix.app</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>Gexix</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+    <key>CFBundleVersion</key><string>${VERSION}</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+</dict>
+</plist>
+PLIST
+
+codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+codesign --verify --strict --verbose=2 "$APP"
+
+if [ "${1:-}" != "--no-install" ]; then
+    rm -rf /Applications/Gexix.app
+    ditto "$APP" /Applications/Gexix.app
+    echo "installed /Applications/Gexix.app ${VERSION}"
+fi
