@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Gexix in release mode, wraps it in Gexix.app, signs it with the local
-# Developer ID certificate, and installs it to /Applications.
+# Developer ID certificate, notarizes and staples it, and installs it to /Applications.
 #   scripts/package-macos.sh            build, sign, install
 #   scripts/package-macos.sh --no-install   build and sign only
 set -euo pipefail
@@ -41,8 +41,16 @@ PLIST
 codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 
+# Notarize the zipped app and staple the ticket so Gatekeeper accepts it offline.
+ZIP="build/Gexix-${VERSION}.zip"
+ditto -c -k --keepParent "$APP" "$ZIP"
+xcrun notarytool submit "$ZIP" --keychain-profile justwrite-notary --wait --output-format json
+xcrun stapler staple "$APP"
+xcrun stapler validate "$APP"
+
 if [ "${1:-}" != "--no-install" ]; then
     rm -rf /Applications/Gexix.app
     ditto "$APP" /Applications/Gexix.app
+    spctl --assess --type execute --verbose=2 /Applications/Gexix.app
     echo "installed /Applications/Gexix.app ${VERSION}"
 fi
