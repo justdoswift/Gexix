@@ -378,8 +378,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env }
 {
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
-    let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0
-    let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0
+    // The window holds the sidebar and the pane card around the terminal grid.
+    let chrome_w: f32 = GX_SIDEBAR_W + GX_GUTTER * 2.0 + 2.0
+    let chrome_h: f32 = GX_GUTTER * 2.0 + 2.0
+    let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0 + chrome_w
+    let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0 + chrome_h
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { start_hidden: true })
     if !sh.is_open() {
         return 2u8
@@ -390,14 +393,17 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     // and size the window to whole cells so no row is half clipped.
     let fonts: GxFonts = gx_bind_fonts(mut sh)
     let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, false)
-    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
-    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    // The terminal draws inside the pane card, so its grid is the window minus the chrome.
+    let pane_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
+    let pane_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    let win_w: f32 = pane_w + GX_SIDEBAR_W + GX_GUTTER * 2.0 + 2.0
+    let win_h: f32 = pane_h + GX_GUTTER * 2.0 + 2.0
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
         sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
     }
     sh.set_visible(true)
 
-    let size: vt.GridSize = metrics.grid_for(win_w, win_h)
+    let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
     let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
     pane.set_metrics(metrics, font_size_pt)
     gx_apply_fonts(mut pane, fonts)
@@ -476,8 +482,11 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env }
 {
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
-    let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0
-    let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0
+    // The window holds the sidebar and the pane card around the terminal grid.
+    let chrome_w: f32 = GX_SIDEBAR_W + GX_GUTTER * 2.0 + 2.0
+    let chrome_h: f32 = GX_GUTTER * 2.0 + 2.0
+    let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0 + chrome_w
+    let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0 + chrome_h
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
     if !sh.is_open() {
         return 2u8
@@ -486,8 +495,11 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
 
     let fonts: GxFonts = gx_bind_fonts(mut sh)
     let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, font_size_pt, true)
-    let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
-    let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    // The terminal draws inside the pane card, so its grid is the window minus the chrome.
+    let pane_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
+    let pane_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    let win_w: f32 = pane_w + GX_SIDEBAR_W + GX_GUTTER * 2.0 + 2.0
+    let win_h: f32 = pane_h + GX_GUTTER * 2.0 + 2.0
     // Real cells rarely match the estimate, so resize to whole cells before painting;
     // otherwise the right and bottom edges stay unpainted and read as black bands.
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
@@ -495,7 +507,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     }
 
 
-    let size: vt.GridSize = metrics.grid_for(win_w, win_h)
+    let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
     let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
     pane.set_metrics(metrics, font_size_pt)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
