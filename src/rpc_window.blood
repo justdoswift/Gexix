@@ -7,6 +7,58 @@ priv const gx_RPC_SHOT_MIN_NS: u64 = 900_000_000u64
 /// ...and at most this long when a turn never settles.
 priv const gx_RPC_SHOT_BUDGET_NS: u64 = 8_000_000_000u64
 
+/// Pi extensions Sweet embeds; only the ones on disk are passed with `-e`.
+pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let names: Vec<str> = [
+        "computer-use.ts",
+        "deepseek-reasoning.ts",
+        "ego-browser.ts",
+        "session-tree.ts",
+        "subagents.ts",
+        "sweet-checklist.ts",
+        "sweet-codemode-timeout.ts",
+        "sweet-harness.ts",
+        "sweet-identity.ts",
+        "sweet-problem-solving.ts",
+        "sweet-progress.ts",
+        "sweet-reasoning.ts",
+        "sweet-stream-retry.ts",
+        "sweet-tools.ts",
+    ]
+    let dir: str = match std.sys.Env.var("SWEET_HARNESS_DIR") {
+        .Some(d) => "${d}/extensions",
+        .None => match std.sys.Env.var("HOME") {
+            .Some(h) => "${h}/Library/Application Support/sweet/harness/extensions",
+            .None => "",
+        },
+    }
+    let out: Vec<str> = Vec.new<str>()
+    if dir.len == 0u64 {
+        return out
+    }
+    for i in 0..names.len() {
+        let path: str = "${dir}/${names[i]}"
+        let present: bool = try {
+            std.sys.Fs.exists(path.clone())?
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if present {
+            out.push("-e")
+            out.push(path)
+        }
+    }
+    out
+}
+
+/// The program the RPC channel runs: `--sweet` when given, else Pi.
+pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env } {
+    if program == "sweet" {
+        return std.sys.Env.var("SWEET_PI") ?? "pi"
+    }
+    program.clone()
+}
+
 /// Encodes one JSONL command line for the RPC channel.
 pub fn gx_encode_prompt(text: str) -> str {
     let quoted: str = std.json.encode<str>(text)
@@ -80,13 +132,17 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let args: Vec<str> = Vec.new<str>()
     args.push("--mode")
     args.push("rpc")
-    args.push("--no-session")
+    let harness: Vec<str> = gx_rpc_harness_args()
+    for i in 0..harness.len() {
+        args.push(harness[i].clone())
+    }
     for a in opts.args {
         args.push(a.clone())
     }
+    let program: str = gx_rpc_program(opts.program)
     let cwd: str = if opts.cwd.len > 0u64 { opts.cwd.clone() } else { "." }
     let opened: Result<GxRpc, std.sys.IoError> = try {
-        .Ok(GxRpc.open(opts.program, args, cwd)?)
+        .Ok(GxRpc.open(program, args, cwd)?)
     } catch {
         err => .Err(err),
     }
@@ -144,12 +200,16 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let start_ns: u64 = std.sys.Clock.now()
     let dirty: bool = true
     let presented: bool = false
+    let saw_output: bool = false
     let continue_after_settings: bool = false
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
-        // Offscreen capture stops as soon as it has a frame and some output.
-        if headless && presented && (open_ix == NO_INDEX || elapsed >= gx_RPC_SHOT_BUDGET_NS) {
+        // Offscreen capture waits for the first output and a settled turn, or the budget.
+        if headless && presented && !dirty && elapsed >= gx_RPC_SHOT_BUDGET_NS {
+            open = false
+        }
+        if headless && presented && !dirty && saw_output && open_ix == NO_INDEX && elapsed >= gx_RPC_SHOT_MIN_NS {
             open = false
         }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
@@ -306,9 +366,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             break
         }
         let before: u64 = app.transcript.messages.len()
+        let before_tools: u64 = app.transcript.tools.len()
         open_ix = gx_pump_rpc(mut rpc, mut app.transcript, mut open_ix)
-        if app.transcript.messages.len() != before {
+        if app.transcript.messages.len() != before || app.transcript.tools.len() != before_tools {
             dirty = true
+            saw_output = true
         }
         // Keep feeding for a while so the first deltas land before capturing.
         if headless && !presented && elapsed < gx_RPC_SHOT_MIN_NS {
