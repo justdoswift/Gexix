@@ -332,7 +332,7 @@ pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
 
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
     if app.show_stats {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), mut v) }, mut v)
         return
     }
     if app.show_settings {
@@ -530,6 +530,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
     shell.sidebar_shown = !settings.sidebar_collapsed
     shell.menu_settings = true
+    shell.lang = gx_lang_for(settings.locale)
     let base_args: Vec<str> = opts.args.clone()
     let animations: bool = settings.animations
     let app: GxApp = GxApp {
@@ -627,6 +628,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             }
                             if row is GxSettingRow.Sidebar {
                                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                            }
+                            if row is GxSettingRow.Language {
+                                app.shell.lang = gx_lang_for(app.settings.locale)
                             }
                             scene.invalidate()
                         }
@@ -821,6 +825,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     let shell: GxShell = gx_sidebar_for(opts)
     shell.sidebar_shown = !settings.sidebar_collapsed
     shell.menu_settings = true
+    shell.lang = gx_lang_for(settings.locale)
     let animations: bool = settings.animations
     let show_settings: bool = opts.open_settings
     let show_stats: bool = opts.stats

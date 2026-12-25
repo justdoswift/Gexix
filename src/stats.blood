@@ -224,8 +224,8 @@ priv fn gx_stats_row(label: str, value: str, label_st: ui.StyleId, value_st: ui.
     }
 }
 
-/// The stats page: totals on top, the most recent sessions below.
-pub fn gx_stats_page(stats: GxStats, colors: GxColors, mut v: ui.View<u8>) {
+/// The stats page: totals on top, the most recent sessions below, in `lang`.
+pub fn gx_stats_page(stats: GxStats, colors: GxColors, lang: GxLang, mut v: ui.View<u8>) {
     let page_pad: ui.Insets = ui.Insets { left: 20.0, top: 16.0, right: 20.0, bottom: 16.0, specified: true }
     v.col("stats_page", ui.Box {
         style: v.style(ui.Style { pad: page_pad }),
@@ -245,16 +245,16 @@ pub fn gx_stats_page(stats: GxStats, colors: GxColors, mut v: ui.View<u8>) {
             color: .Some(colors.muted),
             font: ui.Font.sized(13.0, ui.FACE_REGULAR),
         })
-        v.text_box("stats_title", "统计", .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
-        gx_stats_row("会话", "${stats.sessions}", label_st, value_st, mut v)
-        let task_value: str = "${stats.tasks_ok} 成功 · ${stats.tasks_failed} 失败 · ${stats.tasks_unfinished} 未完成"
-        gx_stats_row("任务", task_value, label_st, value_st, mut v)
-        gx_stats_row("请求", "${stats.requests}", label_st, value_st, mut v)
-        gx_stats_row("耗时", gx_format_duration(stats.elapsed_ms), label_st, value_st, mut v)
-        gx_stats_row("成本", gx_format_cost(stats.cost_usd), label_st, value_st, mut v)
-        v.text("stats_recent_title", "最近会话", title_st)
+        v.text_box("stats_title", gx_text(lang, "Stats", "统计"), .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
+        gx_stats_row(gx_text(lang, "Sessions", "会话"), "${stats.sessions}", label_st, value_st, mut v)
+        let task_value: str = gx_text(lang, "${stats.tasks_ok} ok · ${stats.tasks_failed} failed · ${stats.tasks_unfinished} unfinished", "${stats.tasks_ok} 成功 · ${stats.tasks_failed} 失败 · ${stats.tasks_unfinished} 未完成")
+        gx_stats_row(gx_text(lang, "Tasks", "任务"), task_value, label_st, value_st, mut v)
+        gx_stats_row(gx_text(lang, "Requests", "请求"), "${stats.requests}", label_st, value_st, mut v)
+        gx_stats_row(gx_text(lang, "Elapsed", "耗时"), gx_format_duration(stats.elapsed_ms), label_st, value_st, mut v)
+        gx_stats_row(gx_text(lang, "Cost", "成本"), gx_format_cost(stats.cost_usd), label_st, value_st, mut v)
+        v.text("stats_recent_title", gx_text(lang, "Recent sessions", "最近会话"), title_st)
         if stats.recent.len() == 0u64 {
-            v.text("stats_empty", "暂无记录", value_st)
+            v.text("stats_empty", gx_text(lang, "No records yet", "暂无记录"), value_st)
         }
         for i in 0..stats.recent.len() {
             let row: GxStatsRow = stats.recent[i].clone()

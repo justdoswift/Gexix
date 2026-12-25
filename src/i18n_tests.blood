@@ -1,0 +1,49 @@
+/// Interface language selection and the translated strings around the shell.
+namespace gexix
+
+test "locale strings map to the two languages, unknown falls back" {
+    assert gx_lang_for("en") is GxLang.En
+    assert gx_lang_for("zh") is GxLang.Zh
+    assert gx_lang_for("") is GxLang.Zh
+    assert gx_lang_for("fr") is GxLang.Zh
+    assert gx_text(.En, "Settings", "设置") == "Settings"
+    assert gx_text(.Zh, "Settings", "设置") == "设置"
+}
+
+test "locale values heal and cycle system, Chinese, English" {
+    assert gx_heal_locale(" en ") == "en"
+    assert gx_heal_locale("zh") == "zh"
+    assert gx_heal_locale("system") == ""
+    assert gx_heal_locale("") == ""
+    assert gx_next_locale("") == "zh"
+    assert gx_next_locale("zh") == "en"
+    assert gx_next_locale("en") == ""
+    assert gx_next_locale("fr") == "zh"
+}
+
+test "the locale label reads in either UI language" {
+    assert gx_locale_label("zh", .En) == "中文"
+    assert gx_locale_label("en", .Zh) == "English"
+    assert gx_locale_label("", .En) == "System"
+    assert gx_locale_label("", .Zh) == "跟随系统"
+}
+
+test "sidebar menu entries are translated" {
+    assert gx_sidebar_menu_label(.NewSession, .En) == "New session"
+    assert gx_sidebar_menu_label(.NewSession, .Zh) == "新建会话"
+    assert gx_sidebar_menu_label(.CloseSession, .En) == "Close session"
+    assert gx_sidebar_menu_label(.CloseSession, .Zh) == "关闭会话"
+    assert gx_sidebar_menu_label(.Settings, .En) == "Settings"
+    assert gx_sidebar_menu_label(.Settings, .Zh) == "设置"
+    assert gx_sidebar_menu_label(.Stats, .En) == "Stats"
+    assert gx_sidebar_menu_label(.Stats, .Zh) == "统计"
+}
+
+test "transcript role labels are translated" {
+    assert gx_role_label(.User, .En) == "you"
+    assert gx_role_label(.User, .Zh) == "你"
+    assert gx_role_label(.Assistant, .En) == "assistant"
+    assert gx_role_label(.Assistant, .Zh) == "助手"
+    assert gx_role_label(.Tool, .En) == "tool"
+    assert gx_role_label(.Tool, .Zh) == "工具"
+}

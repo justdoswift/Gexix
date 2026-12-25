@@ -362,6 +362,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
     }
     shell.menu_settings = true
+    shell.lang = gx_lang_for(settings.locale)
     if shell.panes.len() == 0u64 {
         let picked: str = gx_selected_title(shell)
         let pane_title: str = if picked.len > 0u64 { picked } else { opts.title.clone() }
@@ -577,6 +578,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
                                 let _ = sh.set_theme(gx_tokens_theme(now_light))
                                 app.colors = gx_colors_for(now_light)
+                            }
+                            if row is GxSettingRow.Language {
+                                app.shell.lang = gx_lang_for(app.settings.locale)
                             }
                             dirty = true
                         }

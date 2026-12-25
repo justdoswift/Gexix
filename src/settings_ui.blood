@@ -10,6 +10,7 @@ pub enum GxSettingRow {
     FontSize,
     Animations,
     Sidebar,
+    Language,
 }
 
 /// Height of one settings row in points.
@@ -38,35 +39,39 @@ pub fn gx_settings_rows() -> Vec<GxSettingRow> {
     rows.push(.FontSize)
     rows.push(.Animations)
     rows.push(.Sidebar)
+    rows.push(.Language)
     rows
 }
 
-/// The label drawn on the left of a row.
-pub fn gx_setting_label(row: GxSettingRow) -> str {
+/// The label drawn on the left of a row, in the interface language `lang`.
+pub fn gx_setting_label(row: GxSettingRow, lang: GxLang) -> str {
     match row {
-        .Appearance => "Appearance",
-        .PaneStyle => "Pane style",
-        .FontSize => "Terminal size",
-        .Animations => "Animations",
-        .Sidebar => "Sidebar",
+        .Appearance => gx_text(lang, "Appearance", "外观"),
+        .PaneStyle => gx_text(lang, "Pane style", "窗格样式"),
+        .FontSize => gx_text(lang, "Terminal size", "终端字号"),
+        .Animations => gx_text(lang, "Animations", "动效"),
+        .Sidebar => gx_text(lang, "Sidebar", "侧栏"),
+        .Language => gx_text(lang, "Language", "语言"),
     }
 }
 
-/// The value drawn on the right of a row.
+/// The value drawn on the right of a row, in the language the settings chose.
 pub fn gx_setting_value(s: GxSettings, row: GxSettingRow) -> str {
+    let lang: GxLang = gx_lang_for(s.locale)
     match row {
         .Appearance => match gx_parse_appearance(s.appearance) {
-            .Light => "Light",
-            .Dark => "Dark",
-            .System => "System",
+            .Light => gx_text(lang, "Light", "浅色"),
+            .Dark => gx_text(lang, "Dark", "深色"),
+            .System => gx_text(lang, "System", "跟随系统"),
         },
         .PaneStyle => match gx_parse_pane_style(s.pane_style) {
-            .Compact => "Compact",
-            .Comfortable => "Comfortable",
+            .Compact => gx_text(lang, "Compact", "紧凑"),
+            .Comfortable => gx_text(lang, "Comfortable", "舒适"),
         },
         .FontSize => gx_format_pt(s.font_size),
-        .Animations => if s.animations { "On" } else { "Off" },
-        .Sidebar => if s.sidebar_collapsed { "Hidden" } else { "Shown" },
+        .Animations => if s.animations { gx_text(lang, "On", "开") } else { gx_text(lang, "Off", "关") },
+        .Sidebar => if s.sidebar_collapsed { gx_text(lang, "Hidden", "隐藏") } else { gx_text(lang, "Shown", "显示") },
+        .Language => gx_locale_label(s.locale, lang),
     }
 }
 
@@ -107,6 +112,7 @@ pub fn gx_setting_apply(move s: GxSettings, row: GxSettingRow) -> GxSettings {
         }
         .Animations => out.animations = !out.animations,
         .Sidebar => out.sidebar_collapsed = !out.sidebar_collapsed,
+        .Language => out.locale = gx_next_locale(out.locale),
     }
     out
 }

@@ -1,0 +1,57 @@
+/// Interface language: which strings the settings page, stats page, sidebar
+/// menu and transcript labels are drawn with.
+namespace gexix
+
+/// The two interface languages Gexix draws with.
+@derive(Eq, Copy, Show)
+pub enum GxLang {
+    En,
+    Zh,
+}
+
+/// The language for a saved locale value: "en" is English, "zh" is Chinese,
+/// and "" (system) picks Chinese, the app's first language.
+pub fn gx_lang_for(locale: str) -> GxLang {
+    if locale == "en" {
+        return .En
+    }
+    .Zh
+}
+
+/// Picks the English or Chinese spelling of one string.
+pub fn gx_text(lang: GxLang, en: str, zh: str) -> str {
+    match lang {
+        .En => en.clone(),
+        .Zh => zh.clone(),
+    }
+}
+
+/// Normalizes a stored locale value: only "", "zh" and "en" are kept.
+pub fn gx_heal_locale(raw: str) -> str {
+    let v: str = raw.trim()
+    if v == "en" {
+        return "en"
+    }
+    if v == "zh" {
+        return "zh"
+    }
+    ""
+}
+
+/// Cycles the locale choice: system -> zh -> en -> system.
+pub fn gx_next_locale(raw: str) -> str {
+    match gx_heal_locale(raw) {
+        "" => "zh",
+        "zh" => "en",
+        _ => "",
+    }
+}
+
+/// Label for the locale choice row: a fixed name per choice, readable in any UI language.
+pub fn gx_locale_label(raw: str, lang: GxLang) -> str {
+    match gx_heal_locale(raw) {
+        "zh" => "中文",
+        "en" => "English",
+        _ => gx_text(lang, "System", "跟随系统"),
+    }
+}

@@ -1,20 +1,50 @@
 /// Settings page logic: what each row shows and what a click does.
 namespace gexix
 
-test "the page lists five rows in draw order" {
+test "the page lists six rows in draw order" {
     let rows: Vec<GxSettingRow> = gx_settings_rows()
-    assert rows.len() == 5u64
+    assert rows.len() == 6u64
     assert rows[0u64] is GxSettingRow.Appearance
     assert rows[4u64] is GxSettingRow.Sidebar
+    assert rows[5u64] is GxSettingRow.Language
 }
 
-test "values read the way the row prints them" {
+test "the default locale draws the page in Chinese" {
     let s: GxSettings = GxSettings.defaults()
+    assert gx_setting_label(.Appearance, gx_lang_for(s.locale)) == "外观"
+    assert gx_setting_label(.Language, gx_lang_for(s.locale)) == "语言"
+    assert gx_setting_value(s, .Appearance) == "跟随系统"
+    assert gx_setting_value(s, .PaneStyle) == "舒适"
+    assert gx_setting_value(s, .FontSize) == "13 pt"
+    assert gx_setting_value(s, .Animations) == "开"
+    assert gx_setting_value(s, .Sidebar) == "显示"
+    assert gx_setting_value(s, .Language) == "跟随系统"
+}
+
+test "the English locale draws labels and values in English" {
+    let s: GxSettings = GxSettings { locale: "en" }
+    assert gx_setting_label(.Appearance, gx_lang_for(s.locale)) == "Appearance"
+    assert gx_setting_label(.PaneStyle, gx_lang_for(s.locale)) == "Pane style"
+    assert gx_setting_label(.Language, gx_lang_for(s.locale)) == "Language"
     assert gx_setting_value(s, .Appearance) == "System"
     assert gx_setting_value(s, .PaneStyle) == "Comfortable"
-    assert gx_setting_value(s, .FontSize) == "13 pt"
     assert gx_setting_value(s, .Animations) == "On"
     assert gx_setting_value(s, .Sidebar) == "Shown"
+    // The language row always names the current choice in its own script.
+    assert gx_setting_value(s, .Language) == "English"
+}
+
+test "the language row cycles system, Chinese and English" {
+    let s: GxSettings = GxSettings.defaults()
+    s = gx_setting_apply(move s, .Language)
+    assert s.locale == "zh"
+    assert gx_setting_value(s, .Language) == "中文"
+    s = gx_setting_apply(move s, .Language)
+    assert s.locale == "en"
+    assert gx_setting_value(s, .Language) == "English"
+    assert gx_setting_label(.Sidebar, gx_lang_for(s.locale)) == "Sidebar"
+    s = gx_setting_apply(move s, .Language)
+    assert s.locale == ""
 }
 
 test "appearance cycles system to light to dark and back" {
@@ -55,11 +85,12 @@ test "switches flip and stay flipped" {
 }
 
 test "clicks map to rows by offset, and misses stay misses" {
-    assert gx_setting_hit(GX_SETTING_TOP + 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .Some(0u64)
-    assert gx_setting_hit(GX_SETTING_TOP + GX_SETTING_ROW_H + 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .Some(1u64)
+    assert gx_setting_hit(GX_SETTING_TOP + 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .Some(0u64)
+    assert gx_setting_hit(GX_SETTING_TOP + GX_SETTING_ROW_H + 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .Some(1u64)
     // Above the first row and past the last are both misses.
-    assert gx_setting_hit(GX_SETTING_TOP - 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .None
-    assert gx_setting_hit(GX_SETTING_TOP + GX_SETTING_ROW_H * 5.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .None
+    assert gx_setting_hit(GX_SETTING_TOP - 1.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .None
+    assert gx_setting_hit(GX_SETTING_TOP + GX_SETTING_ROW_H * 5.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .Some(5u64)
+    assert gx_setting_hit(GX_SETTING_TOP + GX_SETTING_ROW_H * 6.0, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .None
 }
 
 test "a fractional point size prints one decimal" {
@@ -79,8 +110,8 @@ test "a window click maps through the page offset" {
     // A click at the page's own origin plus one point lands on the first row.
     let y: f32 = gx_setting_page_offset_y() + GX_SETTING_TOP + 1.0
     let in_page: f32 = y - gx_setting_page_offset_y()
-    assert gx_setting_hit(in_page, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .Some(0u64)
+    assert gx_setting_hit(in_page, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .Some(0u64)
     // A click on the title bar is above the page and hits nothing.
     let title: f32 = 20.0 - gx_setting_page_offset_y()
-    assert gx_setting_hit(title, GX_SETTING_TOP, GX_SETTING_ROW_H, 5u64) is .None
+    assert gx_setting_hit(title, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .None
 }

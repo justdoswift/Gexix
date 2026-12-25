@@ -105,3 +105,12 @@ test "turning animations off and on maps back to the switch" {
     assert !s.animations
     assert gx_motion_for(s.animations) is ui.MotionPref.Instant
 }
+
+test "a locale heals to the supported choices and survives a round trip" {
+    let bad: GxSettings = GxSettings { locale: "klingon" }
+    assert bad.healed().locale == ""
+    let zh: GxSettings = GxSettings { locale: "zh" }
+    assert zh.healed().locale == "zh"
+    let en: GxSettings = GxSettings { locale: " en " }
+    assert en.healed().locale == "en"
+}

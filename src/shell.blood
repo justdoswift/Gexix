@@ -72,6 +72,8 @@ pub struct GxShell {
     pub menu_open: bool = false
     /// Whether the menu offers Settings (the RPC window has a settings page).
     pub menu_settings: bool = false
+    /// Interface language the sidebar menu is drawn in.
+    pub lang: GxLang = .Zh
 }
 
 /// Actions listed in the sidebar's "⋯" menu.
@@ -106,13 +108,13 @@ pub fn gx_sidebar_menu_items(shell: GxShell) -> Vec<GxSideMenuItem> {
     items
 }
 
-/// The label drawn on one menu entry.
-pub fn gx_sidebar_menu_label(item: GxSideMenuItem) -> str {
+/// The label drawn on one menu entry, in the interface language `lang`.
+pub fn gx_sidebar_menu_label(item: GxSideMenuItem, lang: GxLang) -> str {
     match item {
-        .NewSession => "New session",
-        .CloseSession => "Close session",
-        .Settings => "Settings",
-        .Stats => "统计",
+        .NewSession => gx_text(lang, "New session", "新建会话"),
+        .CloseSession => gx_text(lang, "Close session", "关闭会话"),
+        .Settings => gx_text(lang, "Settings", "设置"),
+        .Stats => gx_text(lang, "Stats", "统计"),
     }
 }
 
@@ -335,7 +337,7 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
     v.col("sidebar_menu", ui.Box { style: panel, w: .Fill, h: .Fixed { pt: menu_h }, gap: 0.0 }) { mut v =>
         for i in 0..items.len() {
             let item: GxSideMenuItem = items[i]
-            let label: str = gx_sidebar_menu_label(item)
+            let label: str = gx_sidebar_menu_label(item, shell.lang)
             let key: str = "sidebar_menu_item_${i}"
             v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_MENU_ROW_H }, align: .Center }) { mut v =>
                 v.text("sidebar_menu_label_${i}", label, ink)

@@ -37,6 +37,8 @@ pub struct GxSettings {
     pub animations: bool = true
     /// Whether the session sidebar starts hidden.
     pub sidebar_collapsed: bool = false
+    /// Interface language: "" follows the app default, "zh" or "en".
+    pub locale: str = ""
 }
 
 /// The settings a fresh install starts with.
@@ -48,6 +50,7 @@ pub fn GxSettings.defaults() -> GxSettings {
         font_size: GX_FONT_DEFAULT,
         animations: true,
         sidebar_collapsed: false,
+        locale: "",
     }
 }
 
@@ -97,6 +100,7 @@ pub fn GxSettings.healed(move s: GxSettings) -> GxSettings {
         font_size: s.font_size,
         animations: s.animations,
         sidebar_collapsed: s.sidebar_collapsed,
+        locale: s.locale.clone(),
     }
     match gx_parse_appearance(s.appearance) {
         .Light => out.appearance = "light",
@@ -108,6 +112,7 @@ pub fn GxSettings.healed(move s: GxSettings) -> GxSettings {
         .Comfortable => out.pane_style = "comfortable",
     }
     out.font_size = gx_clamp_font_size(s.font_size)
+    out.locale = gx_heal_locale(s.locale)
     out
 }
 

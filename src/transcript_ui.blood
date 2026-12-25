@@ -34,12 +34,12 @@ pub struct GxRpcApp {
     pub canvas_h: f32 = 0.0,
 }
 
-/// The label a message block starts with.
-pub fn gx_role_label(role: GxRole) -> str {
+/// The label a message block starts with, in the interface language `lang`.
+pub fn gx_role_label(role: GxRole, lang: GxLang) -> str {
     match role {
-        .User => "you",
-        .Assistant => "assistant",
-        .Tool => "tool",
+        .User => gx_text(lang, "you", "你"),
+        .Assistant => gx_text(lang, "assistant", "助手"),
+        .Tool => gx_text(lang, "tool", "工具"),
     }
 }
 
@@ -75,13 +75,13 @@ priv fn gx_markdown_body(blocks: Vec<GxMdBlock>, body_st: ui.StyleId, code_st: u
 }
 
 /// Draws one tool call: name and argument summary with its status, then the result.
-priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId, i: u64, mut v: ui.View<u8>) {
+priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId, lang: GxLang, i: u64, mut v: ui.View<u8>) {
     let summary: str = tool.args.clone()
     let head: str = if summary.len > 0u64 { "${tool.name} · ${summary}" } else { tool.name.clone() }
     let status: str = if !tool.finished {
-        "running…"
+        gx_text(lang, "running…", "运行中…")
     } else if tool.is_error {
-        "failed"
+        gx_text(lang, "failed", "失败")
     } else if tool.duration_ms > 0u64 {
         "${tool.duration_ms} ms"
     } else {
@@ -100,7 +100,7 @@ priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId,
 
 /// Draws the agent's plan checklist above the composer. `base` keeps widget
 /// keys apart when two panes draw checklists at once.
-priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.StyleId, body_st: ui.StyleId, dim_st: ui.StyleId, mut v: ui.View<u8>) {
+priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.StyleId, body_st: ui.StyleId, dim_st: ui.StyleId, lang: GxLang, mut v: ui.View<u8>) {
     let count: u64 = checklist.len()
     if count == 0u64 {
         return
@@ -114,7 +114,7 @@ priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.S
     }
     let suf: str = if base == 0u64 { "" } else { "_b${base}" }
     v.col("checklist${suf}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-        v.text("checklist_title${suf}", "计划 ${done}/${count}", head_st)
+        v.text("checklist_title${suf}", gx_text(lang, "Plan ${done}/${count}", "计划 ${done}/${count}"), head_st)
         for i in 0..count {
             let it: GxCheckItem = checklist[i].clone()
             let mark: str = if it.status == "completed" {
@@ -138,10 +138,11 @@ priv fn gx_message_block(
     dim_st: ui.StyleId,
     code_st: ui.StyleId,
     title_st: ui.StyleId,
+    lang: GxLang,
     i: u64,
     mut v: ui.View<u8>,
 ) {
-    let head: str = gx_role_label(m.role)
+    let head: str = gx_role_label(m.role, lang)
     let body: str = gx_message_body(m)
     let think: str = m.thinking.clone()
     let show_think: bool = think.len > 0u64
@@ -174,6 +175,7 @@ priv fn gx_render_transcript(
     mut v: ui.View<u8>,
 ) {
     let suf: str = if base == 0u64 { "" } else { "_b${base}" }
+    let lang: GxLang = shell.lang
     let pad: ui.Insets = ui.Insets.all(16.0)
     v.col("transcript${suf}", ui.Box { style: v.style(ui.Style { pad: pad }), w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
         let head_st: ui.StyleId = v.style(ui.Style {
@@ -199,30 +201,30 @@ priv fn gx_render_transcript(
         // The conversation scrolls; the prompt line stays pinned below it.
         if transcript.messages.len() == 0u64 {
             v.col("empty_state${suf}", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
-                v.text("empty_title${suf}", "开始新的对话", title_st)
-                v.text("empty_hint${suf}", "在下方输入消息，回车发送", dim_st)
+                v.text("empty_title${suf}", gx_text(lang, "Start a new conversation", "开始新的对话"), title_st)
+                v.text("empty_hint${suf}", gx_text(lang, "Type a message below and press Enter to send", "在下方输入消息，回车发送"), dim_st)
             }
         } else {
             v.scroll("transcript_scroll${suf}", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
                 let msg_count: u64 = transcript.messages.len()
                 for i in 0..msg_count {
-                    gx_message_block(transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, base + i, mut v)
+                    gx_message_block(transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, lang, base + i, mut v)
                     for k in 0..transcript.tools.len() {
                         let tool: GxToolCall = transcript.tools[k].clone()
                         if tool.after == i + 1u64 {
-                            gx_tool_block(tool, head_st, dim_st, base + k, mut v)
+                            gx_tool_block(tool, head_st, dim_st, lang, base + k, mut v)
                         }
                     }
                 }
                 for k in 0..transcript.tools.len() {
                     let tool: GxToolCall = transcript.tools[k].clone()
                     if tool.after == 0u64 || tool.after > msg_count {
-                        gx_tool_block(tool, head_st, dim_st, base + k, mut v)
+                        gx_tool_block(tool, head_st, dim_st, lang, base + k, mut v)
                     }
                 }
             }
         }
-        gx_checklist_panel(transcript.checklist, base, head_st, body_st, dim_st, mut v)
+        gx_checklist_panel(transcript.checklist, base, head_st, body_st, dim_st, lang, mut v)
         // The composer sits in a quiet bordered field above the pane bottom.
         let field_st: ui.StyleId = v.style(ui.Style {
             bg: .Some(colors.bg),
@@ -249,7 +251,7 @@ priv fn gx_render_transcript(
                     let (query, _pos) = pair
                     let found: Vec<str> = gx_mention_candidates(shell, query)
                     if found.len() > 0u64 {
-                        let hint: str = "Tab 补全: "
+                        let hint: str = gx_text(lang, "Tab completes: ", "Tab 补全: ")
                         for i in 0..found.len() {
                             if i > 0u64 {
                                 hint.push("  ")
@@ -263,7 +265,7 @@ priv fn gx_render_transcript(
                 .None => {},
             }
             let empty: bool = draft.len == 0u64
-            let shown: str = if empty { "输入消息…" } else { "> ${draft}" }
+            let shown: str = if empty { gx_text(lang, "Type a message…", "输入消息…") } else { "> ${draft}" }
             let ink: ui.StyleId = if empty { dim_st } else { body_st }
             v.text("prompt${suf}", shown, ink)
             if status.len > 0u64 && status != "ready" {
@@ -300,10 +302,11 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
             color: .Some(colors.muted),
             font: ui.Font.sized(13.0, ui.FACE_REGULAR),
         })
-        v.text_box("settings_title", "Settings", .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
+        let lang: GxLang = gx_lang_for(s.locale)
+        v.text_box("settings_title", gx_text(lang, "Settings", "设置"), .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
         for i in 0..rows.len() {
             let row: GxSettingRow = rows[i]
-            let label: str = gx_setting_label(row)
+            let label: str = gx_setting_label(row, lang)
             let value: str = gx_setting_value(s, row)
             v.row("setting_${i}", ui.Box {
                 w: .Fill,
@@ -317,14 +320,14 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
                 v.describe(ui.SELECTABLE, "${label}, ${value}")
             }
         }
-        v.text("settings_hint", "click a row to change it, Esc to close", value_st)
+        v.text("settings_hint", gx_text(lang, "click a row to change it, Esc to close", "点击一行修改，Esc 关闭"), value_st)
     }
 }
 
 /// Draws the RPC window: pages first, then one or two pane cards.
 pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
     if app.show_stats {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), mut v) }, mut v)
         return
     }
     if app.show_settings {
