@@ -276,3 +276,76 @@ test "setting the ratio redraws the cards at the new share" {
         .None => assert false,
     }
 }
+
+test "a snapshot records split direction, ratio, focus and titles" {
+    let l: GxLayout = gx_layout_single("left")
+    let _ = gx_layout_split(mut l, .Row)
+    let _ = gx_layout_set_pane(mut l, 1u64, "left", "")
+    let _ = gx_layout_set_pane(mut l, 2u64, "right", "")
+    let _ = gx_layout_set_ratio(mut l, 0.25)
+    l.focused = 1u64
+    let s: GxSavedLayout = gx_layout_snapshot(l)
+    assert s.split
+    assert s.axis == "row"
+    assert s.ratio == 0.25
+    assert s.focused_first
+    assert !s.zoomed
+    assert s.first_title == "left"
+    assert s.second_title == "right"
+}
+
+test "a snapshot of a single pane has nothing split and records its title" {
+    let one: GxLayout = gx_layout_single("solo")
+    let s: GxSavedLayout = gx_layout_snapshot(one)
+    assert !s.split
+    assert s.first_title == "solo"
+    assert s.second_title == ""
+    assert !s.zoomed
+}
+
+test "a snapshot round-trips through restore with every field intact" {
+    let l: GxLayout = gx_layout_single("alpha")
+    let _ = gx_layout_split(mut l, .Col)
+    let _ = gx_layout_set_pane(mut l, 1u64, "alpha", "")
+    let _ = gx_layout_set_pane(mut l, 2u64, "beta", "")
+    let _ = gx_layout_set_ratio(mut l, 0.4)
+    l.focused = 1u64
+    let saved: GxSavedLayout = gx_layout_snapshot(l)
+    match gx_layout_restore(saved) {
+        .Some(r) => {
+            assert gx_layout_count(r) == 2u64
+            assert gx_layout_axis(r) is GxPaneAxis.Col
+            let rs: Vec<GxPaneRect> = gx_layout_rects(r, 1000.0, 600.0)
+            assert rs.len() == 2u64
+            assert rs[0u64].title == "alpha"
+            assert rs[1u64].title == "beta"
+            assert rs[0u64].h == (600.0 - GX_PANE_GAP) * 0.4
+            assert r.focused == 1u64
+            assert !r.zoomed
+        }
+        .None => assert false,
+    }
+    // Focus on the second slot and zoom both survive the round trip.
+    l.focused = 2u64
+    let _ = gx_layout_toggle_zoom(mut l)
+    let saved2: GxSavedLayout = gx_layout_snapshot(l)
+    assert !saved2.focused_first
+    assert saved2.zoomed
+    match gx_layout_restore(saved2) {
+        .Some(r2) => {
+            assert r2.focused != 1u64
+            assert r2.zoomed
+            // Focused second pane fills the canvas while zoomed.
+            let zoomed: Vec<GxPaneRect> = gx_layout_rects(r2, 1000.0, 600.0)
+            assert zoomed.len() == 1u64
+            assert zoomed[0u64].title == "beta"
+            assert zoomed[0u64].h == 600.0
+        }
+        .None => assert false,
+    }
+}
+
+test "restoring an unsplit layout yields nothing to rebuild" {
+    let s: GxSavedLayout = GxSavedLayout.defaults()
+    assert gx_layout_restore(s) is Option.None
+}

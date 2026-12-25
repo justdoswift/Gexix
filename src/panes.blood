@@ -451,3 +451,51 @@ priv fn gx_layout_set_ratio(mut l: GxLayout, ratio: f32) -> bool {
         .None => false,
     }
 }
+
+/// A snapshot of the layout for saving: two panes record their direction,
+/// ratio, zoom and titles; one pane records just its title.
+priv fn gx_layout_snapshot(l: GxLayout) -> GxSavedLayout {
+    let out: GxSavedLayout = GxSavedLayout.defaults()
+    let leaves: Vec<u64> = gx_layout_leaves(l)
+    if leaves.len() == 0u64 {
+        return out
+    }
+    out.first_title = gx_layout_pane_title(l, leaves[0u64])
+    out.focused_first = leaves[0u64] == l.focused
+    if leaves.len() == 2u64 {
+        out.split = true
+        out.second_title = gx_layout_pane_title(l, leaves[1u64])
+        out.zoomed = l.zoomed
+        if l.root < l.nodes.len() {
+            let n: GxPaneNode = l.nodes[l.root]
+            if !n.leaf {
+                out.axis = if n.axis is GxPaneAxis.Col { "col" } else { "row" }
+                out.ratio = n.ratio
+            }
+        }
+    }
+    out
+}
+
+/// Rebuilds a two-pane layout from a saved one; `.None` when nothing was split.
+/// Round-trips what `gx_layout_snapshot` recorded, with fresh leaf ids.
+priv fn gx_layout_restore(saved: GxSavedLayout) -> Option<GxLayout> {
+    if !saved.split {
+        return .None
+    }
+    let l: GxLayout = gx_layout_single(saved.first_title.clone())
+    let axis: GxPaneAxis = if saved.axis == "col" { .Col } else { .Row }
+    let fresh: u64 = gx_layout_split(mut l, axis)
+    if fresh == 0u64 {
+        return .None
+    }
+    let _ = gx_layout_set_pane(mut l, 1u64, saved.first_title.clone(), "")
+    let _ = gx_layout_set_pane(mut l, fresh, saved.second_title.clone(), "")
+    let _ = gx_layout_set_ratio(mut l, saved.ratio)
+    let focus_id: u64 = if saved.focused_first { 1u64 } else { fresh }
+    let _ = gx_layout_focus(mut l, focus_id)
+    if saved.zoomed {
+        let _ = gx_layout_toggle_zoom(mut l)
+    }
+    .Some(l)
+}

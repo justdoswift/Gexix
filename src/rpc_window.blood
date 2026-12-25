@@ -314,6 +314,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let light: bool = gx_effective_light(opts.light, settings.appearance)
     let state_path: str = gx_state_path()
     let saved_state: GxAppState = gx_load_state(state_path)
+    let saved_layout: GxSavedLayout = gx_load_layout(gx_layout_path())
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), mode)
     if !sh.is_open() {
         return 2u8
@@ -387,6 +388,20 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         behind: GxBehindPane {},
         canvas_w: canvas_w,
         canvas_h: canvas_h,
+    }
+    // A split remembered from last launch comes back with its own second child;
+    // if that child cannot be spawned the window falls back to one pane.
+    if !headless {
+        match gx_layout_restore(saved_layout) {
+            .Some(restored) => {
+                let (behind_next, opened_second) = gx_slot_open(move behind, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
+                behind = behind_next
+                if opened_second {
+                    app.layout = restored
+                }
+            }
+            .None => {},
+        }
     }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(gx_motion_for(animations))
@@ -838,6 +853,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     // never touch the remembered state.
     if !headless {
         let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
+        let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout));
     }
     gx_slot_close(move rpc)
     gx_slot_close(move behind)

@@ -144,3 +144,147 @@ pub fn gx_state_with_size(s: GxAppState, w: u64, h: u64) -> GxAppState {
     }
     GxAppState { selected_session: s.selected_session.clone(), window_w: w, window_h: h }
 }
+
+/// Smallest share a restored split may give either child.
+pub const GX_LAYOUT_MIN_RATIO: f32 = 0.15
+pub const GX_LAYOUT_MAX_RATIO: f32 = 0.85
+/// Longest title a saved layout keeps, in bytes; longer ones are dropped on load.
+pub const GX_LAYOUT_MAX_TITLE: u64 = 400u64
+
+/// The pane layout remembered between launches: whether two panes are shown,
+/// their direction, ratio, which slot has focus, zoom, and their titles.
+@derive(std.Json, Eq, Show)
+pub struct GxSavedLayout {
+    /// True when two panes were shown; false is a single pane.
+    pub split: bool = false,
+    /// "row" for side by side, "col" for stacked.
+    pub axis: str = "row",
+    /// Share of the first (left or top) pane along the split axis.
+    pub ratio: f32 = 0.5,
+    /// True when the first slot (left or top) had focus.
+    pub focused_first: bool = true,
+    pub zoomed: bool = false,
+    pub first_title: str = "",
+    pub second_title: str = "",
+}
+
+/// What a fresh install starts with: one pane, no split to restore.
+pub fn GxSavedLayout.defaults() -> GxSavedLayout {
+    GxSavedLayout { split: false, axis: "row", ratio: 0.5, focused_first: true, zoomed: false, first_title: "", second_title: "" }
+}
+
+/// Drops values no real layout could have produced, so a damaged file still
+/// opens as a single pane.
+pub fn GxSavedLayout.healed(s: GxSavedLayout) -> GxSavedLayout {
+    let out: GxSavedLayout = GxSavedLayout {
+        split: s.split,
+        axis: if s.axis == "col" { "col" } else { "row" },
+        ratio: s.ratio,
+        focused_first: s.focused_first,
+        zoomed: s.zoomed,
+        first_title: s.first_title.clone(),
+        second_title: s.second_title.clone(),
+    }
+    if !std.f32.is_finite(out.ratio) {
+        out.ratio = 0.5
+    } else if out.ratio < GX_LAYOUT_MIN_RATIO {
+        out.ratio = GX_LAYOUT_MIN_RATIO
+    } else if out.ratio > GX_LAYOUT_MAX_RATIO {
+        out.ratio = GX_LAYOUT_MAX_RATIO
+    }
+    if out.first_title.len > GX_LAYOUT_MAX_TITLE {
+        out.first_title = ""
+    }
+    if out.second_title.len > GX_LAYOUT_MAX_TITLE {
+        out.second_title = ""
+    }
+    if !out.split {
+        // A single pane has nothing to zoom over and nothing to split.
+        out.zoomed = false
+        out.second_title = ""
+    }
+    out
+}
+
+/// Where Gexix keeps the remembered pane layout: beside its state, never Gexi's files.
+pub fn gx_layout_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/Library/Application Support/Gexix/layout.json",
+        .None => "",
+    }
+}
+
+/// Reads the remembered layout from `path`; missing or malformed yields the
+/// single-pane default so it never blocks the window.
+pub fn gx_load_layout(path: str) -> GxSavedLayout needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return GxSavedLayout.defaults()
+    }
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            match kind {
+                std.sys.IoKind.NotFound => {},
+                _ => gx_log("gexix: cannot read ${path}\n"),
+            }
+            ""
+        },
+        std.Malformed { .. } => {
+            gx_log("gexix: ${path} is not UTF-8\n")
+            ""
+        },
+    }
+    if text.len == 0u64 {
+        return GxSavedLayout.defaults()
+    }
+    let parsed: Option<GxSavedLayout> = try {
+        .Some(std.json.decode<GxSavedLayout>(text)?)
+    } catch {
+        std.json.Bad { .. } => {
+            gx_log("gexix: ${path} did not parse; using defaults\n")
+            .None
+        },
+    }
+    match parsed {
+        .Some(s) => s.healed(),
+        .None => GxSavedLayout.defaults(),
+    }
+}
+
+/// Writes the remembered layout to `path`, creating its folder. Returns false on failure.
+pub fn gx_save_layout(path: str, s: GxSavedLayout) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return false
+    }
+    let parent: str = gx_parent_dir(path)
+    if parent.len > 0u64 {
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(parent)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move made {
+            .Ok(_) => {},
+            .Err(_) => {
+                gx_log("gexix: cannot create ${parent}\n")
+                return false
+            }
+        }
+    }
+    let text: str = std.json.encode<GxSavedLayout>(s)
+    let wrote: Result<(), std.sys.IoError> = try {
+        std.sys.write_text(path, text)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    match move wrote {
+        .Ok(_) => true,
+        .Err(_) => {
+            gx_log("gexix: cannot write ${path}\n")
+            false
+        },
+    }
+}

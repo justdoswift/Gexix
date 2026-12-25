@@ -105,3 +105,108 @@ test "the state path is Gexix's own file, not Gexi's" {
         }
     }
 }
+
+test "a saved layout round-trips through a temp file" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-layout") ?? {
+            assert false
+            return
+        }
+        let path: str = "${dir.path()}/layout.json"
+        let want: GxSavedLayout = GxSavedLayout {
+            split: true,
+            axis: "col",
+            ratio: 0.35,
+            focused_first: false,
+            zoomed: true,
+            first_title: "alpha",
+            second_title: "beta",
+        }
+        assert gx_save_layout(path, want)
+        let got: GxSavedLayout = gx_load_layout(path)
+        assert got.split
+        assert got.axis == "col"
+        assert got.ratio == 0.35
+        assert !got.focused_first
+        assert got.zoomed
+        assert got.first_title == "alpha"
+        assert got.second_title == "beta"
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}
+
+test "a missing or malformed layout file loads as a single pane" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let missing: GxSavedLayout = gx_load_layout("/nonexistent/gexix/layout.json")
+        assert !missing.split
+        assert missing.axis == "row"
+        assert missing.ratio == 0.5
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-layout-bad") ?? {
+            assert false
+            return
+        }
+        let path: str = "${dir.path()}/layout.json"
+        let wrote: Result<(), std.sys.IoError> = try {
+            std.sys.write_text(path, "{not json")?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        assert wrote is .Ok(_)
+        let broken: GxSavedLayout = gx_load_layout(path)
+        assert !broken.split
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}
+
+test "healing a saved layout repairs junk and drops impossible fields" {
+    let bad: GxSavedLayout = GxSavedLayout {
+        split: true,
+        axis: "diagonal",
+        ratio: -4.0,
+        focused_first: true,
+        zoomed: true,
+        first_title: "ok",
+        second_title: "also ok",
+    }
+    let fixed: GxSavedLayout = bad.healed()
+    assert fixed.split
+    assert fixed.axis == "row"
+    assert fixed.ratio == GX_LAYOUT_MIN_RATIO
+    assert fixed.zoomed
+    assert fixed.second_title == "also ok"
+    let high: GxSavedLayout = GxSavedLayout { split: true, ratio: 9.0 }
+    assert high.healed().ratio == GX_LAYOUT_MAX_RATIO
+    let nan: f32 = 0.0 / 0.0
+    let weird: GxSavedLayout = GxSavedLayout { split: true, ratio: nan }
+    assert weird.healed().ratio == 0.5
+    // A single pane has nothing to zoom over and no second title.
+    let single: GxSavedLayout = GxSavedLayout { split: false, zoomed: true, second_title: "ghost" }
+    let simple: GxSavedLayout = single.healed()
+    assert !simple.zoomed
+    assert simple.second_title == ""
+}
+
+test "the layout path is Gexix's own file" {
+    provide { std.sys.SystemEnv } {
+        let path: str = gx_layout_path()
+        match std.sys.Env.var("HOME") {
+            .Some(_home) => {
+                assert path.ends_with("/Library/Application Support/Gexix/layout.json")
+            }
+            .None => assert path == "",
+        }
+    }
+}
