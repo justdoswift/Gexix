@@ -102,6 +102,16 @@ struct GxApp {
     show_settings: bool = false,
     show_stats: bool = false,
     stats: GxStats = GxStats {},
+    /// Remembered window size and session from the previous launch.
+    app_state: GxAppState = GxAppState.defaults(),
+    /// Where `app_state` is saved.
+    state_path: str = "",
+}
+
+/// Remembers `id` as the session to show next launch and writes it down.
+priv fn gx_term_remember(mut app: GxApp, id: str) needs { std.sys.Fs, std.os.Libc } {
+    app.app_state = gx_state_with_session(app.app_state, id)
+    let _ = gx_save_state(app.state_path, app.app_state)
 }
 
 struct GxTransport {
@@ -467,6 +477,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let settings: GxSettings = gx_load_settings(gx_settings_path())
     let light: bool = gx_effective_light(opts.light, settings.appearance)
     let effective_pt: f32 = gx_clamp_font_size(settings.font_size)
+    let state_path: str = gx_state_path()
+    let saved_state: GxAppState = gx_load_state(state_path)
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Standard { start_hidden: true })
     if !sh.is_open() {
         return 2u8
@@ -482,6 +494,18 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let pane_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
     let win_w: f32 = pane_w + GX_SIDEBAR_W + GX_GUTTER * 2.0 + 2.0
     let win_h: f32 = pane_h + GX_GUTTER * 2.0 + 2.0
+    // A window resized last time opens at the same size; the grid is whatever
+    // cells fit in it.
+    match saved_state.window_size() {
+        .Some(pair) => {
+            let (saved_w, saved_h) = pair
+            win_w = saved_w.to_f32()
+            win_h = saved_h.to_f32()
+            pane_w = win_w - (GX_SIDEBAR_W + GX_GUTTER * 2.0 + 2.0)
+            pane_h = win_h - (GX_GUTTER * 2.0 + 2.0)
+        }
+        .None => {},
+    }
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
         sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
     }
@@ -501,6 +525,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
 
     let shell: GxShell = gx_sidebar_for(opts)
+    if saved_state.selected_session.len > 0u64 {
+        let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
+    }
     shell.sidebar_shown = !settings.sidebar_collapsed
     shell.menu_settings = true
     let base_args: Vec<str> = opts.args.clone()
@@ -515,6 +542,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         base_args: move base_args,
         settings: move settings,
         show_settings: false,
+        app_state: saved_state.clone(),
+        state_path: state_path.clone(),
     }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
@@ -546,6 +575,14 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if ev.kind == ui.engine.EV_QUIT {
                 open = false
                 break
+            }
+            // Keep the live window size; it is written out when the window closes.
+            if ev.kind == ui.engine.EV_RESIZE {
+                let rw_pt: f32 = ev.a.to_f32() / 16.0
+                let rh_pt: f32 = ev.b.to_f32() / 16.0
+                if rw_pt > 0.0 && rh_pt > 0.0 {
+                    app.app_state = gx_state_with_size(app.app_state.clone(), rw_pt.to_u64(), rh_pt.to_u64())
+                }
             }
             // Cmd+, opens and closes the settings page, as on macOS.
             let cmd_mod: bool = (ev.mods & 1u32) != 0u32
@@ -680,6 +717,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if clear_selection {
                 gx_shell_clear_selection(mut app.shell)
             }
+            gx_term_remember(mut app, restart_id.clone())
             let next_args: Vec<str> = gx_session_args(app.base_args, restart_id)
             let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
                 gx_spawn_session(app.program, next_args.view_of(), app.cwd, size, app.light)
@@ -725,6 +763,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         }
     }
 
+    let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
     let _ = tr.local.kill_and_close()
     scene.close()
     0u8

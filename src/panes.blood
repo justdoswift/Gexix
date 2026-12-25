@@ -1,0 +1,351 @@
+/// Pane layout: which panes a window shows, how they share the canvas, which
+/// one has focus, and whether it is zoomed over the others.
+/// The tree is kept in a flat node list so a split can be rebuilt from disk.
+namespace gexix
+
+/// How a split arranges its two children.
+@derive(Eq, Copy, Show)
+pub enum GxPaneAxis {
+    /// Side by side, first child on the left.
+    Row,
+    /// Stacked, first child on top.
+    Col,
+}
+
+/// Gap between two panes sharing the canvas, in points.
+pub const GX_PANE_GAP: f32 = 8.0
+/// Title a freshly split pane starts with.
+pub const GX_PANE_NEW_TITLE: str = "New pane"
+
+/// One node of the split tree: either a leaf pane or a split with two children.
+pub struct GxPaneNode {
+    /// True for a leaf, which carries `id`, `title` and `session_id`.
+    pub leaf: bool = true,
+    /// Leaf id; stays fixed while the pane lives.
+    pub id: u64 = 0u64,
+    pub title: str = "",
+    /// Session the pane runs; empty means a fresh one.
+    pub session_id: str = "",
+    /// Split direction; only read when `!leaf`.
+    pub axis: GxPaneAxis = .Row,
+    /// Share of the first child along `axis`, clamped when split.
+    pub ratio: f32 = 0.5,
+    /// Child node indexes into `nodes`; only read when `!leaf`.
+    pub first: u64 = 0u64,
+    pub second: u64 = 0u64,
+}
+
+/// A rectangle a pane occupies on the canvas, in points from the canvas corner.
+pub struct GxPaneRect {
+    pub id: u64 = 0u64,
+    pub title: str = "",
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+    pub w: f32 = 0.0,
+    pub h: f32 = 0.0,
+}
+
+/// Sentinel for "no node" in the node list.
+pub const GX_PANE_NO_NODE: u64 = 18446744073709551615u64
+
+/// The whole split layout of one window.
+pub struct GxLayout {
+    pub nodes: Vec<GxPaneNode> = Vec.new<GxPaneNode>(),
+    /// Index of the tree root.
+    pub root: u64 = 0u64,
+    /// Leaf id that has keyboard focus.
+    pub focused: u64 = 0u64,
+    /// Next leaf id to hand out.
+    pub next_id: u64 = 1u64,
+    /// Whether the focused pane fills the canvas on its own.
+    pub zoomed: bool = false,
+}
+
+/// A layout with one pane titled `title`.
+priv fn gx_layout_single(title: str) -> GxLayout {
+    let l: GxLayout = GxLayout {}
+    l.nodes.push(GxPaneNode { leaf: true, id: 1u64, title: title.clone(), session_id: "" })
+    l.root = 0u64
+    l.focused = 1u64
+    l.next_id = 2u64
+    l
+}
+
+/// Index of the leaf node with `id`, or GX_PANE_NO_NODE when it is gone.
+priv fn gx_layout_node_index(l: GxLayout, id: u64) -> u64 {
+    for i in 0..l.nodes.len() {
+        let n: GxPaneNode = l.nodes[i]
+        if n.leaf && n.id == id {
+            return i
+        }
+    }
+    GX_PANE_NO_NODE
+}
+
+/// Ids of the reachable leaves, left to right in tree order.
+priv fn gx_layout_leaves(l: GxLayout) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    gx_pane_collect(l, l.root, 0u64, mut out)
+    out
+}
+
+priv fn gx_pane_collect(l: GxLayout, node: u64, depth: u64, mut out: Vec<u64>) {
+    if depth > 64u64 || node >= l.nodes.len() {
+        return
+    }
+    let n: GxPaneNode = l.nodes[node]
+    if n.leaf {
+        out.push(n.id)
+        return
+    }
+    gx_pane_collect(l, n.first, depth + 1u64, mut out)
+    gx_pane_collect(l, n.second, depth + 1u64, mut out)
+}
+
+/// How many panes the layout shows.
+priv fn gx_layout_count(l: GxLayout) -> u64 {
+    gx_layout_leaves(l).len()
+}
+
+/// First leaf id under `node`, or 0 when the subtree is empty.
+priv fn gx_pane_first_leaf(l: GxLayout, node: u64, depth: u64) -> u64 {
+    if depth > 64u64 || node >= l.nodes.len() {
+        return 0u64
+    }
+    let n: GxPaneNode = l.nodes[node]
+    if n.leaf {
+        return n.id
+    }
+    gx_pane_first_leaf(l, n.first, depth + 1u64)
+}
+
+/// Splits the focused pane along `axis` and focuses the new second pane.
+/// Returns the new leaf's id; 0 when there is nothing to split.
+priv fn gx_layout_split(mut l: GxLayout, axis: GxPaneAxis) -> u64 {
+    let at: u64 = gx_layout_node_index(l, l.focused)
+    if at == GX_PANE_NO_NODE {
+        return 0u64
+    }
+    let fresh: u64 = l.next_id
+    l.next_id += 1u64
+    let kept: GxPaneNode = GxPaneNode {
+        leaf: true,
+        id: l.focused,
+        title: l.nodes[at].title.clone(),
+        session_id: l.nodes[at].session_id.clone(),
+    }
+    let added: GxPaneNode = GxPaneNode {
+        leaf: true,
+        id: fresh,
+        title: GX_PANE_NEW_TITLE,
+        session_id: "",
+    }
+    let a: u64 = l.nodes.len()
+    l.nodes.push(kept)
+    let b: u64 = l.nodes.len()
+    l.nodes.push(added)
+    l.nodes[at].leaf = false
+    l.nodes[at].id = 0u64
+    l.nodes[at].title = ""
+    l.nodes[at].session_id = ""
+    l.nodes[at].axis = axis
+    l.nodes[at].ratio = 0.5
+    l.nodes[at].first = a
+    l.nodes[at].second = b
+    l.focused = fresh
+    fresh
+}
+
+/// Index of the parent split whose child is the leaf `id`, or GX_PANE_NO_NODE.
+priv fn gx_pane_parent(l: GxLayout, id: u64) -> u64 {
+    for i in 0..l.nodes.len() {
+        let n: GxPaneNode = l.nodes[i]
+        if n.leaf {
+            continue
+        }
+        let left_leaf: GxPaneNode = l.nodes[n.first]
+        let right_leaf: GxPaneNode = l.nodes[n.second]
+        if left_leaf.leaf && left_leaf.id == id {
+            return i
+        }
+        if right_leaf.leaf && right_leaf.id == id {
+            return i
+        }
+    }
+    GX_PANE_NO_NODE
+}
+
+/// Closes the pane `id` and gives its room to its sibling. The last pane
+/// cannot be closed. Returns true when the layout changed.
+priv fn gx_layout_close(mut l: GxLayout, id: u64) -> bool {
+    let parent: u64 = gx_pane_parent(l, id)
+    if parent == GX_PANE_NO_NODE {
+        return false
+    }
+    let p: GxPaneNode = l.nodes[parent].clone()
+    let left: GxPaneNode = l.nodes[p.first].clone()
+    let sibling_idx: u64 = if left.leaf && left.id == id { p.second } else { p.first }
+    let sib: GxPaneNode = l.nodes[sibling_idx].clone()
+    // The sibling takes the parent's place in the tree.
+    l.nodes[parent].leaf = sib.leaf
+    l.nodes[parent].id = sib.id
+    l.nodes[parent].title = sib.title.clone()
+    l.nodes[parent].session_id = sib.session_id.clone()
+    l.nodes[parent].axis = sib.axis
+    l.nodes[parent].ratio = sib.ratio
+    l.nodes[parent].first = sib.first
+    l.nodes[parent].second = sib.second
+    if l.focused == id {
+        l.focused = gx_pane_first_leaf(l, parent, 0u64)
+    }
+    if l.zoomed && gx_layout_count(l) <= 1u64 {
+        l.zoomed = false
+    }
+    true
+}
+
+/// Moves focus by `delta` leaves in tree order, wrapping at both ends.
+/// Returns the newly focused leaf id, or the current one when there is one pane.
+priv fn gx_layout_focus_by(mut l: GxLayout, delta: i64) -> u64 {
+    let ids: Vec<u64> = gx_layout_leaves(l)
+    if ids.len() <= 1u64 {
+        return l.focused
+    }
+    let at: i64 = 0i64
+    for i in 0..ids.len() {
+        if ids[i] == l.focused {
+            at = i.to_i64()
+        }
+    }
+    let n: i64 = ids.len().to_i64()
+    let next: i64 = (at + delta + n) % n
+    l.focused = ids[next.to_u64()]
+    l.focused
+}
+
+/// Focuses the pane `id` when it is still in the layout.
+priv fn gx_layout_focus(mut l: GxLayout, id: u64) -> bool {
+    if gx_layout_node_index(l, id) == GX_PANE_NO_NODE {
+        return false
+    }
+    l.focused = id
+    true
+}
+
+/// Toggles zoom on the focused pane; a single pane has nothing to zoom over.
+priv fn gx_layout_toggle_zoom(mut l: GxLayout) -> bool {
+    if gx_layout_count(l) <= 1u64 {
+        return false
+    }
+    l.zoomed = !l.zoomed
+    true
+}
+
+/// Renames the pane `id` and points it at `session_id`.
+priv fn gx_layout_set_pane(mut l: GxLayout, id: u64, title: str, session_id: str) -> bool {
+    let at: u64 = gx_layout_node_index(l, id)
+    if at == GX_PANE_NO_NODE {
+        return false
+    }
+    l.nodes[at].title = title.clone()
+    l.nodes[at].session_id = session_id.clone()
+    true
+}
+
+/// Title and session of the pane `id`; empty strings when it is gone.
+priv fn gx_layout_pane_title(l: GxLayout, id: u64) -> str {
+    let at: u64 = gx_layout_node_index(l, id)
+    if at == GX_PANE_NO_NODE {
+        return ""
+    }
+    l.nodes[at].title.clone()
+}
+
+/// Keeps both children of a split visible: the first keeps `ratio` of the room.
+priv fn gx_pane_clamp_ratio(r: f32) -> f32 {
+    if !std.f32.is_finite(r) {
+        return 0.5
+    }
+    if r < 0.15 {
+        return 0.15
+    }
+    if r > 0.85 {
+        return 0.85
+    }
+    r
+}
+
+/// Rectangles for every visible pane on a canvas of `w` x `h` points.
+/// A zoomed layout yields only the focused pane, filling the canvas.
+priv fn gx_layout_rects(l: GxLayout, w: f32, h: f32) -> Vec<GxPaneRect> {
+    let out: Vec<GxPaneRect> = Vec.new<GxPaneRect>()
+    if w <= 0.0 || h <= 0.0 || !std.f32.is_finite(w) || !std.f32.is_finite(h) {
+        return out
+    }
+    if l.zoomed {
+        let at: u64 = gx_layout_node_index(l, l.focused)
+        if at == GX_PANE_NO_NODE {
+            return out
+        }
+        let title: str = l.nodes[at].title.clone()
+        out.push(GxPaneRect { id: l.focused, title: title, x: 0.0, y: 0.0, w: w, h: h })
+        return out
+    }
+    gx_pane_walk(l, l.root, 0.0, 0.0, w, h, 0u64, mut out)
+    out
+}
+
+priv fn gx_pane_walk(
+    l: GxLayout,
+    node: u64,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    depth: u64,
+    mut out: Vec<GxPaneRect>,
+) {
+    if depth > 64u64 || node >= l.nodes.len() {
+        return
+    }
+    let n: GxPaneNode = l.nodes[node]
+    if n.leaf {
+        out.push(GxPaneRect { id: n.id, title: n.title.clone(), x: x, y: y, w: w, h: h })
+        return
+    }
+    let gap: f32 = GX_PANE_GAP
+    let ratio: f32 = gx_pane_clamp_ratio(n.ratio)
+    if n.axis is GxPaneAxis.Row {
+        let usable: f32 = w - gap
+        if usable <= 0.0 {
+            return
+        }
+        let first_w: f32 = usable * ratio
+        gx_pane_walk(l, n.first, x, y, first_w, h, depth + 1u64, mut out)
+        gx_pane_walk(l, n.second, x + first_w + gap, y, usable - first_w, h, depth + 1u64, mut out)
+    } else {
+        let usable: f32 = h - gap
+        if usable <= 0.0 {
+            return
+        }
+        let first_h: f32 = usable * ratio
+        gx_pane_walk(l, n.first, x, y, w, first_h, depth + 1u64, mut out)
+        gx_pane_walk(l, n.second, x, y + first_h + gap, w, usable - first_h, depth + 1u64, mut out)
+    }
+}
+
+/// The pane a canvas point lands on, if any. A point in the gap between two
+/// panes hits nothing.
+priv fn gx_layout_hit(l: GxLayout, w: f32, h: f32, x: f32, y: f32) -> Option<u64> {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    let rects: Vec<GxPaneRect> = gx_layout_rects(l, w, h)
+    for i in 0..rects.len() {
+        let r: GxPaneRect = rects[i]
+        if x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h {
+            return .Some(r.id)
+        }
+    }
+    .None
+}

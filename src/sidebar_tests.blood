@@ -83,6 +83,23 @@ test "selecting a row moves the highlight and updates the title bar" {
     assert shell.panes[0u64].title == "New session"
 }
 
+test "a remembered session is reselected by id" {
+    let shell: GxShell = GxShell {}
+    let g0: GxSideGroup = GxSideGroup { title: "one" }
+    g0.rows.push(GxSideRow { selected: true, id: "s-1", title: "first" })
+    g0.rows.push(GxSideRow { selected: false, id: "s-2", title: "second" })
+    shell.groups.push(g0)
+    shell.panes.push(GxPane { title: "first" })
+    assert gx_shell_apply_selection(mut shell, "s-2") == "second"
+    assert !shell.groups[0u64].rows[0u64].selected
+    assert shell.groups[0u64].rows[1u64].selected
+    assert shell.panes[0u64].title == "second"
+    // An unknown or empty id leaves the current selection where it was.
+    assert gx_shell_apply_selection(mut shell, "s-gone") == ""
+    assert gx_shell_apply_selection(mut shell, "") == ""
+    assert shell.groups[0u64].rows[1u64].selected
+}
+
 test "session arguments replace any previous --session pair" {
     let base: Vec<str> = Vec.new<str>()
     base.push("--model")

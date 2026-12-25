@@ -400,6 +400,25 @@ pub fn gx_shell_select(mut shell: GxShell, group: u64, row: u64) -> str {
     shell.groups[group].rows[row].id.clone()
 }
 
+/// Selects the sidebar row whose session id is `id`, returning the title it
+/// now shows. An empty or unknown id changes nothing and returns "".
+pub fn gx_shell_apply_selection(mut shell: GxShell, id: str) -> str {
+    if id.len == 0u64 {
+        return ""
+    }
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            let row_id: str = shell.groups[gi].rows[ri].id.clone()
+            if row_id.len > 0u64 && row_id == id {
+                let _ = gx_shell_select(mut shell, gi, ri)
+                return gx_selected_title(shell)
+            }
+        }
+    }
+    ""
+}
+
 /// Copies the selected row title into the first pane's title bar.
 pub fn gx_shell_sync_pane_title(mut shell: GxShell) {
     if shell.panes.len() == 0u64 {

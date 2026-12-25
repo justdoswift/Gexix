@@ -1,0 +1,146 @@
+/// What Gexix remembers between launches apart from settings: the last session
+/// the window showed and the size the window was left at.
+/// It lives in Gexix's own Application Support folder, never in Gexi's files.
+namespace gexix
+
+/// Smallest and largest window sizes the state will restore, in points.
+pub const GX_STATE_MIN_W: u64 = 480u64
+pub const GX_STATE_MIN_H: u64 = 320u64
+pub const GX_STATE_MAX_W: u64 = 8000u64
+pub const GX_STATE_MAX_H: u64 = 6000u64
+
+/// The remembered window and session.
+@derive(std.Json, Eq, Show)
+pub struct GxAppState {
+    /// Sidebar id of the session the window last showed; empty for a fresh one.
+    pub selected_session: str = "",
+    /// Width and height in points; zero means "not set, use the default".
+    pub window_w: u64 = 0u64,
+    pub window_h: u64 = 0u64,
+}
+
+/// What a fresh install starts with: no remembered session, default window size.
+pub fn GxAppState.defaults() -> GxAppState {
+    GxAppState { selected_session: "", window_w: 0u64, window_h: 0u64 }
+}
+
+/// Whether `w` x `h` is a size worth restoring.
+pub fn gx_state_size_valid(w: u64, h: u64) -> bool {
+    w >= GX_STATE_MIN_W && w <= GX_STATE_MAX_W && h >= GX_STATE_MIN_H && h <= GX_STATE_MAX_H
+}
+
+/// Drops values that could not have come from a real window, so a damaged file
+/// still opens at the default size.
+pub fn GxAppState.healed(s: GxAppState) -> GxAppState {
+    let out: GxAppState = GxAppState { selected_session: s.selected_session.clone(), window_w: s.window_w, window_h: s.window_h }
+    if !gx_state_size_valid(out.window_w, out.window_h) {
+        out.window_w = 0u64
+        out.window_h = 0u64
+    }
+    out
+}
+
+/// The size to open the window at, or `.None` when no valid one was saved.
+pub fn GxAppState.window_size(s: GxAppState) -> Option<(u32, u32)> {
+    if s.window_w == 0u64 || s.window_h == 0u64 {
+        return .None
+    }
+    .Some((s.window_w.to_u32(), s.window_h.to_u32()))
+}
+
+/// Where Gexix keeps its own state: beside its settings, never Gexi's files.
+pub fn gx_state_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/Library/Application Support/Gexix/state.json",
+        .None => "",
+    }
+}
+
+/// Reads state from `path`; a missing, unreadable or malformed file yields the
+/// defaults so it never blocks the window.
+pub fn gx_load_state(path: str) -> GxAppState needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return GxAppState.defaults()
+    }
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            match kind {
+                std.sys.IoKind.NotFound => {},
+                _ => gx_log("gexix: cannot read ${path}\n"),
+            }
+            ""
+        },
+        std.Malformed { .. } => {
+            gx_log("gexix: ${path} is not UTF-8\n")
+            ""
+        },
+    }
+    if text.len == 0u64 {
+        return GxAppState.defaults()
+    }
+    let parsed: Option<GxAppState> = try {
+        .Some(std.json.decode<GxAppState>(text)?)
+    } catch {
+        std.json.Bad { .. } => {
+            gx_log("gexix: ${path} did not parse; using defaults\n")
+            .None
+        },
+    }
+    match parsed {
+        .Some(s) => s.healed(),
+        .None => GxAppState.defaults(),
+    }
+}
+
+/// Writes state to `path`, creating its folder. Returns false on failure.
+pub fn gx_save_state(path: str, s: GxAppState) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return false
+    }
+    let parent: str = gx_parent_dir(path)
+    if parent.len > 0u64 {
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(parent)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move made {
+            .Ok(_) => {},
+            .Err(_) => {
+                gx_log("gexix: cannot create ${parent}\n")
+                return false
+            }
+        }
+    }
+    let text: str = std.json.encode<GxAppState>(s)
+    let wrote: Result<(), std.sys.IoError> = try {
+        std.sys.write_text(path, text)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    match move wrote {
+        .Ok(_) => true,
+        .Err(_) => {
+            gx_log("gexix: cannot write ${path}\n")
+            false
+        },
+    }
+}
+
+/// Remembers the session and the window size in one record, keeping whichever
+/// half the caller did not touch. Saving a zero size leaves the other fields alone.
+pub fn gx_state_with_session(s: GxAppState, id: str) -> GxAppState {
+    GxAppState { selected_session: id.clone(), window_w: s.window_w, window_h: s.window_h }
+}
+
+/// A copy of `s` with the window size replaced; out-of-range sizes are ignored.
+pub fn gx_state_with_size(s: GxAppState, w: u64, h: u64) -> GxAppState {
+    if !gx_state_size_valid(w, h) {
+        return s.clone()
+    }
+    GxAppState { selected_session: s.selected_session.clone(), window_w: w, window_h: h }
+}

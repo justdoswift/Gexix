@@ -137,6 +137,12 @@ pub fn gx_command_line(cmd: GxCommand) -> str {
     }
 }
 
+/// Remembers `id` as the session to show next launch and writes it down.
+priv fn gx_rpc_remember(mut app: GxRpcApp, id: str) needs { std.sys.Fs, std.os.Libc } {
+    app.app_state = gx_state_with_session(app.app_state, id)
+    let _ = gx_save_state(app.state_path, app.app_state)
+}
+
 /// Sends one line; records a send failure on the app and returns whether it went out.
 priv fn gx_rpc_send(mut rpc: GxRpc, line: str, mut app: GxRpcApp) -> bool {
     let res: Result<(), std.sys.IoError> = try {
@@ -200,6 +206,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     // Load the saved settings first: both the appearance and point size drive the window.
     let settings: GxSettings = gx_load_settings(gx_settings_path())
     let light: bool = gx_effective_light(opts.light, settings.appearance)
+    let state_path: str = gx_state_path()
+    let saved_state: GxAppState = gx_load_state(state_path)
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), mode)
     if !sh.is_open() {
         return 2u8
@@ -211,6 +219,18 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let metrics: ui.terminal.CellMetrics = gx_metrics(sh, fonts.mono, effective_pt, false)
     let win_w: f32 = 100.0 * metrics.cell_w + metrics.pad_x * 2.0
     let win_h: f32 = 28.0 * metrics.cell_h + metrics.pad_y * 2.0
+    // A window resized last time opens at the same size; offscreen captures
+    // keep the deterministic size so a saved window never changes a PNG.
+    if !headless {
+        match saved_state.window_size() {
+            .Some(pair) => {
+                let (saved_w, saved_h) = pair
+                win_w = saved_w.to_f32()
+                win_h = saved_h.to_f32()
+            }
+            .None => {},
+        }
+    }
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
         sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
     }
@@ -246,6 +266,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     // Read the motion switch before the settings move into the app.
     let animations: bool = settings.animations
     let shell: GxShell = gx_sidebar_for(opts)
+    if saved_state.selected_session.len > 0u64 {
+        let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
+    }
     shell.menu_settings = true
     if shell.panes.len() == 0u64 {
         let picked: str = gx_selected_title(shell)
@@ -263,6 +286,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         show_settings: opts.open_settings,
         show_stats: opts.stats,
         stats: if opts.stats { gx_load_stats(gx_stats_path()) } else { GxStats {} },
+        app_state: saved_state.clone(),
+        state_path: state_path.clone(),
     }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(gx_motion_for(animations))
@@ -325,6 +350,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         .NewSession => {
                             app.shell.menu_open = false
                             gx_shell_clear_selection(mut app.shell)
+                            gx_rpc_remember(mut app, "")
                             app.transcript.messages.clear()
                             app.transcript.tools.clear()
                             app.transcript.checklist.clear()
@@ -338,6 +364,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             match item {
                                 .NewSession => {
                                     gx_shell_clear_selection(mut app.shell)
+                                    gx_rpc_remember(mut app, "")
                                     app.transcript.messages.clear()
                                     app.transcript.tools.clear()
                                     app.transcript.checklist.clear()
@@ -347,6 +374,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 }
                                 .CloseSession => {
                                     gx_shell_clear_selection(mut app.shell)
+                                    gx_rpc_remember(mut app, "")
                                     app.transcript.messages.clear()
                                     app.transcript.tools.clear()
                                     app.transcript.checklist.clear()
@@ -368,8 +396,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         }
                         .Session { group, row } => {
                             let picked: str = gx_shell_select(mut app.shell, group, row)
-                            let _ = picked
                             app.shell.menu_open = false
+                            gx_rpc_remember(mut app, picked)
                             dirty = true
                         }
                         .None => {
@@ -388,6 +416,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let h_pt: f32 = ev.b.to_f32() / 16.0
                 if w_pt > 0.0 && h_pt > 0.0 {
                     scene.input_with(mut app, ui.Input.Resize { width: w_pt, height: h_pt }, gx_draw_rpc, gx_rpc_on_ignore)
+                    if !headless {
+                        app.app_state = gx_state_with_size(app.app_state.clone(), w_pt.to_u64(), h_pt.to_u64())
+                    }
                     dirty = true
                 }
                 continue
@@ -587,6 +618,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         .None => {},
     }
 
+    // The live window's final size is kept for the next launch; offscreen runs
+    // never touch the remembered state.
+    if !headless {
+        let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
+    }
     let _ = GxRpc.close(move rpc)
     scene.close()
     if !wrote {

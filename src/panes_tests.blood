@@ -1,0 +1,187 @@
+/// Pane split layout: splitting, closing, focus, zoom and canvas rectangles.
+namespace gexix
+
+test "a fresh layout has one pane filling the canvas" {
+    let l: GxLayout = gx_layout_single("terminal")
+    assert gx_layout_count(l) == 1u64
+    assert l.focused == 1u64
+    assert !l.zoomed
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 1u64
+    assert rs[0u64].x == 0.0 && rs[0u64].y == 0.0
+    assert rs[0u64].w == 1000.0 && rs[0u64].h == 600.0
+    assert rs[0u64].title == "terminal"
+    // The last pane stays: nothing to close, nothing to zoom over.
+    assert !gx_layout_close(mut l, 1u64)
+    assert !gx_layout_toggle_zoom(mut l)
+    assert gx_layout_count(l) == 1u64
+}
+
+test "splitting right puts the new pane beside the focused one" {
+    let l: GxLayout = gx_layout_single("left")
+    let fresh: u64 = gx_layout_split(mut l, .Row)
+    assert fresh == 2u64
+    assert gx_layout_count(l) == 2u64
+    // The new pane takes focus, the old one keeps its title.
+    assert l.focused == 2u64
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 2u64
+    assert rs[0u64].id == 1u64 && rs[0u64].title == "left"
+    assert rs[1u64].id == 2u64 && rs[1u64].title == GX_PANE_NEW_TITLE
+    assert rs[0u64].x == 0.0 && rs[0u64].y == 0.0 && rs[0u64].h == 600.0
+    // Equal halves minus the gap between them.
+    assert rs[0u64].w == 496.0
+    assert rs[1u64].x == 504.0
+    assert rs[1u64].w == 496.0
+    assert rs[1u64].y == 0.0 && rs[1u64].h == 600.0
+}
+
+test "splitting down stacks the new pane under the focused one" {
+    let l: GxLayout = gx_layout_single("top")
+    let fresh: u64 = gx_layout_split(mut l, .Col)
+    assert fresh == 2u64
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 800.0, 508.0)
+    assert rs.len() == 2u64
+    assert rs[0u64].w == 800.0 && rs[0u64].h == 250.0
+    assert rs[1u64].x == 0.0 && rs[1u64].y == 258.0 && rs[1u64].w == 800.0 && rs[1u64].h == 250.0
+}
+
+test "splitting a nested pane only divides its own cell" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    // Focus is the right pane; splitting it down leaves the left pane full height.
+    let _ = gx_layout_split(mut l, .Col)
+    assert gx_layout_count(l) == 3u64
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 3u64
+    assert rs[0u64].id == 1u64 && rs[0u64].h == 600.0 && rs[0u64].w == 496.0
+    assert rs[1u64].id == 2u64 && rs[1u64].x == 504.0 && rs[1u64].h == 296.0
+    assert rs[2u64].id == 3u64 && rs[2u64].x == 504.0 && rs[2u64].y == 304.0 && rs[2u64].h == 296.0
+    assert rs[1u64].w == 496.0 && rs[2u64].w == 496.0
+}
+
+test "closing a pane gives its room to the sibling and moves focus there" {
+    let l: GxLayout = gx_layout_single("left")
+    let _ = gx_layout_split(mut l, .Row)
+    // Focus is pane 2 (right); close it.
+    assert gx_layout_close(mut l, 2u64)
+    assert gx_layout_count(l) == 1u64
+    assert l.focused == 1u64
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 1u64
+    assert rs[0u64].id == 1u64 && rs[0u64].w == 1000.0 && rs[0u64].title == "left"
+    // Closing a pane that is already gone changes nothing.
+    assert !gx_layout_close(mut l, 2u64)
+}
+
+test "closing an unfocused pane keeps focus where it was" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    let _ = gx_layout_split(mut l, .Col)
+    l.focused = 1u64
+    assert gx_layout_close(mut l, 3u64)
+    assert gx_layout_count(l) == 2u64
+    assert l.focused == 1u64
+    let ids: Vec<u64> = gx_layout_leaves(l)
+    assert ids.len() == 2u64 && ids[0u64] == 1u64 && ids[1u64] == 2u64
+}
+
+test "focus cycles in tree order and wraps at both ends" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    let _ = gx_layout_split(mut l, .Col)
+    assert gx_layout_leaves(l).len() == 3u64
+    l.focused = 1u64
+    assert gx_layout_focus_by(mut l, 1i64) == 2u64
+    assert gx_layout_focus_by(mut l, 1i64) == 3u64
+    // Forward from the last wraps to the first.
+    assert gx_layout_focus_by(mut l, 1i64) == 1u64
+    // Backward from the first wraps to the last.
+    assert gx_layout_focus_by(mut l, -1i64) == 3u64
+    assert gx_layout_focus_by(mut l, -1i64) == 2u64
+    // A single pane ignores cycling.
+    let one: GxLayout = gx_layout_single("solo")
+    assert gx_layout_focus_by(mut one, 1i64) == 1u64
+}
+
+test "focusing a missing pane is refused" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    assert !gx_layout_focus(mut l, 99u64)
+    assert l.focused == 2u64
+    assert gx_layout_focus(mut l, 1u64)
+    assert l.focused == 1u64
+}
+
+test "zoom shows only the focused pane filling the canvas, and toggles back" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    assert gx_layout_toggle_zoom(mut l)
+    assert l.zoomed
+    // Focus is pane 2; the zoomed rect is the whole canvas.
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 1u64
+    assert rs[0u64].id == 2u64 && rs[0u64].x == 0.0 && rs[0u64].w == 1000.0 && rs[0u64].h == 600.0
+    assert gx_layout_toggle_zoom(mut l)
+    assert !l.zoomed
+    let back: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert back.len() == 2u64
+    // Closing the other pane while zoomed drops the zoom: nothing left to hide.
+    let _ = gx_layout_toggle_zoom(mut l)
+    assert l.zoomed
+    assert gx_layout_close(mut l, 1u64)
+    assert gx_layout_count(l) == 1u64
+    assert !l.zoomed
+}
+
+test "narrow canvases yield no rectangles instead of negative ones" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    assert gx_layout_rects(l, 0.0, 600.0).len() == 0u64
+    assert gx_layout_rects(l, 1000.0, -1.0).len() == 0u64
+    let nan: f32 = 0.0 / 0.0
+    assert gx_layout_rects(l, nan, 600.0).len() == 0u64
+    // Canvas narrower than the gap: the split cannot show both children.
+    assert gx_layout_rects(l, 4.0, 600.0).len() == 0u64
+}
+
+test "a point hits the pane under it and misses the gap" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    // 1000 wide: left 0..496, gap 496..504, right 504..1000.
+    assert gx_layout_hit(l, 1000.0, 600.0, 10.0, 10.0) is Option.Some(1u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 600.0, 10.0) is Option.Some(2u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 500.0, 10.0) is Option.None
+    assert gx_layout_hit(l, 1000.0, 600.0, 1000.0, 10.0) is Option.None
+    let nan: f32 = 0.0 / 0.0
+    assert gx_layout_hit(l, 1000.0, 600.0, nan, 10.0) is Option.None
+}
+
+test "a pane's title and session can be updated" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    assert gx_layout_set_pane(mut l, 2u64, "fix sidebar", "s-42")
+    assert gx_layout_pane_title(l, 2u64) == "fix sidebar"
+    assert l.nodes[gx_layout_node_index(l, 2u64)].session_id == "s-42"
+    assert !gx_layout_set_pane(mut l, 9u64, "ghost", "s-0")
+    assert gx_layout_pane_title(l, 9u64) == ""
+}
+
+test "splits keep both children visible even with a hostile ratio" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    // The root split holds leaf children a and b.
+    l.nodes[0u64].ratio = 0.99
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 2u64
+    // Clamped to 0.85: the right pane never collapses below 15% of the room.
+    assert rs[0u64].w == (1000.0 - GX_PANE_GAP) * 0.85
+    assert rs[1u64].w > 0.0
+    l.nodes[0u64].ratio = -3.0
+    let rs2: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs2[0u64].w == (1000.0 - GX_PANE_GAP) * 0.15
+    let nan: f32 = 0.0 / 0.0
+    l.nodes[0u64].ratio = nan
+    let rs3: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs3[0u64].w == (1000.0 - GX_PANE_GAP) * 0.5
+}

@@ -1,0 +1,107 @@
+/// Remembered window size and selected session: defaults, healing, round trip.
+namespace gexix
+
+test "a fresh state remembers nothing and asks for the default size" {
+    let s: GxAppState = GxAppState.defaults()
+    assert s.selected_session == ""
+    assert s.window_size() is Option.None
+    assert gx_state_size_valid(1440u64, 900u64)
+    // Too small, too large or zero is not a window worth restoring.
+    assert !gx_state_size_valid(0u64, 900u64)
+    assert !gx_state_size_valid(100u64, 900u64)
+    assert !gx_state_size_valid(1440u64, 100u64)
+    assert !gx_state_size_valid(99999u64, 900u64)
+    assert !gx_state_size_valid(1440u64, 99999u64)
+}
+
+test "a round trip through a temp file keeps session and size" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-state") ?? {
+            assert false
+            return
+        }
+        let path: str = "${dir.path()}/state.json"
+        let want: GxAppState = GxAppState { selected_session: "s-42", window_w: 1440u64, window_h: 900u64 }
+        assert gx_save_state(path, want)
+        let got: GxAppState = gx_load_state(path)
+        assert got.selected_session == "s-42"
+        assert got.window_w == 1440u64 && got.window_h == 900u64
+        assert got.window_size() is Option.Some((1440u32, 900u32))
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}
+
+test "a missing or malformed file loads the defaults" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let missing: GxAppState = gx_load_state("/nonexistent/gexix/state.json")
+        assert missing.selected_session == ""
+        assert missing.window_size() is Option.None
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-state-bad") ?? {
+            assert false
+            return
+        }
+        let path: str = "${dir.path()}/state.json"
+        let wrote: Result<(), std.sys.IoError> = try {
+            std.sys.write_text(path, "{not json")?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        assert wrote is .Ok(_)
+        let broken: GxAppState = gx_load_state(path)
+        assert broken.selected_session == ""
+        assert broken.window_size() is Option.None
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}
+
+test "healing drops a size no window could have had but keeps the session" {
+    let bad: GxAppState = GxAppState { selected_session: "s-7", window_w: 10u64, window_h: 10u64 }
+    let fixed: GxAppState = bad.healed()
+    assert fixed.selected_session == "s-7"
+    assert fixed.window_w == 0u64 && fixed.window_h == 0u64
+    assert fixed.window_size() is Option.None
+    let fine: GxAppState = GxAppState { selected_session: "s-7", window_w: 1200u64, window_h: 800u64 }
+    let kept: GxAppState = fine.healed()
+    assert kept.window_w == 1200u64 && kept.window_h == 800u64
+}
+
+test "partial updates keep the other half of the record" {
+    let s: GxAppState = GxAppState { selected_session: "s-1", window_w: 1200u64, window_h: 800u64 }
+    let moved: GxAppState = gx_state_with_session(s, "s-2")
+    assert moved.selected_session == "s-2"
+    assert moved.window_w == 1200u64 && moved.window_h == 800u64
+    let resized: GxAppState = gx_state_with_size(moved, 1500u64, 950u64)
+    assert resized.selected_session == "s-2"
+    assert resized.window_w == 1500u64 && resized.window_h == 950u64
+    // A bogus size leaves the record as it was.
+    let ignored: GxAppState = gx_state_with_size(resized, 3u64, 3u64)
+    assert ignored.window_w == 1500u64 && ignored.window_h == 950u64
+}
+
+test "the state path is Gexix's own file, not Gexi's" {
+    provide { std.sys.SystemEnv } {
+        let path: str = gx_state_path()
+        match std.sys.Env.var("HOME") {
+            .Some(home) => {
+                assert path == "${home}/Library/Application Support/Gexix/state.json"
+                assert !path.ends_with("Gexi/state.json")
+            }
+            .None => {
+                assert path == ""
+            },
+        }
+    }
+}

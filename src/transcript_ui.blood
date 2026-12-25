@@ -14,6 +14,10 @@ pub struct GxRpcApp {
     pub show_settings: bool = false,
     pub show_stats: bool = false,
     pub stats: GxStats = GxStats {},
+    /// Remembered window size and session from the previous launch.
+    pub app_state: GxAppState = GxAppState.defaults(),
+    /// Where `app_state` is saved.
+    pub state_path: str = "",
 }
 
 /// The label a message block starts with.
