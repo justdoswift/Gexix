@@ -54,6 +54,60 @@ priv fn gx_markdown_body(blocks: Vec<GxMdBlock>, body_st: ui.StyleId, code_st: u
     }
 }
 
+/// Draws one tool call: name and argument summary with its status, then the result.
+priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId, i: u64, mut v: ui.View<u8>) {
+    let summary: str = tool.args.clone()
+    let head: str = if summary.len > 0u64 { "${tool.name} · ${summary}" } else { tool.name.clone() }
+    let status: str = if !tool.finished {
+        "running…"
+    } else if tool.is_error {
+        "failed"
+    } else if tool.duration_ms > 0u64 {
+        "${tool.duration_ms} ms"
+    } else {
+        ""
+    }
+    let title: str = if status.len > 0u64 { "${head}  ${status}" } else { head }
+    let result: str = gx_clip_chars(tool.result.clone(), 600u64)
+    let ink: ui.StyleId = if tool.is_error { head_st } else { dim_st }
+    v.col("tool_${i}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.text("tool_head_${i}", title, head_st)
+        if result.len > 0u64 {
+            v.text("tool_result_${i}", result, ink)
+        }
+    }
+}
+
+/// Draws the agent's plan checklist above the composer.
+priv fn gx_checklist_panel(app: GxRpcApp, head_st: ui.StyleId, body_st: ui.StyleId, dim_st: ui.StyleId, mut v: ui.View<u8>) {
+    let count: u64 = app.transcript.checklist.len()
+    if count == 0u64 {
+        return
+    }
+    let done: u64 = 0u64
+    for i in 0..count {
+        let it: GxCheckItem = app.transcript.checklist[i].clone()
+        if it.status == "completed" {
+            done += 1u64
+        }
+    }
+    v.col("checklist", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.text("checklist_title", "计划 ${done}/${count}", head_st)
+        for i in 0..count {
+            let it: GxCheckItem = app.transcript.checklist[i].clone()
+            let mark: str = if it.status == "completed" {
+                "✓"
+            } else if it.status == "in_progress" {
+                "◐"
+            } else {
+                "○"
+            }
+            let ink: ui.StyleId = if it.status == "completed" { dim_st } else { body_st }
+            v.text("check_item_${i}", "${mark} ${it.text}", ink)
+        }
+    }
+}
+
 /// Draws one message: role above its thinking and body.
 priv fn gx_message_block(
     m: GxMessage,
@@ -119,11 +173,25 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
             }
         } else {
             v.scroll("transcript_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
-                for i in 0..app.transcript.messages.len() {
+                let msg_count: u64 = app.transcript.messages.len()
+                for i in 0..msg_count {
                     gx_message_block(app.transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, i, mut v)
+                    for k in 0..app.transcript.tools.len() {
+                        let tool: GxToolCall = app.transcript.tools[k].clone()
+                        if tool.after == i + 1u64 {
+                            gx_tool_block(tool, head_st, dim_st, k, mut v)
+                        }
+                    }
+                }
+                for k in 0..app.transcript.tools.len() {
+                    let tool: GxToolCall = app.transcript.tools[k].clone()
+                    if tool.after == 0u64 || tool.after > msg_count {
+                        gx_tool_block(tool, head_st, dim_st, k, mut v)
+                    }
                 }
             }
         }
+        gx_checklist_panel(app, head_st, body_st, dim_st, mut v)
         // The composer sits in a quiet bordered field above the pane bottom.
         let field_st: ui.StyleId = v.style(ui.Style {
             bg: .Some(colors.bg),

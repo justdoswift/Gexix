@@ -85,3 +85,59 @@ test "streaming_index finds the open turn and stops at a closed one" {
     let _ = gx_feed(mut t, "{\"type\":\"agent_end\"}", ix) ?? NO_INDEX
     assert t.streaming_index() is .None
 }
+
+test "tool_execution_start records a running tool with its summary" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"c1\",\"toolName\":\"bash\",\"args\":{\"command\":\"ls -la\\n/tmp\"}}", NO_INDEX) ?? NO_INDEX
+    assert ix == NO_INDEX
+    assert t.tools.len() == 1u64
+    let tool: GxToolCall = t.tools[0u64]
+    assert tool.id == "c1"
+    assert tool.name == "bash"
+    assert tool.args == "ls -la /tmp"
+    assert tool.started
+    assert !tool.finished
+}
+
+test "tool_execution_end fills result, error flag and duration" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"c1\",\"toolName\":\"read\",\"args\":{\"path\":\"src/main.blood\"}}", NO_INDEX) ?? NO_INDEX
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"c1\",\"toolName\":\"read\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]},\"isError\":false,\"durationMs\":42}", ix) ?? NO_INDEX
+    let tool: GxToolCall = t.tools[0u64]
+    assert tool.finished
+    assert tool.result == "hello"
+    assert !tool.is_error
+    assert tool.duration_ms == 42u64
+}
+
+test "nested tool events are ignored" {
+    let t: GxTranscript = GxTranscript {}
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"n1\",\"toolName\":\"read\",\"args\":{\"path\":\"a\"},\"parentToolCallId\":\"p1\"}", NO_INDEX) ?? NO_INDEX
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"n1\",\"toolName\":\"read\",\"parentToolCallId\":\"p1\",\"result\":{\"content\":[]},\"isError\":false}", NO_INDEX) ?? NO_INDEX
+    assert t.tools.len() == 0u64
+}
+
+test "checklist args become the plan and the end result replaces it" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"k1\",\"toolName\":\"checklist\",\"args\":{\"todos\":[{\"text\":\"Read the code\",\"status\":\"in_progress\"},{\"text\":\"Run tests\",\"status\":\"pending\"}]}}", NO_INDEX) ?? NO_INDEX
+    assert t.checklist.len() == 2u64
+    let first: GxCheckItem = t.checklist[0u64]
+    let second: GxCheckItem = t.checklist[1u64]
+    assert first.status == "in_progress"
+    assert second.text == "Run tests"
+    assert second.status == "pending"
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"k1\",\"toolName\":\"checklist\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"details\":{\"todos\":[{\"text\":\"Read the code\",\"status\":\"completed\"},{\"text\":\"Run tests\",\"status\":\"completed\"}]}},\"isError\":false,\"durationMs\":3}", ix) ?? NO_INDEX
+    assert t.checklist.len() == 2u64
+    assert t.checklist[0u64].status == "completed"
+    assert t.tools.len() == 1u64
+    assert t.tools[0u64].finished
+}
+
+test "an empty checklist clears the plan" {
+    let t: GxTranscript = GxTranscript {}
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"k1\",\"toolName\":\"checklist\",\"args\":{\"todos\":[{\"text\":\"one\",\"status\":\"pending\"}]}}", NO_INDEX) ?? NO_INDEX
+    assert t.checklist.len() == 1u64
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"k1\",\"toolName\":\"checklist\",\"result\":{\"content\":[],\"details\":{\"todos\":[]}},\"isError\":false}", NO_INDEX) ?? NO_INDEX
+    assert t.checklist.len() == 0u64
+}
+

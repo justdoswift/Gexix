@@ -176,6 +176,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             gx_shell_clear_selection(mut app.shell)
                             app.transcript.messages.clear()
                             app.transcript.tools.clear()
+                            app.transcript.checklist.clear()
                             app.composer.clear()
                             app.show_settings = false
                             app.status = "new session"
@@ -188,6 +189,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     gx_shell_clear_selection(mut app.shell)
                                     app.transcript.messages.clear()
                                     app.transcript.tools.clear()
+                                    app.transcript.checklist.clear()
                                     app.composer.clear()
                                     app.show_settings = false
                                     app.status = "new session"
@@ -196,6 +198,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     gx_shell_clear_selection(mut app.shell)
                                     app.transcript.messages.clear()
                                     app.transcript.tools.clear()
+                                    app.transcript.checklist.clear()
                                     app.composer.clear()
                                     app.show_settings = false
                                     app.status = "session closed"

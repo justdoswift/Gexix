@@ -23,6 +23,15 @@ pub struct GxToolCall {
     pub duration_ms: u64 = 0u64,
     pub started: bool = false,
     pub finished: bool = false,
+    /// How many messages came before this call, so it draws right after them.
+    pub after: u64 = 0u64,
+}
+
+/// One line of the agent's plan checklist.
+pub struct GxCheckItem {
+    pub text: str = ""
+    /// "pending", "in_progress" or "completed".
+    pub status: str = "",
 }
 
 /// One transcript entry.
@@ -43,6 +52,7 @@ pub struct GxMessage {
 pub struct GxTranscript {
     pub messages: Vec<GxMessage> = Vec.new<GxMessage>(),
     pub tools: Vec<GxToolCall> = Vec.new<GxToolCall>(),
+    pub checklist: Vec<GxCheckItem> = Vec.new<GxCheckItem>(),
 }
 
 /// Appends a user turn.
@@ -112,6 +122,113 @@ priv fn gx_apply_delta(mut t: GxTranscript, kind: str, delta: str, mut open_ix: 
 /// Sentinel for "no assistant turn is open".
 pub const NO_INDEX: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
 
+/// Collapses whitespace runs so a tool summary fits on one line.
+priv fn gx_flat_line(s: str) -> str {
+    let cleaned: str = s.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+    let parts: Vec<str> = Vec.new<str>()
+    for part in cleaned.split(" ") {
+        if part.len > 0u64 {
+            parts.push(part.clone())
+        }
+    }
+    std.text.join(parts, " ")
+}
+
+/// Clips to `max_chars` Unicode scalars, adding an ellipsis when cut.
+pub fn gx_clip_chars(s: str, max_chars: u64) -> str {
+    let out: str = ""
+    let n: u64 = 0u64
+    let cut: bool = false
+    let i: u64 = 0u64
+    while i < s.len && !cut {
+        let next: u64 = i + 1u64
+        while next < s.len && !s.is_char_boundary(next) {
+            next += 1u64
+        }
+        if n >= max_chars {
+            cut = true
+        } else {
+            out.push(s[i..next].clone())
+            n += 1u64
+            i = next
+        }
+    }
+    if cut {
+        out.push("…")
+    }
+    out
+}
+
+/// One-line argument summary: the first meaningful field of the tool args.
+pub fn gx_tool_summary(args: std.json.Cursor) -> str fails { std.json.Bad } {
+    let keys: Vec<str> = ["command", "path", "file_path", "pattern", "query", "url", "task"]
+    for i in 0..keys.len() {
+        let key: str = keys[i]
+        let v: Option<str> = args.opt_str(key)?
+        match v {
+            .Some(raw) => {
+                let flat: str = gx_flat_line(raw)
+                if flat.len > 0u64 {
+                    return gx_clip_chars(flat, 60u64)
+                }
+            }
+            .None => {},
+        }
+    }
+    ""
+}
+
+/// Reads `todos` (or a nested `details.todos`) into checklist items.
+pub fn gx_parse_checklist(c: std.json.Cursor) -> Option<Vec<GxCheckItem>> fails { std.json.Bad } {
+    let todos: Option<std.json.Cursor> = c.opt_field("todos")?
+    match todos {
+        .Some(arr) => {
+            let out: Vec<GxCheckItem> = Vec.new<GxCheckItem>()
+            let cur: std.json.Cursor = arr
+            let going: bool = true
+            while going {
+                let next: Option<std.json.Cursor> = cur.next_elem()?
+                match next {
+                    .Some(item) => {
+                        let raw_text: str = item.opt_str("text")? ?? ""
+                        let text: str = raw_text.trim().clone()
+                        if text.len > 0u64 {
+                            let raw_status: str = item.opt_str("status")? ?? ""
+                            let status: str = if raw_status == "completed" || raw_status == "in_progress" {
+                                raw_status
+                            } else {
+                                "pending"
+                            }
+                            out.push(GxCheckItem { text: move text, status: move status })
+                        }
+                    }
+                    .None => going = false,
+                }
+            }
+            .Some(out)
+        }
+        .None => {
+            let details: Option<std.json.Cursor> = c.opt_field("details")?
+            match details {
+                .Some(d) => gx_parse_checklist(d)?,
+                .None => .None,
+            }
+        }
+    }
+}
+
+/// Text inside a `{content: [...]}` tool result payload.
+priv fn gx_result_text(result: std.json.Cursor) -> str fails { std.json.Bad } {
+    let content: Option<std.json.Cursor> = result.opt_field("content")?
+    match content {
+        .Some(cc) => {
+            let c: std.json.Cursor = cc
+            gx_content_text(mut c)?
+        }
+        .None => "",
+    }
+}
+
 /// Applies one event line to `t`. Returns the index of the open assistant turn.
 /// Unknown event types are ignored so a newer sweet-go event never breaks the UI.
 pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails { std.json.Bad } {
@@ -161,6 +278,78 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                 }
             }
             .None => {},
+        }
+    } else if kind == "tool_execution_start" {
+        let parent: str = ev.opt_str("parentToolCallId")? ?? ""
+        if parent.len == 0u64 {
+            let tool_name: str = ev.opt_str("toolName")? ?? ""
+            let call_id: str = ev.opt_str("toolCallId")? ?? ""
+            let args_cur: Option<std.json.Cursor> = ev.opt_field("args")?
+            let summary: str = match args_cur {
+                .Some(a) => gx_tool_summary(a)?,
+                .None => "",
+            }
+            t.tools.push(GxToolCall {
+                id: call_id.clone(),
+                name: tool_name.clone(),
+                args: move summary,
+                started: true,
+                after: t.messages.len(),
+            })
+            if tool_name == "checklist" {
+                match ev.opt_field("args")? {
+                    .Some(a) => {
+                        let parsed: Option<Vec<GxCheckItem>> = gx_parse_checklist(a)?
+                        match parsed {
+                            .Some(items) => t.checklist = items,
+                            .None => {},
+                        }
+                    }
+                    .None => {},
+                }
+            }
+        }
+    } else if kind == "tool_execution_end" {
+        let parent: str = ev.opt_str("parentToolCallId")? ?? ""
+        if parent.len == 0u64 {
+            let tool_name: str = ev.opt_str("toolName")? ?? ""
+            let call_id: str = ev.opt_str("toolCallId")? ?? ""
+            let is_err: bool = ev.opt_bool("isError")? ?? false
+            let dur: u64 = ev.opt_u64("durationMs")? ?? 0u64
+            let result_text: str = match ev.opt_field("result")? {
+                .Some(rc) => {
+                    let c: std.json.Cursor = rc
+                    gx_result_text(c)?
+                }
+                .None => "",
+            }
+            let found: bool = false
+            let i: u64 = t.tools.len()
+            while i > 0u64 && !found {
+                i -= 1u64
+                let tool: GxToolCall = t.tools[i].clone()
+                if !tool.finished && tool.id == call_id {
+                    tool.result = result_text.clone()
+                    tool.is_error = is_err
+                    tool.duration_ms = dur
+                    tool.finished = true
+                    t.tools[i] = tool
+                    found = true
+                }
+            }
+            if tool_name == "checklist" && !is_err {
+                match ev.opt_field("result")? {
+                    .Some(rc2) => {
+                        let c2: std.json.Cursor = rc2
+                        let parsed: Option<Vec<GxCheckItem>> = gx_parse_checklist(c2)?
+                        match parsed {
+                            .Some(items) => t.checklist = items,
+                            .None => {},
+                        }
+                    }
+                    .None => {},
+                }
+            }
         }
     } else if kind == "agent_end" || kind == "turn_end" {
         if ix != NO_INDEX {
