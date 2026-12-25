@@ -10,6 +10,7 @@ pub enum GxSettingRow {
     FontSize,
     Animations,
     Sidebar,
+    LiquidGlass,
     Language,
 }
 
@@ -39,6 +40,7 @@ pub fn gx_settings_rows() -> Vec<GxSettingRow> {
     rows.push(.FontSize)
     rows.push(.Animations)
     rows.push(.Sidebar)
+    rows.push(.LiquidGlass)
     rows.push(.Language)
     rows
 }
@@ -51,6 +53,7 @@ pub fn gx_setting_label(row: GxSettingRow, lang: GxLang) -> str {
         .FontSize => gx_text(lang, "Terminal size", "终端字号"),
         .Animations => gx_text(lang, "Animations", "动效"),
         .Sidebar => gx_text(lang, "Sidebar", "侧栏"),
+        .LiquidGlass => gx_text(lang, "Liquid Glass", "液态玻璃"),
         .Language => gx_text(lang, "Language", "语言"),
     }
 }
@@ -71,6 +74,7 @@ pub fn gx_setting_value(s: GxSettings, row: GxSettingRow) -> str {
         .FontSize => gx_format_pt(s.font_size),
         .Animations => if s.animations { gx_text(lang, "On", "开") } else { gx_text(lang, "Off", "关") },
         .Sidebar => if s.sidebar_collapsed { gx_text(lang, "Hidden", "隐藏") } else { gx_text(lang, "Shown", "显示") },
+        .LiquidGlass => if s.liquid_glass { gx_text(lang, "On", "开") } else { gx_text(lang, "Off", "关") },
         .Language => gx_locale_label(s.locale, lang),
     }
 }
@@ -112,6 +116,7 @@ pub fn gx_setting_apply(move s: GxSettings, row: GxSettingRow) -> GxSettings {
         }
         .Animations => out.animations = !out.animations,
         .Sidebar => out.sidebar_collapsed = !out.sidebar_collapsed,
+        .LiquidGlass => out.liquid_glass = !out.liquid_glass,
         .Language => out.locale = gx_next_locale(out.locale),
     }
     out

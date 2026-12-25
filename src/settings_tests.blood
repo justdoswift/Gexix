@@ -8,6 +8,7 @@ test "defaults are what a fresh install gets" {
     assert s.font_size == GX_FONT_DEFAULT
     assert s.animations
     assert !s.sidebar_collapsed
+    assert s.liquid_glass
 }
 
 test "font sizes clamp into range, junk falls back" {
@@ -59,6 +60,7 @@ test "a round trip through a temp file keeps every field" {
             font_size: 15.0,
             animations: false,
             sidebar_collapsed: true,
+            liquid_glass: true,
         }
         assert gx_save_settings(path, want)
         let got: GxSettings = gx_load_settings(path)
@@ -68,6 +70,7 @@ test "a round trip through a temp file keeps every field" {
         assert got.font_size == 15.0
         assert !got.animations
         assert got.sidebar_collapsed
+        assert got.liquid_glass
         // Cleanup failure does not invalidate what the round trip proved.
         let closed: Result<(), std.sys.IoError> = try {
             dir.close()?

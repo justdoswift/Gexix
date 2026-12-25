@@ -39,6 +39,8 @@ pub struct GxSettings {
     pub sidebar_collapsed: bool = false
     /// Interface language: "" follows the app default, "zh" or "en".
     pub locale: str = ""
+    /// Whether the window draws with the system's Liquid Glass.
+    pub liquid_glass: bool = true
 }
 
 /// The settings a fresh install starts with.
@@ -51,6 +53,7 @@ pub fn GxSettings.defaults() -> GxSettings {
         animations: true,
         sidebar_collapsed: false,
         locale: "",
+        liquid_glass: true,
     }
 }
 
@@ -111,6 +114,7 @@ pub fn GxSettings.healed(move s: GxSettings) -> GxSettings {
         animations: s.animations,
         sidebar_collapsed: s.sidebar_collapsed,
         locale: s.locale.clone(),
+        liquid_glass: s.liquid_glass,
     }
     match gx_parse_appearance(s.appearance) {
         .Light => out.appearance = "light",

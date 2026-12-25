@@ -584,6 +584,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
         sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
     }
+    let _ = sh.set_glass(gx_glass_knobs(light, settings.liquid_glass))
     sh.set_visible(true)
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
@@ -614,7 +615,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let app: GxApp = GxApp {
         pane: move pane,
         shell: move shell,
-        colors: gx_colors_for(light),
+        colors: gx_colors_with_glass(light, settings.liquid_glass),
         light: light,
         program: opts.program.clone(),
         cwd: opts.cwd.clone(),
@@ -752,9 +753,14 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
                                 app.light = now_light
                                 let _ = sh.set_theme(gx_tokens_theme(now_light))
-                                app.colors = gx_colors_for(now_light)
+                                app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass)
+                                let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass))
                                 app.pane.set_theme(gx_terminal_theme(now_light))
                                 app.pane.dirty = true
+                            }
+                            if row is GxSettingRow.LiquidGlass {
+                                app.colors = gx_colors_with_glass(app.light, app.settings.liquid_glass)
+                                let _ = sh.set_glass(gx_glass_knobs(app.light, app.settings.liquid_glass))
                             }
                             if row is GxSettingRow.Sidebar {
                                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed

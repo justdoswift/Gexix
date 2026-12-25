@@ -390,11 +390,13 @@ priv fn gx_draw_pane_leaf(
 ) {
     let c: GxColors = app.colors
     let focused: bool = id == app.layout.focused
+    let card_bg: ui.Color = if c.liquid { ui.Color { a: 0.55, ..c.surface } } else { c.surface }
     let card: ui.StyleId = v.style(ui.Style {
         radius: 10.0,
-        bg: .Some(c.surface),
+        bg: .Some(card_bg),
         border_w: 1.0,
         border: .Some(if focused { c.muted } else { c.border }),
+        glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
         clip_children: true,
     })
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
@@ -472,12 +474,15 @@ pub fn gx_search_palette(
     let rect: GxSearchRect = gx_search_panel(view_w, view_h, count)
     let rows_shown: u64 = gx_search_rows(count)
     let first: u64 = gx_search_window(cursor, count, GX_SEARCH_VISIBLE)
+    let panel_bg: ui.Color = if colors.liquid { ui.Color { a: 0.55, ..colors.surface } } else { colors.surface }
     let panel_st: ui.StyleId = v.style(ui.Style {
         overlay: true
         blocks_input: true
-        bg: .Some(colors.surface)
+        bg: .Some(panel_bg)
         border_w: 1.0
         border: .Some(colors.border)
+        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat }
+        frost: if colors.liquid { 0.6 } else { 0.0 }
         radius: 12.0
         pad: ui.Insets.all(GX_SEARCH_PAD)
     })

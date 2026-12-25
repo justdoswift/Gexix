@@ -51,6 +51,23 @@ test "both palettes use hex colors and differ by appearance" {
     assert light.danger == "#dc2626"
 }
 
+test "Liquid Glass knobs follow appearance and switch off cleanly" {
+    let off: ui.GlassKnobs = gx_glass_knobs(true, false)
+    assert off.glass_opacity == 0.0
+    assert off.frost_opacity == 0.0
+    let dark: ui.GlassKnobs = gx_glass_knobs(false, true)
+    let light: ui.GlassKnobs = gx_glass_knobs(true, true)
+    assert light.glass_opacity == 1.0
+    assert dark.glass_opacity == 1.0
+    assert light.tint_rgb == 0xf6f6f3u32
+    assert dark.tint_rgb == 0x111113u32
+    // Light sits near paper, dark near opaque so the desktop does not tint it.
+    assert light.tint_alpha > 0.4 && light.tint_alpha < 0.5
+    assert dark.tint_alpha > 0.9
+    assert light.appearance is ui.GlassAppearance.Light
+    assert dark.appearance is ui.GlassAppearance.Dark
+}
+
 test "theme env carries the four GEXI_THEME entries" {
     let env: Vec<(str, str)> = gx_theme_env(true)
     assert env.len() == 4u64

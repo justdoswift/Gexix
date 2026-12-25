@@ -498,6 +498,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
     }
     if !headless {
+        let _ = sh.set_glass(gx_glass_knobs(light, settings.liquid_glass))
         sh.set_visible(true)
     }
 
@@ -530,9 +531,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let sidebar_w: f32 = if shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
     let canvas_w: f32 = win_w - sidebar_w - GX_GUTTER * 2.0
     let canvas_h: f32 = win_h - GX_GUTTER * 2.0
+    let liquid: bool = settings.liquid_glass && !headless
     let app: GxRpcApp = GxRpcApp {
         shell: move shell,
-        colors: gx_colors_for(light),
+        colors: gx_colors_with_glass(light, liquid),
         transcript: GxTranscript {},
         composer: GxComposer {},
         status: "ready",
@@ -775,7 +777,14 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             if row is GxSettingRow.Appearance {
                                 let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
                                 let _ = sh.set_theme(gx_tokens_theme(now_light))
-                                app.colors = gx_colors_for(now_light)
+                                app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass && !headless)
+                                let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass && !headless))
+                            }
+                            if row is GxSettingRow.LiquidGlass {
+                                let liquid: bool = app.settings.liquid_glass && !headless
+                                let now_light: bool = app.colors.light
+                                app.colors = gx_colors_with_glass(now_light, liquid)
+                                let _ = sh.set_glass(gx_glass_knobs(now_light, liquid))
                             }
                             if row is GxSettingRow.Language {
                                 app.shell.lang = gx_lang_for(app.settings.locale)

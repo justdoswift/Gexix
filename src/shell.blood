@@ -242,6 +242,8 @@ pub struct GxColors {
     pub selection: ui.Color,
     /// Whether this is the light palette: selected capsules then lift with a shadow.
     pub light: bool = false,
+    /// Whether the chrome draws with the system's Liquid Glass.
+    pub liquid: bool = false,
 }
 
 /// The palette for `light` when true, otherwise the dark one.
@@ -250,6 +252,22 @@ pub fn gx_colors_for(light: bool) -> GxColors {
         return GxColors.light()
     }
     GxColors.dark()
+}
+
+/// The palette for `light`, carrying whether the window draws Liquid Glass.
+priv fn gx_colors_with_glass(light: bool, liquid: bool) -> GxColors {
+    let c: GxColors = gx_colors_for(light)
+    GxColors {
+        bg: c.bg,
+        surface: c.surface,
+        border: c.border,
+        text: c.text,
+        muted: c.muted,
+        subtle: c.subtle,
+        selection: c.selection,
+        light: c.light,
+        liquid: liquid,
+    }
 }
 
 /// Dark shell colours: warm-ink text on near-black, a white capsule for the selected row.
@@ -305,14 +323,17 @@ priv fn gx_draw_side_row<Msg>(
     mut v: ui.View<Msg>,
 ) {
     let selected: bool = row.selected
-    let bg: Option<ui.Color> = if selected { .Some(c.selection) } else { .None }
+    let glass: ui.Glass = if selected && c.liquid { ui.Glass.Pill } else { ui.Glass.Flat }
+    let fill: ui.Color = if c.liquid { ui.Color { a: 0.30, ..c.selection } } else { c.selection }
+    let bg: Option<ui.Color> = if selected { .Some(fill) } else { .None }
     let ring: Option<ui.Color> = if selected { .Some(c.border) } else { .None }
-    let lift: f32 = if selected && c.light { 8.0 } else { 0.0 }
+    let lift: f32 = if selected && c.light && !c.liquid { 8.0 } else { 0.0 }
     let st: ui.StyleId = v.style(ui.Style {
         bg: bg,
         radius: GX_SIDE_ROW_RADIUS,
         border_w: if selected { 1.0 } else { 0.0 },
         border: ring,
+        glass: glass,
         shadow_blur: lift,
         shadow_dy: if lift > 0.0 { 1.0 } else { 0.0 },
         shadow_alpha: if lift > 0.0 { 0.08 } else { 0.0 },
@@ -660,15 +681,18 @@ pub fn gx_draw_shell<Msg>(
     body: |mut ui.View<Msg>| -> (),
     mut v: ui.View<Msg>,
 ) {
-    let root: ui.StyleId = v.style(ui.Style { bg: .Some(c.bg) })
+    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
+    let root: ui.StyleId = v.style(ui.Style { bg: root_bg })
     let pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets.all(GX_GUTTER),
     })
+    let card_bg: ui.Color = if c.liquid { ui.Color { a: 0.55, ..c.surface } } else { c.surface }
     let card: ui.StyleId = v.style(ui.Style {
         radius: 10.0,
-        bg: .Some(c.surface),
+        bg: .Some(card_bg),
         border_w: 1.0,
         border: .Some(c.border),
+        glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
         clip_children: true,
     })
     v.col("gexix_root", ui.Box { style: root, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>

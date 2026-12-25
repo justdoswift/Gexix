@@ -73,7 +73,7 @@
 - 动效：`scene.prefer` 原来写死 `.Instant`，设置里的「动效」开关等于没用；现在由 `gx_motion_for(animations)` 决定 Full / Instant
 - 无障碍：侧栏每行与设置页每行都用 `View.describe` 标注，屏幕阅读器读整行标题或「标签, 值」；用 `a11y_count` 断言（设置页至少 6 条）
 - 侧栏 bug：行标题原来硬编码成 `session N`（行号），P2 解析出的会话标题根本没显示；现在优先用真实标题，为空才回退
-- 务实取舍：tooltip 需要 hover 状态 + tick 节拍，而当前是手写事件循环、没有 hover 跟踪，硬接只能得到半成品，因此这一版不做；玻璃按「先不做」保持纯色
+- 务实取舍：tooltip 需要 hover 状态 + tick 节拍，而当前是手写事件循环、没有 hover 跟踪，硬接只能得到半成品，因此这一版不做；液态玻璃在后续迭代补上
 - 性能回归：`src/perf_tests.blood` 保留 400 轮压测（单帧约 9.2 ms）与滚动裁剪断言
 
 ## B 档：Gexi 主体单机完整（已完成）
@@ -106,12 +106,17 @@
 - **设置项实时重排**：Pane style、字号目前下次启动才生效。
 - **剩余动态文案 i18n**：`sent`/`aborting`/`pane split`/拖动提示等仍是英文。
 
+## Liquid Glass（已支持）
+
+- **设置项「Liquid Glass／液态玻璃」**：设置页第七行，默认开启，开关即时生效并写入 `settings.json`（`liquid_glass`）。
+- **窗口级**：`sh.set_glass(gx_glass_knobs(light, enabled))` 使用系统 `NSGlassEffectView`（macOS 26+，旧系统回退 `NSVisualEffectView`），纸色 tint 浅色 42.7%、深色 94.9%，跟随外观切换。
+- **样式**：开启时窗口底层与侧栏留空透出原生玻璃；窗格卡片用 `ui.Glass.Surface`（55% 透明纸色）、侧栏选中胶囊用 `ui.Glass.Pill`、搜索浮层用 `Surface + frost 0.6`。关闭时恢复纯色主题。
+
 ## 先不做
 
 - 多窗口（分屏已完成，见上）
 - worktree / PR / 合并 / 冲突流程
 - tailnet 跨设备镜像
-- 液态玻璃的完整还原（先纯色主题，`Style.glass` 风险高）
 
 ## 已知风险
 
