@@ -303,6 +303,45 @@ pub fn gx_session_args(base: Vec<str>, id: str) -> Vec<str> {
     out
 }
 
+/// Absolute fallbacks for the default `sweet` program. A GUI launch (Finder/Dock)
+/// inherits a minimal PATH without `~/.local/bin`, so a bare name would not resolve.
+pub fn gx_sweet_candidates(home: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    if home.len() == 0u64 {
+        return out
+    }
+    out.push("${home}/.local/bin/sweet")
+    out.push("${home}/.local/share/sweet/current/bin/sweet")
+    out
+}
+
+/// Resolves `program` for `home`: explicit programs pass through, while the bare
+/// default `sweet` falls back to its per-user install locations when they exist.
+pub fn gx_resolve_program_in(program: str, home: str) -> str needs { std.sys.Fs } {
+    if program != "sweet" {
+        return program.clone()
+    }
+    let candidates: Vec<str> = gx_sweet_candidates(home)
+    for i in 0..candidates.len() {
+        let path: str = candidates[i].clone()
+        let present: bool = try {
+            std.sys.Fs.exists(path.clone())?
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if present {
+            return path
+        }
+    }
+    program.clone()
+}
+
+/// Resolves `program` against the current user's home directory.
+pub fn gx_resolve_program(program: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    gx_resolve_program_in(program, home)
+}
+
 /// Spawns Sweet behind a PTY, handing it the appearance's semantic colours.
 priv fn gx_spawn_session(
     program: str,
@@ -310,10 +349,11 @@ priv fn gx_spawn_session(
     cwd: str,
     size: vt.GridSize,
     light: bool,
-) -> Result<ui.terminal.LocalSession, std.sys.IoError> needs { pty.PtySys, std.os.Libc } {
+) -> Result<ui.terminal.LocalSession, std.sys.IoError> needs { pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs } {
     let env: Vec<(str, str)> = gx_theme_env(light)
+    let resolved: str = gx_resolve_program(program)
     try {
-        .Ok(ui.terminal.LocalSession.spawn_with_env(program, args, cwd, size, env.view_of(), .None)?)
+        .Ok(ui.terminal.LocalSession.spawn_with_env(resolved, args, cwd, size, env.view_of(), .None)?)
     } catch {
         err => .Err(err),
     }
@@ -538,7 +578,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         gx_spawn_session(opts.program, opts.args.view_of(), opts.cwd, size, light)
     let session: ui.terminal.LocalSession = match move spawned {
         .Ok(session) => session,
-        .Err(_) => return 1u8,
+        .Err(_) => {
+            gx_log("gexix: spawn failed\n")
+            return 1u8
+        }
     }
 
     let shell: GxShell = gx_sidebar_for(opts)
