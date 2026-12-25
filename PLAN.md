@@ -10,6 +10,7 @@
 | 数据来源 | Gexi 走 `sweet-go --mode rpc`：JSONL stdin/stdout，事件有 `message_update` / `tool_execution_start` / `checklist` / `agent_end` 等。**UI 消费结构化事件，不解析终端画面** |
 | 现有 UI 规模 | ui.go 2182（侧栏）、sweet_app.go 5090（消息流/输入/统计）、drawer.go 2056、settings.go 1969、pane.go 1212 |
 | 布局常量 | 侧栏固定 240 宽；pane 标题栏 36pt（Compact 30）；卡片圆角与发丝环见 Gexi DESIGN.md |
+| 当前 Gexix 规模 | 43 个 `.blood` 文件约 9,478 行（含测试），`blood test` 173 项全过，`blood check src/` 通过，`src/` lint 零告警，`blood build gexix.main` 成功 |
 
 ## 架构
 
@@ -25,12 +26,12 @@
 ### P0 数据层：RPC 客户端与会话模型（已完成，6b86fba）
 
 - `src/rpc.blood`：spawn 子进程、按行读写 JSONL、请求/响应/通知分发（照 Gexi `pi_rpc.go` 的结构抄）
-- `src/session.blood`：`GxSession` 模型 —— 消息列表（用户/助手/工具结果）、流式增量累积、checklist、usage、运行状态
+- `src/stream.blood`：`GxTranscript` 模型 —— 消息列表（用户/助手/工具结果）、流式增量累积、工具调用、checklist
 - 验证：用一段真实 trace 回放（离线文件），断言解析出的事件序列与字段和 Go 侧一致
 
 ### P1 骨架布局（已完成）
 
-- `src/layout.blood`：根 = 侧栏 240 + 画布；画布里 pane 卡片（标题栏 + 终端区）
+- `src/shell.blood`：根 = 侧栏 240 + 画布；画布里 pane 卡片（标题栏 + 终端区）
 - 标题栏 chip：标题、路径、分支（统一 22pt 高、圆角 6、悬停才浮出底色 —— 照 DESIGN.md）
 - 验证：离屏截图，量尺寸对齐 240 / 36pt / chip 常量（实测侧栏边界 502px = 240pt + 10pt 间隙 + 1pt 边框 @2x）
 
@@ -43,18 +44,18 @@
 
 ### P3 消息流（已完成）
 
-- 用户气泡、助手 markdown（`pkg/md`）、工具调用块（可折叠、显示耗时与状态）、thinking、错误
+- 角色标签 + 正文、助手 markdown（`pkg/md`）、工具调用块（名称/参数摘要/耗时/错误/结果，不可折叠）、thinking、错误
 - 流式增量渲染：按帧合批，别每个 chunk 重排
 - 验证：回放长 trace 离屏出图；**同时压测 1 万条消息的滚动帧时间**（别拖到最后）
 
 ### P4 输入层（已完成）
 
-- 多行 composer、斜杠命令、@ 提及、附件、发送 / 中断、plan / steer 模式
+- 多行 composer、斜杠命令、@ 提及、附件、发送 / 中断、steer / follow-up 命令
 - 验证：注入键盘事件，断言发出的 RPC 请求字段
 
 ### P5 设置（已完成）
 
-- 五行为一行：外观、窗格密度、终端字号、动效、侧栏；⌘, 打开、Esc 关闭、点击行即改并落盘
+- 六行为一行：外观、窗格密度、终端字号、动效、侧栏、语言（语言行为 `9ebbd8c` 追加）；⌘, 打开、Esc 关闭、点击行即改并落盘
 - 存 Gexix 自己的 `~/Library/Application Support/Gexix/settings.json`，不碰 Gexi 的配置；坏文件回退默认值
 - 字号真正驱动机态度量（15pt 时窗口从 1562×978 变 1796×1124）
 - 验证：真实窗口点击命中并改写磁盘配置（`pane_style` compact → comfortable）
@@ -75,9 +76,39 @@
 - 务实取舍：tooltip 需要 hover 状态 + tick 节拍，而当前是手写事件循环、没有 hover 跟踪，硬接只能得到半成品，因此这一版不做；玻璃按「先不做」保持纯色
 - 性能回归：`src/perf_tests.blood` 保留 400 轮压测（单帧约 9.2 ms）与滚动裁剪断言
 
+## B 档：Gexi 主体单机完整（已完成）
+
+在 P0–P6 之后按 A（核心可用）/ B（主体单机完整）两档继续推进，均落在 `main`：
+
+| 项 | 提交 | 说明 |
+|---|---|---|
+| 工具调用块与计划清单 | `8303451` | 归约 `tool_execution_start/end` 与 `checklist`，按顺序画工具块、底部计划面板 |
+| RPC 窗口启动 Pi、离屏截屏时机 | `53846ee` | 按 Gexi 方式带 harness 扩展启动，等首个输出落地且回合结束再截屏 |
+| Composer 多行、斜杠命令、Esc 中断 | `b522e82` | Shift+Enter 换行，`/compact /new /steer /follow /think /abort`，运行中 Esc 发 `abort` |
+| 终端窗口设置页与快捷键联动 | `e5670f1` | `⌘,` 打开、Esc 关闭、点击行生效并落盘；外观/侧栏/动效/字号即时联动 |
+| 附件与 @ 提及 | `5d3f3a5` | `/attach <path>`、图片识别 MIME 并 base64 进 `images`、非图片拼进 prompt、`@query` 候选与 Tab 补全 |
+| 统计页 | `501a8d1` | 解析 `summary.jsonl`（按 `trace_file` 取最新快照、跳过已关闭空会话），聚合任务/耗时/成本；侧栏菜单「统计」打开 |
+| 分屏 | `2e9fa65`、`7b7d0d1` | `⌘D`/`⌘⇧D` 拆分（各自独立 `sweet-go --mode rpc` 子进程）、`⌘W` 关闭、`⌘[`/`⌘]` 切焦点、`⌘⇧↩` 缩放；支持 3 个以上 pane，任意嵌套布局树递归绘制 |
+| 分隔条拖动 | `892bcc8`、`57f4a58` | 按住间隙调整比例（0.15–0.85 夹取），任意层分割节点均可拖 |
+| 标题栏拖动换位/吸附 | `f2c391b`、`57f4a58` | 拖到另一 pane 的左右上下边缘重新吸附（对半分割），拖到中部交换位置保槽位尺寸；任意树可拖 |
+| 状态持久化 | `4295285` | Gexix 自己的 `~/Library/Application Support/Gexix/state.json`：窗口尺寸、选中会话 |
+| 分屏布局持久化 | `3e4f089` | 同目录 `layout.json`：方向、比例、焦点、缩放、标题；损坏回退单 pane |
+| 中英界面切换 | `9ebbd8c` | 设置页新增「语言」行（跟随系统/中文/English），设置、统计、侧栏菜单、对话标签即时切换 |
+| 会话搜索浮层 | `1fac28d`、`cd52b47` | `⌘K` 打开，实时过滤会话标题/项目/id，`↑↓` 选择、回车或点击打开、Esc 或点面板外关闭；RPC 与终端窗口共用 |
+
+模块落点：`panes.blood`（分屏树）、`state.blood`（窗口/会话/布局存档）、`i18n.blood`（语言）、`search.blood`（搜索过滤与面板几何）、`transcript_ui.blood`（绘制）、`rpc_window.blood`（多通道事件循环）、`term.blood`（PTY 窗口）。
+
+## 剩余缺口
+
+- **布局持久化覆盖 3+ pane**：`layout.json` 仍只记两 pane 的分屏；3 个及以上 pane 退出时降级为单 pane 标题，重启恢复为单 pane。
+- **终端 PTY 窗口接入分屏**：分屏只在 RPC 窗口。
+- **drawer**（右侧文件/改动面板）：未做。
+- **设置项实时重排**：Pane style、字号目前下次启动才生效。
+- **剩余动态文案 i18n**：`sent`/`aborting`/`pane split`/拖动提示等仍是英文。
+
 ## 先不做
 
-- 分屏与多窗口（先单窗口单会话）
+- 多窗口（分屏已完成，见上）
 - worktree / PR / 合并 / 冲突流程
 - tailnet 跨设备镜像
 - 液态玻璃的完整还原（先纯色主题，`Style.glass` 风险高）
