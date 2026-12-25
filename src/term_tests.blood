@@ -117,3 +117,17 @@ test "bare sweet resolves to an existing per-user install; explicit programs pas
         let _ = closed
     }
 }
+
+test "terminal pane size subtracts sidebar and gutters" {
+    assert gx_term_pane_w(1043.0, true) == 1043.0 - GX_SIDEBAR_W - GX_GUTTER * 2.0 - 2.0
+    assert gx_term_pane_w(1043.0, false) == 1043.0 - GX_GUTTER * 2.0 - 2.0
+    assert gx_term_pane_h(511.0) == 511.0 - GX_GUTTER * 2.0 - 2.0
+}
+
+test "zoom steps the font size within the picker range" {
+    assert gx_zoom_font_size(13.0, true) == 14.0
+    assert gx_zoom_font_size(13.0, false) == 12.0
+    assert gx_zoom_font_size(GX_FONT_MAX, true) == GX_FONT_MAX
+    assert gx_zoom_font_size(GX_FONT_MIN, false) == GX_FONT_MIN
+    assert gx_zoom_font_size(0.0, true) == GX_FONT_DEFAULT + 1.0
+}

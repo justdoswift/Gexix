@@ -315,6 +315,17 @@ pub fn gx_sweet_candidates(home: str) -> Vec<str> {
     out
 }
 
+/// Width of the terminal area for a window `win_w` wide with the sidebar in `shown` state.
+pub fn gx_term_pane_w(win_w: f32, shown: bool) -> f32 {
+    let side: f32 = if shown { GX_SIDEBAR_W } else { 0.0 }
+    win_w - side - GX_GUTTER * 2.0 - 2.0
+}
+
+/// Height of the terminal area for a window `win_h` tall.
+pub fn gx_term_pane_h(win_h: f32) -> f32 {
+    win_h - GX_GUTTER * 2.0 - 2.0
+}
+
 /// Resolves `program` for `home`: explicit programs pass through, while the bare
 /// default `sweet` falls back to its per-user install locations when they exist.
 pub fn gx_resolve_program_in(program: str, home: str) -> str needs { std.sys.Fs } {
@@ -399,6 +410,13 @@ priv fn gx_draw_main(app: GxApp, mut v: ui.View<u8>) {
     gx_draw_shell<u8>(app.shell, app.colors, |mut v: ui.View<u8>| -> () {
         ui.terminal.view_pane(app.pane, mut v)
     }, mut v)
+}
+
+/// `App.on` sink for input that carries no message (resize): the command row stays empty.
+priv fn gx_term_on_ignore(mut app: GxApp, move msg: u8, move cmds: ui.Cmds<u8>) -> ui.Cmds<u8> {
+    let _ = app
+    let _ = msg
+    cmds
 }
 
 /// Writes keystrokes back to Sweet. A closed PTY or a full outbound queue ends the
@@ -643,6 +661,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 break
             }
             // Keep the live window size; it is written out when the window closes.
+            // The declarative scene and the terminal grid both reflow to it.
             if ev.kind == ui.engine.EV_RESIZE {
                 let rw_pt: f32 = ev.a.to_f32() / 16.0
                 let rh_pt: f32 = ev.b.to_f32() / 16.0
@@ -650,10 +669,51 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     app.app_state = gx_state_with_size(app.app_state.clone(), rw_pt.to_u64(), rh_pt.to_u64())
                     app.view_w = rw_pt
                     app.view_h = rh_pt
+                    pane_w = gx_term_pane_w(rw_pt, app.shell.sidebar_shown)
+                    pane_h = gx_term_pane_h(rh_pt)
+                    scene.input_with(mut app, ui.Input.Resize { width: rw_pt, height: rh_pt }, gx_draw, gx_term_on_ignore)
+                    if pane_w > 1.0 && pane_h > 1.0 {
+                        size = metrics.grid_for(pane_w, pane_h)
+                        app.pane.handle_input(
+                            ui.terminal.PaneInput.Resize { width_pt: pane_w, height_pt: pane_h }, now_ns, mut acts,
+                        )
+                    }
+                    app.pane.dirty = true
+                    scene.invalidate()
                 }
+                continue
             }
             // Cmd+, opens and closes the settings page, as on macOS.
             let cmd_mod: bool = (ev.mods & 1u32) != 0u32
+            // Cmd+= / Cmd++ enlarge the terminal font, Cmd+- shrinks it, Cmd+0 resets.
+            if ev.kind == ui.engine.EV_KEY && cmd_mod && (ev.a == 61i32 || ev.a == 43i32 || ev.a == 45i32 || ev.a == 48i32) {
+                let cur_pt: f32 = gx_clamp_font_size(app.settings.font_size)
+                let next_pt: f32 = if ev.a == 48i32 {
+                    GX_FONT_DEFAULT
+                } else if ev.a == 45i32 {
+                    gx_zoom_font_size(cur_pt, false)
+                } else {
+                    gx_zoom_font_size(cur_pt, true)
+                }
+                if next_pt != cur_pt {
+                    app.settings.font_size = next_pt
+                    let _ = gx_save_settings(gx_settings_path(), app.settings)
+                    effective_pt = next_pt
+                    metrics = gx_metrics(sh, fonts.mono, effective_pt, false)
+                    app.pane.set_metrics(metrics, effective_pt)
+                    pane_w = gx_term_pane_w(app.view_w, app.shell.sidebar_shown)
+                    pane_h = gx_term_pane_h(app.view_h)
+                    if pane_w > 1.0 && pane_h > 1.0 {
+                        size = metrics.grid_for(pane_w, pane_h)
+                        app.pane.handle_input(
+                            ui.terminal.PaneInput.Resize { width_pt: pane_w, height_pt: pane_h }, now_ns, mut acts,
+                        )
+                    }
+                    app.pane.dirty = true
+                    scene.invalidate()
+                }
+                continue
+            }
             if ev.kind == ui.engine.EV_KEY && cmd_mod && ev.a == 44i32 {
                 app.show_settings = !app.show_settings
                 app.show_stats = false
@@ -698,6 +758,25 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             }
                             if row is GxSettingRow.Sidebar {
                                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                            }
+                            if row is GxSettingRow.FontSize {
+                                effective_pt = gx_clamp_font_size(app.settings.font_size)
+                                metrics = gx_metrics(sh, fonts.mono, effective_pt, false)
+                                app.pane.set_metrics(metrics, effective_pt)
+                                app.pane.dirty = true
+                            }
+                            if row is GxSettingRow.FontSize || row is GxSettingRow.Sidebar {
+                                pane_w = gx_term_pane_w(app.view_w, app.shell.sidebar_shown)
+                                pane_h = gx_term_pane_h(app.view_h)
+                                if pane_w > 1.0 && pane_h > 1.0 {
+                                    size = metrics.grid_for(pane_w, pane_h)
+                                    app.pane.handle_input(
+                                        ui.terminal.PaneInput.Resize { width_pt: pane_w, height_pt: pane_h }, now_ns, mut acts,
+                                    )
+                                }
+                                scene.input_with(
+                                    mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw, gx_term_on_ignore,
+                                )
                             }
                             if row is GxSettingRow.Language {
                                 app.shell.lang = gx_lang_for(app.settings.locale)

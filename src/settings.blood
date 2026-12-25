@@ -54,6 +54,16 @@ pub fn GxSettings.defaults() -> GxSettings {
     }
 }
 
+/// Next font size after a zoom step (`up` enlarges), clamped to the picker's range.
+pub fn gx_zoom_font_size(current: f32, up: bool) -> f32 {
+    let cur: f32 = gx_clamp_font_size(current)
+    if up {
+        gx_clamp_font_size(cur + 1.0)
+    } else {
+        gx_clamp_font_size(cur - 1.0)
+    }
+}
+
 /// Clamps a font size into the picker's range; a non-finite or zero value
 /// falls back to the default.
 pub fn gx_clamp_font_size(size: f32) -> f32 {
