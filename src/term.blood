@@ -21,6 +21,8 @@ pub struct GxOptions {
     pub prompt: str = ""
     /// `--settings` opens the settings page instead of the transcript.
     pub open_settings: bool = false
+    /// `--stats` opens the stats page instead of the transcript.
+    pub stats: bool = false
     /// `--workspace <path>` reads the sidebar from a workspace.json; empty means
     /// Gexi's own layout file under Application Support.
     pub workspace: str = ""
@@ -63,6 +65,9 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
         } else if w == "--settings" {
             opts.open_settings = true
             i += 1u64
+        } else if w == "--stats" {
+            opts.stats = true
+            i += 1u64
         } else if w == "--workspace" && has_next {
             opts.workspace = words.get(i + 1u64) ?? ""
             i += 2u64
@@ -95,6 +100,8 @@ struct GxApp {
     session_id: str = "",
     settings: GxSettings = GxSettings.defaults(),
     show_settings: bool = false,
+    show_stats: bool = false,
+    stats: GxStats = GxStats {},
 }
 
 struct GxTransport {
@@ -314,6 +321,10 @@ pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
 }
 
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
+    if app.show_stats {
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, mut v) }, mut v)
+        return
+    }
     if app.show_settings {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
         return
@@ -540,8 +551,16 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             let cmd_mod: bool = (ev.mods & 1u32) != 0u32
             if ev.kind == ui.engine.EV_KEY && cmd_mod && ev.a == 44i32 {
                 app.show_settings = !app.show_settings
+                app.show_stats = false
                 app.shell.menu_open = false
                 scene.invalidate()
+                continue
+            }
+            if app.show_stats {
+                if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                    app.show_stats = false
+                    scene.invalidate()
+                }
                 continue
             }
             if app.show_settings {
@@ -614,6 +633,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 }
                                 .Settings => {
                                     app.show_settings = true
+                                    app.show_stats = false
+                                }
+                                .Stats => {
+                                    app.stats = gx_load_stats(gx_stats_path())
+                                    app.show_stats = true
+                                    app.show_settings = false
                                 }
                             }
                             scene.invalidate()
@@ -759,7 +784,9 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     shell.menu_settings = true
     let animations: bool = settings.animations
     let show_settings: bool = opts.open_settings
-    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(light), light: light, settings: move settings, show_settings: show_settings }
+    let show_stats: bool = opts.stats
+    let stats_now: GxStats = if show_stats { gx_load_stats(gx_stats_path()) } else { GxStats {} }
+    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(light), light: light, settings: move settings, show_settings: show_settings, show_stats: show_stats, stats: stats_now }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(gx_motion_for(animations))

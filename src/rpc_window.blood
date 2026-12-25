@@ -261,6 +261,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         status: "ready",
         settings: move settings,
         show_settings: opts.open_settings,
+        show_stats: opts.stats,
+        stats: if opts.stats { gx_load_stats(gx_stats_path()) } else { GxStats {} },
     }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(gx_motion_for(animations))
@@ -354,6 +356,12 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 }
                                 .Settings => {
                                     app.show_settings = true
+                                    app.show_stats = false
+                                }
+                                .Stats => {
+                                    app.stats = gx_load_stats(gx_stats_path())
+                                    app.show_stats = true
+                                    app.show_settings = false
                                 }
                             }
                             dirty = true
@@ -388,11 +396,20 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             let cmd: bool = (ev.mods & 1u32) != 0u32
             if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 44i32 {
                 app.show_settings = !app.show_settings
+                app.show_stats = false
                 dirty = true
                 continue_after_settings = true
             }
             if continue_after_settings {
                 continue_after_settings = false
+                continue
+            }
+            // The stats page is read-only: Esc closes it, any other key stays out.
+            if app.show_stats {
+                if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                    app.show_stats = false
+                    dirty = true
+                }
                 continue
             }
             // Inside settings, Esc closes and a click cycles the row it lands on.

@@ -49,14 +49,16 @@ test "open menu items hit by row and shift the list below them" {
     let with_settings: GxShell = gx_demo_shell()
     with_settings.menu_open = true
     with_settings.menu_settings = true
-    assert gx_sidebar_menu_items(with_settings).len() == 3u64
+    assert gx_sidebar_menu_items(with_settings).len() == 4u64
     let third_y: f32 = first_y + GX_SIDE_MENU_ROW_H * 2.0
     assert gx_sidebar_hit(100.0, third_y, with_settings) is GxSideHit.Menu { item: GxSideMenuItem.Settings }
-    let list_top: f32 = menu_top + gx_sidebar_menu_height(3u64) + GX_SIDE_GAP
+    let fourth_y: f32 = third_y + GX_SIDE_MENU_ROW_H
+    assert gx_sidebar_hit(100.0, fourth_y, with_settings) is GxSideHit.Menu { item: GxSideMenuItem.Stats }
+    let list_top: f32 = menu_top + gx_sidebar_menu_height(4u64) + GX_SIDE_GAP
     let row0_y: f32 = list_top + GX_SIDE_GROUP_HEAD_H + GX_SIDE_GROUP_GAP + 10.0
     assert gx_sidebar_hit(100.0, row0_y, with_settings) is GxSideHit.Session { group: 0u64, row: 0u64 }
     // The gap between the open panel and the shifted list is empty.
-    let gap_y: f32 = menu_top + gx_sidebar_menu_height(3u64) + 4.0
+    let gap_y: f32 = menu_top + gx_sidebar_menu_height(4u64) + 4.0
     assert gx_sidebar_hit(100.0, gap_y, with_settings) is GxSideHit.None
 }
 

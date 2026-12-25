@@ -80,6 +80,7 @@ pub enum GxSideMenuItem {
     NewSession,
     CloseSession,
     Settings,
+    Stats,
 }
 
 /// What a point in the sidebar resolves to.
@@ -100,6 +101,7 @@ pub fn gx_sidebar_menu_items(shell: GxShell) -> Vec<GxSideMenuItem> {
     items.push(GxSideMenuItem.CloseSession)
     if shell.menu_settings {
         items.push(GxSideMenuItem.Settings)
+        items.push(GxSideMenuItem.Stats)
     }
     items
 }
@@ -110,6 +112,7 @@ pub fn gx_sidebar_menu_label(item: GxSideMenuItem) -> str {
         .NewSession => "New session",
         .CloseSession => "Close session",
         .Settings => "Settings",
+        .Stats => "统计",
     }
 }
 

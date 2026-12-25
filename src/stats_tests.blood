@@ -1,0 +1,50 @@
+/// Stats aggregation tests on synthetic summary lines.
+namespace gexix
+
+test "latest snapshot per trace wins and closed empty sessions are skipped" {
+    let text: str = ""
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"a.jsonl\",\"open\":true,\"elapsed_ms\":1000,\"requests\":2,\"cost_usd\":0.5,\"task_calls\":1,\"task_failures\":0,\"started_at\":\"2026-12-25T10:00:00+08:00\",\"tasks\":[{\"prompt\":\"hi\",\"success\":true,\"duration_ms\":500,\"cost_usd\":0.1}]}")
+    text.push("\n")
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"a.jsonl\",\"open\":false,\"elapsed_ms\":3000,\"requests\":5,\"cost_usd\":1.25,\"task_calls\":2,\"task_failures\":0,\"started_at\":\"2026-12-25T10:00:00+08:00\",\"tasks\":[{\"prompt\":\"hi\",\"success\":true,\"duration_ms\":500,\"cost_usd\":0.1},{\"prompt\":\"next\",\"success\":false,\"failure_kind\":\"user_aborted\",\"duration_ms\":900,\"cost_usd\":0.2}]}")
+    text.push("\n")
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"b.jsonl\",\"open\":false,\"elapsed_ms\":0,\"requests\":0,\"cost_usd\":0,\"task_calls\":0,\"task_failures\":0,\"tasks\":[]}")
+    text.push("\n")
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"c.jsonl\",\"open\":true,\"elapsed_ms\":2000,\"requests\":1,\"cost_usd\":0.75,\"task_calls\":0,\"task_failures\":0,\"tasks\":[]}")
+    text.push("\n")
+    text.push("not json at all")
+    let stats: GxStats = gx_stats_from_summary(text)
+    assert stats.sessions == 2u64
+    assert stats.tasks == 2u64
+    assert stats.tasks_ok == 1u64
+    assert stats.tasks_unfinished == 1u64
+    assert stats.tasks_failed == 0u64
+    assert stats.requests == 6u64
+    assert stats.elapsed_ms == 5000u64
+    assert stats.cost_usd == 2.0
+    assert stats.recent.len() == 2u64
+}
+
+test "sessions without task lists fall back to task_calls and task_failures" {
+    let text: str = "{\"type\":\"session_summary\",\"trace_file\":\"d.jsonl\",\"open\":true,\"elapsed_ms\":500,\"requests\":3,\"cost_usd\":0.25,\"task_calls\":3,\"task_failures\":1,\"tasks\":[]}"
+    let stats: GxStats = gx_stats_from_summary(text)
+    assert stats.sessions == 1u64
+    assert stats.tasks == 3u64
+    assert stats.tasks_ok == 2u64
+    assert stats.tasks_failed == 1u64
+    assert stats.tasks_unfinished == 0u64
+}
+
+test "non-summary lines are ignored" {
+    let stats: GxStats = gx_stats_from_summary("{\"type\":\"trace_start\",\"trace_file\":\"x.jsonl\"}")
+    assert stats.sessions == 0u64
+    assert stats.recent.len() == 0u64
+}
+
+test "duration and cost format for the stats page" {
+    assert gx_format_duration(45_000u64) == "45 s"
+    assert gx_format_duration(312_000u64) == "5m 12s"
+    assert gx_format_duration(3_900_000u64) == "1h 5m"
+    assert gx_format_cost(7.469) == "$7.47"
+    assert gx_format_cost(0.0) == "$0.00"
+    assert gx_format_cost(0.5) == "$0.50"
+}

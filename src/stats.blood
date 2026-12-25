@@ -1,0 +1,271 @@
+/// Sweet activity stats: aggregates summary.jsonl snapshots for the stats page.
+namespace gexix
+
+/// One task inside a session summary.
+pub struct GxStatsTask {
+    pub prompt: str = ""
+    pub success: bool = true
+    /// Aborted or unsettled turns are unfinished, not failures.
+    pub unfinished: bool = false
+    pub duration_ms: u64 = 0u64
+    pub cost_usd: f64 = 0.0
+}
+
+/// One session's latest snapshot.
+pub struct GxStatsRow {
+    pub trace_file: str = ""
+    pub started_at: str = ""
+    pub open: bool = false
+    pub elapsed_ms: u64 = 0u64
+    pub requests: u64 = 0u64
+    pub cost_usd: f64 = 0.0
+    pub task_calls: u64 = 0u64
+    pub task_failures: u64 = 0u64
+    pub tasks: Vec<GxStatsTask> = Vec.new<GxStatsTask>()
+}
+
+/// Everything the stats page shows.
+pub struct GxStats {
+    pub sessions: u64 = 0u64
+    pub tasks: u64 = 0u64
+    pub tasks_ok: u64 = 0u64
+    pub tasks_failed: u64 = 0u64
+    pub tasks_unfinished: u64 = 0u64
+    pub requests: u64 = 0u64
+    pub elapsed_ms: u64 = 0u64
+    pub cost_usd: f64 = 0.0
+    pub recent: Vec<GxStatsRow> = Vec.new<GxStatsRow>()
+}
+
+/// Reads one task object.
+priv fn gx_parse_stats_task(item: std.json.Cursor) -> GxStatsTask fails { std.json.Bad } {
+    let success: bool = item.opt_bool("success")? ?? true
+    let kind: str = item.opt_str("failure_kind")? ?? ""
+    let unfinished: bool = !success && (kind == "user_aborted" || kind == "unsettled")
+    GxStatsTask {
+        prompt: item.opt_str("prompt")? ?? "",
+        success: success,
+        unfinished: unfinished,
+        duration_ms: item.opt_u64("duration_ms")? ?? 0u64,
+        cost_usd: item.opt_f64("cost_usd")? ?? 0.0,
+    }
+}
+
+/// Parses one summary.jsonl line; non-summary or malformed lines answer None.
+pub fn gx_parse_summary_row(line: str) -> Option<GxStatsRow> {
+    let parsed: Option<GxStatsRow> = try {
+        let c: std.json.Cursor = std.json.Cursor.new(line)
+        let kind: str = c.opt_str("type")? ?? ""
+        if kind != "session_summary" {
+            .None
+        } else {
+            let tasks: Vec<GxStatsTask> = Vec.new<GxStatsTask>()
+            match c.opt_field("tasks")? {
+                .Some(arr) => {
+                    let cur: std.json.Cursor = arr
+                    let going: bool = true
+                    while going {
+                        match cur.next_elem()? {
+                            .Some(item) => tasks.push(gx_parse_stats_task(item)?),
+                            .None => going = false,
+                        }
+                    }
+                }
+                .None => {},
+            }
+            .Some(GxStatsRow {
+                trace_file: c.opt_str("trace_file")? ?? "",
+                started_at: c.opt_str("started_at")? ?? "",
+                open: c.opt_bool("open")? ?? false,
+                elapsed_ms: c.opt_u64("elapsed_ms")? ?? 0u64,
+                requests: c.opt_u64("requests")? ?? 0u64,
+                cost_usd: c.opt_f64("cost_usd")? ?? 0.0,
+                task_calls: c.opt_u64("task_calls")? ?? 0u64,
+                task_failures: c.opt_u64("task_failures")? ?? 0u64,
+                tasks: tasks,
+            })
+        }
+    } catch {
+        std.json.Bad { .. } => .None,
+    }
+    parsed
+}
+
+/// Folds session rows into the page totals; closed empty sessions are dropped.
+pub fn gx_stats_aggregate(rows: Vec<GxStatsRow>) -> GxStats {
+    let out: GxStats = GxStats {}
+    let kept: Vec<GxStatsRow> = Vec.new<GxStatsRow>()
+    for i in 0..rows.len() {
+        let row: GxStatsRow = rows[i].clone()
+        let empty_closed: bool = !row.open && row.tasks.len() == 0u64 && row.task_calls == 0u64
+        if empty_closed {
+            continue
+        }
+        kept.push(row.clone())
+        out.sessions += 1u64
+        out.elapsed_ms += row.elapsed_ms
+        out.requests += row.requests
+        out.cost_usd += row.cost_usd
+        if row.tasks.len() == 0u64 {
+            out.tasks += row.task_calls
+            let failed: u64 = std.num.min(row.task_failures, row.task_calls)
+            out.tasks_failed += failed
+            out.tasks_ok += row.task_calls - failed
+        }
+        for k in 0..row.tasks.len() {
+            let t: GxStatsTask = row.tasks[k].clone()
+            out.tasks += 1u64
+            if t.success {
+                out.tasks_ok += 1u64
+            } else if t.unfinished {
+                out.tasks_unfinished += 1u64
+            } else {
+                out.tasks_failed += 1u64
+            }
+        }
+    }
+    let start: u64 = if kept.len() > 8u64 { kept.len() - 8u64 } else { 0u64 }
+    for i in start..kept.len() {
+        out.recent.push(kept[i].clone())
+    }
+    out
+}
+
+/// Parses the whole summary.jsonl text, keeping the latest snapshot per trace.
+pub fn gx_stats_from_summary(text: str) -> GxStats {
+    let rows: Vec<GxStatsRow> = Vec.new<GxStatsRow>()
+    let index: Map<str, u64> = Map.new<str, u64>()
+    for line in text.lines() {
+        let parsed: Option<GxStatsRow> = gx_parse_summary_row(line)
+        match parsed {
+            .Some(row) => {
+                let key: str = row.trace_file.clone()
+                if key.len == 0u64 {
+                    continue
+                }
+                match index.lookup(key.clone()) {
+                    .Some(at) => rows[at] = row,
+                    .None => {
+                        index.insert(key, rows.len())
+                        rows.push(row)
+                    }
+                }
+            }
+            .None => {},
+        }
+    }
+    gx_stats_aggregate(rows)
+}
+
+/// Where Sweet writes its activity summaries.
+pub fn gx_stats_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/.local/share/sweet/logs/summary.jsonl",
+        .None => "",
+    }
+}
+
+/// Reads and aggregates the summary file; a missing or unreadable file is empty stats.
+pub fn gx_load_stats(path: str) -> GxStats needs { std.sys.Fs, std.os.Libc } {
+    if path.len == 0u64 {
+        return GxStats {}
+    }
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            gx_log("gexix: cannot read stats ${path}\n")
+            ""
+        },
+        std.Malformed { .. } => {
+            gx_log("gexix: ${path} is not UTF-8\n")
+            ""
+        },
+    }
+    if text.len == 0u64 {
+        return GxStats {}
+    }
+    gx_stats_from_summary(text)
+}
+
+/// "45 s", "5m 12s" or "1h 5m".
+pub fn gx_format_duration(ms: u64) -> str {
+    let secs: u64 = ms / 1000u64
+    if secs < 60u64 {
+        return "${secs} s"
+    }
+    let mins: u64 = secs / 60u64
+    let rem: u64 = secs % 60u64
+    if mins < 60u64 {
+        return "${mins}m ${rem}s"
+    }
+    let hours: u64 = mins / 60u64
+    let mrem: u64 = mins % 60u64
+    "${hours}h ${mrem}m"
+}
+
+/// Two decimals with a dollar sign, e.g. "$7.47".
+pub fn gx_format_cost(cost: f64) -> str {
+    let safe: f64 = if cost > 0.0 && std.f64.is_finite(cost) { cost } else { 0.0 }
+    let cents: u64 = (safe * 100.0 + 0.5).to_u64()
+    let whole: u64 = cents / 100u64
+    let frac: u64 = cents % 100u64
+    let frac_s: str = if frac < 10u64 { "0${frac}" } else { "${frac}" }
+    let out: str = "$"
+    out.push("${whole}.${frac_s}")
+    out
+}
+
+/// One label/value row on the stats page.
+priv fn gx_stats_row(label: str, value: str, label_st: ui.StyleId, value_st: ui.StyleId, mut v: ui.View<u8>) {
+    v.row("stats_row_${label}", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, align: .Center, justify: .SpaceBetween }) { mut v =>
+        v.text("stats_label_${label}", label, label_st)
+        v.text("stats_value_${label}", value, value_st)
+    }
+}
+
+/// The stats page: totals on top, the most recent sessions below.
+pub fn gx_stats_page(stats: GxStats, colors: GxColors, mut v: ui.View<u8>) {
+    let page_pad: ui.Insets = ui.Insets { left: 20.0, top: 16.0, right: 20.0, bottom: 16.0, specified: true }
+    v.col("stats_page", ui.Box {
+        style: v.style(ui.Style { pad: page_pad }),
+        w: .Fill,
+        h: .Fill,
+        gap: 4.0,
+    }) { mut v =>
+        let title_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD),
+        })
+        let label_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+        })
+        let value_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.muted),
+            font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+        })
+        v.text_box("stats_title", "统计", .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
+        gx_stats_row("会话", "${stats.sessions}", label_st, value_st, mut v)
+        let task_value: str = "${stats.tasks_ok} 成功 · ${stats.tasks_failed} 失败 · ${stats.tasks_unfinished} 未完成"
+        gx_stats_row("任务", task_value, label_st, value_st, mut v)
+        gx_stats_row("请求", "${stats.requests}", label_st, value_st, mut v)
+        gx_stats_row("耗时", gx_format_duration(stats.elapsed_ms), label_st, value_st, mut v)
+        gx_stats_row("成本", gx_format_cost(stats.cost_usd), label_st, value_st, mut v)
+        v.text("stats_recent_title", "最近会话", title_st)
+        if stats.recent.len() == 0u64 {
+            v.text("stats_empty", "暂无记录", value_st)
+        }
+        for i in 0..stats.recent.len() {
+            let row: GxStatsRow = stats.recent[i].clone()
+            let prompt: str = if row.tasks.len() > 0u64 {
+                let last: GxStatsTask = row.tasks[row.tasks.len() - 1u64].clone()
+                gx_clip_chars(gx_flat_line(last.prompt), 40u64)
+            } else {
+                row.trace_file.clone()
+            }
+            let line: str = "${prompt}  ·  ${gx_format_duration(row.elapsed_ms)}  ·  ${gx_format_cost(row.cost_usd)}"
+            v.text("stats_recent_${i}", line, value_st)
+        }
+    }
+}

@@ -12,6 +12,8 @@ pub struct GxRpcApp {
     /// The saved settings, and whether the settings page is open.
     pub settings: GxSettings = GxSettings.defaults(),
     pub show_settings: bool = false,
+    pub show_stats: bool = false,
+    pub stats: GxStats = GxStats {},
 }
 
 /// The label a message block starts with.
@@ -287,6 +289,10 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
 
 /// Draws the RPC window: the settings page when open, otherwise the transcript.
 pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
+    if app.show_stats {
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, mut v) }, mut v)
+        return
+    }
     if app.show_settings {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
         return
