@@ -32,6 +32,14 @@ pub struct GxRpcApp {
     /// Canvas size in points (window minus sidebar and gutters) for pane rects.
     pub canvas_w: f32 = 0.0,
     pub canvas_h: f32 = 0.0,
+    /// Window size in points: the search palette centres itself in this frame.
+    pub view_w: f32 = 0.0,
+    pub view_h: f32 = 0.0,
+    /// Session search palette: whether it is open, the query typed so far, and
+    /// which hit is highlighted.
+    pub search_open: bool = false,
+    pub search_query: str = "",
+    pub search_cursor: u64 = 0u64,
 }
 
 /// The label a message block starts with, in the interface language `lang`.
@@ -324,8 +332,100 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
     }
 }
 
-/// Draws the RPC window: pages first, then one or two pane cards.
+/// Draws the search palette over the window: one query field, a divider, and the
+/// hits the query finds with the highlighted one filled.
+priv fn gx_search_palette(app: GxRpcApp, mut v: ui.View<u8>) {
+    let lang: GxLang = gx_lang_for(app.settings.locale)
+    let colors: GxColors = app.colors
+    let hits: Vec<GxSearchHit> = gx_search_hits(app.shell, app.search_query)
+    let count: u64 = hits.len()
+    let rect: GxSearchRect = gx_search_panel(app.view_w, app.view_h, count)
+    let rows_shown: u64 = gx_search_rows(count)
+    let first: u64 = gx_search_window(app.search_cursor, count, GX_SEARCH_VISIBLE)
+    let panel_st: ui.StyleId = v.style(ui.Style {
+        overlay: true
+        blocks_input: true
+        bg: .Some(colors.surface)
+        border_w: 1.0
+        border: .Some(colors.border)
+        radius: 12.0
+        pad: ui.Insets.all(GX_SEARCH_PAD)
+    })
+    let field_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(14.0, ui.FACE_REGULAR),
+    })
+    let dim_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.subtle),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+    })
+    let title_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+    })
+    let project_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.muted),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+    })
+    let divider_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border) })
+    v.col("search_layer", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("search_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Fixed { pt: rect.h }, gap: 0.0 }) { mut v =>
+            v.row("search_field", ui.Box { w: .Fill, h: .Fixed { pt: GX_SEARCH_FIELD_H }, align: .Center }) { mut v =>
+                let empty: bool = app.search_query.len == 0u64
+                if empty {
+                    v.text("search_prompt", gx_text(lang, "Search sessions…", "搜索会话…"), dim_st)
+                } else {
+                    v.text("search_prompt", app.search_query.clone(), field_st)
+                }
+            }
+            v.rect("search_divider", ui.Box { style: divider_st, w: .Fill, h: .Fixed { pt: GX_SEARCH_DIVIDER_H } })
+            if count == 0u64 {
+                v.row("search_empty", ui.Box { w: .Fill, h: .Fixed { pt: GX_SEARCH_ROW_H }, align: .Center }) { mut v =>
+                    v.text("search_empty_label", gx_text(lang, "No matching sessions", "没有匹配的会话"), dim_st)
+                }
+            }
+            for i in 0..rows_shown {
+                let index: u64 = first + i
+                if index < count {
+                    let hit: GxSearchHit = hits[index].clone()
+                    let selected: bool = index == app.search_cursor
+                    let row_st: ui.StyleId = v.style(ui.Style {
+                        bg: .Some(colors.selection)
+                        radius: 6.0
+                        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true }
+                    })
+                    let plain_st: ui.StyleId = v.style(ui.Style {
+                        radius: 6.0
+                        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true }
+                    })
+                    v.row("search_row_${i}", ui.Box {
+                        style: if selected { row_st } else { plain_st },
+                        w: .Fill,
+                        h: .Fixed { pt: GX_SEARCH_ROW_H },
+                        align: .Center,
+                        justify: .SpaceBetween,
+                    }) { mut v =>
+                        v.text("search_row_title_${i}", hit.title.clone(), title_st)
+                        v.text("search_row_project_${i}", hit.project.clone(), project_st)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Draws the RPC window: pages first, then one or two pane cards, with the
+/// search palette layered over everything while it is open.
 pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
+    v.stack("rpc_root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+        gx_draw_rpc_main(app, mut v)
+        if app.search_open {
+            gx_search_palette(app, mut v)
+        }
+    })
+}
+
+priv fn gx_draw_rpc_main(app: GxRpcApp, mut v: ui.View<u8>) {
     if app.show_stats {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), mut v) }, mut v)
         return

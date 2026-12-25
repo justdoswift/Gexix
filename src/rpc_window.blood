@@ -389,6 +389,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         behind: GxBehindPane {},
         canvas_w: canvas_w,
         canvas_h: canvas_h,
+        view_w: win_w,
+        view_h: win_h,
+        search_open: false,
+        search_query: "",
+        search_cursor: 0u64,
     }
     // A split remembered from last launch comes back with its own second child;
     // if that child cannot be spawned the window falls back to one pane.
@@ -529,6 +534,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     let now_sidebar: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                     app.canvas_w = w_pt - now_sidebar - GX_GUTTER * 2.0
                     app.canvas_h = h_pt - GX_GUTTER * 2.0
+                    app.view_w = w_pt
+                    app.view_h = h_pt
                     if !headless {
                         app.app_state = gx_state_with_size(app.app_state.clone(), w_pt.to_u64(), h_pt.to_u64())
                     }
@@ -585,6 +592,96 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             dirty = true
                         }
                         .None => {},
+                    }
+                    continue
+                }
+                continue
+            }
+            // Session search: Cmd+K toggles the palette; while it is open it
+            // keeps the keyboard and the pointer.
+            if ev.kind == ui.engine.EV_KEY && (ev.mods & 1u32) != 0u32 && ev.a == 107i32 {
+                app.search_open = !app.search_open
+                app.search_query = ""
+                app.search_cursor = 0u64
+                dirty = true
+                continue
+            }
+            if app.search_open {
+                let hits: Vec<GxSearchHit> = gx_search_hits(app.shell, app.search_query)
+                let count: u64 = hits.len()
+                if ev.kind == ui.engine.EV_TEXT {
+                    let code: u32 = ev.b.to_u32()
+                    if code >= 32u32 && code != 127u32 {
+                        app.search_query.push(gx_char_text(code))
+                        app.search_cursor = 0u64
+                        dirty = true
+                    }
+                    continue
+                }
+                if ev.kind == ui.engine.EV_KEY {
+                    if ev.a == 27i32 {
+                        // Escape puts the box away and drops the query.
+                        app.search_open = false
+                        app.search_query = ""
+                        app.search_cursor = 0u64
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == 127i32 || ev.a == 8i32 {
+                        app.search_query = gx_search_backspace(app.search_query)
+                        app.search_cursor = 0u64
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == ui.engine.HOST_KEY_DOWN {
+                        app.search_cursor = gx_search_move(app.search_cursor, 1i64, count)
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == ui.engine.HOST_KEY_UP {
+                        app.search_cursor = gx_search_move(app.search_cursor, -1i64, count)
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == 13i32 {
+                        if count > 0u64 {
+                            let pick: u64 = if app.search_cursor < count { app.search_cursor } else { count - 1u64 }
+                            let chosen: GxSearchHit = hits[pick].clone()
+                            let picked: str = gx_shell_select(mut app.shell, chosen.group, chosen.row)
+                            gx_rpc_remember(mut app, picked)
+                            app.search_open = false
+                            app.search_query = ""
+                            app.search_cursor = 0u64
+                            app.status = "session opened"
+                            dirty = true
+                        }
+                        continue
+                    }
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    let px: f32 = ev.a.to_f32() / 16.0
+                    let py: f32 = ev.b.to_f32() / 16.0
+                    if gx_search_inside(app.view_w, app.view_h, count, px, py) {
+                        match gx_search_row_at(app.view_w, app.view_h, count, app.search_cursor, px, py) {
+                            .Some(index) => {
+                                let chosen: GxSearchHit = hits[index].clone()
+                                let picked: str = gx_shell_select(mut app.shell, chosen.group, chosen.row)
+                                gx_rpc_remember(mut app, picked)
+                                app.search_open = false
+                                app.search_query = ""
+                                app.search_cursor = 0u64
+                                app.status = "session opened"
+                                dirty = true
+                            }
+                            .None => {},
+                        }
+                    } else {
+                        // A click outside the palette closes it and drops the filter.
+                        app.search_open = false
+                        app.search_query = ""
+                        app.search_cursor = 0u64
+                        dirty = true
                     }
                     continue
                 }

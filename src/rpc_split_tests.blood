@@ -1,9 +1,14 @@
 /// Rendering of the split RPC window: two cards side by side, stacked, or zoomed.
 namespace gexix
 
+/// The canvas node: the shell sits under the RPC window's overlay stack.
+priv fn gx_split_canvas() -> ui.Id {
+    ui.key("rpc_root").child("gexix_root").child("gexix_main").child("canvas")
+}
+
 /// Full key path of a widget below the shell's root, main row and canvas.
 priv fn gx_split_key(name: str) -> ui.Id {
-    ui.key("gexix_root").child("gexix_main").child("canvas").child(name)
+    gx_split_canvas().child(name)
 }
 
 /// Key of the container the split cards sit in, named after the split direction.
@@ -13,14 +18,12 @@ priv fn gx_split_container(axis: GxPaneAxis) -> str {
 
 /// Rect of one split card on the canvas.
 priv fn gx_split_card_rect(scene: ui.Scene<u8>, axis: GxPaneAxis, card: str) -> Option<ui.Rect> {
-    let canvas: ui.Id = ui.key("gexix_root").child("gexix_main").child("canvas")
-    scene.rect_of(canvas.child(gx_split_container(axis)).child(card))
+    scene.rect_of(gx_split_canvas().child(gx_split_container(axis)).child(card))
 }
 
 /// Rect of one split card's title bar.
 priv fn gx_split_titlebar_rect(scene: ui.Scene<u8>, axis: GxPaneAxis, card: str, titlebar: str) -> Option<ui.Rect> {
-    let canvas: ui.Id = ui.key("gexix_root").child("gexix_main").child("canvas")
-    scene.rect_of(canvas.child(gx_split_container(axis)).child(card).child(titlebar))
+    scene.rect_of(gx_split_canvas().child(gx_split_container(axis)).child(card).child(titlebar))
 }
 
 /// An app with a two-pane layout: the focused pane is the new right/bottom one,
@@ -142,6 +145,89 @@ test "a single-pane app draws the unchanged single-card shell" {
         .None => assert false,
     }
     match second {
+        .Some(_) => assert false,
+        .None => {},
+    }
+}
+
+/// A shell with two projects and four sessions for the search palette.
+priv fn gx_search_render_shell() -> GxShell {
+    let shell: GxShell = GxShell {}
+    let g0: GxSideGroup = GxSideGroup { title: "Gexi" }
+    g0.rows.push(GxSideRow { id: "s-1", title: "Fix sidebar" })
+    g0.rows.push(GxSideRow { id: "s-2", title: "Theme pass" })
+    let g1: GxSideGroup = GxSideGroup { title: "Sweet" }
+    g1.rows.push(GxSideRow { id: "s-3", title: "统计页" })
+    g1.rows.push(GxSideRow { id: "s-4", title: "Search palette" })
+    shell.groups.push(g0)
+    shell.groups.push(g1)
+    shell
+}
+
+test "the search palette draws centred over the window with one row per hit" {
+    let app: GxRpcApp = GxRpcApp {}
+    app.shell = gx_search_render_shell()
+    app.settings = GxSettings { locale: "en" }
+    app.view_w = 900.0
+    app.view_h = 700.0
+    app.search_open = true
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(8192u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let panel: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel"))
+    let row0: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_0"))
+    let row3: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_3"))
+    let row4: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_4"))
+    scene.close()
+    match panel {
+        .Some(r) => {
+            let want: GxSearchRect = gx_search_panel(900.0, 700.0, 4u64)
+            assert r.w == want.w && r.h == want.h
+            assert r.x == want.x && r.y == want.y
+        }
+        .None => assert false,
+    }
+    match row0 {
+        .Some(_) => {},
+        .None => assert false,
+    }
+    // Four hits draw four rows: the fourth exists and there is no fifth.
+    match row3 {
+        .Some(_) => {},
+        .None => assert false,
+    }
+    match row4 {
+        .Some(_) => assert false,
+        .None => {},
+    }
+}
+
+test "a narrowing query shrinks the palette to the remaining hits" {
+    let app: GxRpcApp = GxRpcApp {}
+    app.shell = gx_search_render_shell()
+    app.settings = GxSettings { locale: "en" }
+    app.view_w = 900.0
+    app.view_h = 700.0
+    app.search_open = true
+    app.search_query = "sweet"
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(8192u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let panel: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel"))
+    let row1: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_1"))
+    let row2: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_2"))
+    scene.close()
+    match panel {
+        .Some(r) => assert r.h == gx_search_panel(900.0, 700.0, 2u64).h,
+        .None => assert false,
+    }
+    match row1 {
+        .Some(_) => {},
+        .None => assert false,
+    }
+    match row2 {
         .Some(_) => assert false,
         .None => {},
     }

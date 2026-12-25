@@ -1,0 +1,128 @@
+/// Session search: filtering, cursor movement, palette geometry and hit tests.
+namespace gexix
+
+priv fn gx_search_fixture_shell() -> GxShell {
+    let shell: GxShell = GxShell {}
+    let g0: GxSideGroup = GxSideGroup { title: "Gexi" }
+    g0.rows.push(GxSideRow { id: "s-1", title: "Fix sidebar" })
+    g0.rows.push(GxSideRow { id: "s-2", title: "Theme pass" })
+    let g1: GxSideGroup = GxSideGroup { title: "Sweet" }
+    g1.rows.push(GxSideRow { id: "s-3", title: "中文 标题" })
+    g1.rows.push(GxSideRow { id: "s-4", title: "统计页" })
+    shell.groups.push(g0)
+    shell.groups.push(g1)
+    shell
+}
+
+test "queries fold to trimmed ascii lowercase and match substrings" {
+    assert gx_search_fold("  Gexi  ") == "gexi"
+    assert gx_search_fold("中文 AbC") == "中文 abc"
+    assert gx_search_has("Fix Sidebar", "sidebar")
+    assert gx_search_has("Fix Sidebar", "")
+    assert gx_search_has("中文 标题", "标题")
+    assert !gx_search_has("Fix Sidebar", "sweet")
+    // A needle longer than the haystack never matches.
+    assert !gx_search_has("ab", "abc")
+}
+
+test "an empty query lists every session in sidebar order" {
+    let shell: GxShell = gx_search_fixture_shell()
+    let hits: Vec<GxSearchHit> = gx_search_hits(shell, "   ")
+    assert hits.len() == 4u64
+    assert hits[0u64].id == "s-1" && hits[0u64].project == "Gexi"
+    assert hits[2u64].id == "s-3" && hits[2u64].group == 1u64 && hits[2u64].row == 0u64
+}
+
+test "a title match narrows to that row and a project match keeps its rows" {
+    let shell: GxShell = gx_search_fixture_shell()
+    let by_title: Vec<GxSearchHit> = gx_search_hits(shell, "SIDE")
+    assert by_title.len() == 1u64
+    assert by_title[0u64].id == "s-1"
+    let by_project: Vec<GxSearchHit> = gx_search_hits(shell, "sweet")
+    assert by_project.len() == 2u64
+    assert by_project[0u64].id == "s-3" && by_project[1u64].id == "s-4"
+    // Ids match too, and CJK titles match as written.
+    let by_id: Vec<GxSearchHit> = gx_search_hits(shell, "S-2")
+    assert by_id.len() == 1u64 && by_id[0u64].title == "Theme pass"
+    let cjk: Vec<GxSearchHit> = gx_search_hits(shell, "标题")
+    assert cjk.len() == 1u64 && cjk[0u64].id == "s-3"
+    let none: Vec<GxSearchHit> = gx_search_hits(shell, "zzz")
+    assert none.len() == 0u64
+}
+
+test "the cursor moves by one and clamps at both ends" {
+    assert gx_search_move(0u64, 1i64, 3u64) == 1u64
+    assert gx_search_move(2u64, 1i64, 3u64) == 2u64
+    assert gx_search_move(0u64, -1i64, 3u64) == 0u64
+    assert gx_search_move(9u64, 0i64, 3u64) == 2u64
+    // Nothing to choose: the cursor stays at zero.
+    assert gx_search_move(4u64, 1i64, 0u64) == 0u64
+}
+
+test "the result window scrolls just enough to keep the cursor visible" {
+    // Up to eight rows fit, so small lists never scroll.
+    assert gx_search_window(3u64, 5u64, GX_SEARCH_VISIBLE) == 0u64
+    assert gx_search_window(0u64, 12u64, GX_SEARCH_VISIBLE) == 0u64
+    assert gx_search_window(7u64, 12u64, GX_SEARCH_VISIBLE) == 0u64
+    assert gx_search_window(8u64, 12u64, GX_SEARCH_VISIBLE) == 1u64
+    assert gx_search_window(11u64, 12u64, GX_SEARCH_VISIBLE) == 4u64
+    // An empty list has no rows to scroll.
+    assert gx_search_window(2u64, 0u64, GX_SEARCH_VISIBLE) == 0u64
+}
+
+test "the palette is centred and grows a row per visible hit" {
+    let two: GxSearchRect = gx_search_panel(1000.0, 700.0, 2u64)
+    assert two.w == GX_SEARCH_W
+    assert two.x == 240.0
+    let want_h: f32 = GX_SEARCH_PAD + GX_SEARCH_FIELD_H + GX_SEARCH_DIVIDER_H + 2.0 * GX_SEARCH_ROW_H + GX_SEARCH_PAD
+    assert two.h == want_h
+    assert two.y == (700.0 - want_h) * 0.5
+    // An empty result set still keeps one row for the hint.
+    let empty: GxSearchRect = gx_search_panel(1000.0, 700.0, 0u64)
+    assert empty.h == GX_SEARCH_PAD + GX_SEARCH_FIELD_H + GX_SEARCH_DIVIDER_H + GX_SEARCH_ROW_H + GX_SEARCH_PAD
+    // Many hits cap at eight rows.
+    let many: GxSearchRect = gx_search_panel(1000.0, 700.0, 20u64)
+    assert many.h == empty.h + 7.0 * GX_SEARCH_ROW_H
+    // A narrow window shrinks the box instead of overflowing it.
+    let narrow: GxSearchRect = gx_search_panel(400.0, 700.0, 1u64)
+    assert narrow.w == 376.0 && narrow.x == 12.0
+}
+
+test "a point on a visible row selects that hit and the field is not a row" {
+    let rect: GxSearchRect = gx_search_panel(1000.0, 700.0, 2u64)
+    let top: f32 = gx_search_rows_top(rect)
+    let cx: f32 = rect.x + 40.0
+    assert gx_search_row_at(1000.0, 700.0, 2u64, 0u64, cx, top + 4.0) is .Some(0u64)
+    assert gx_search_row_at(1000.0, 700.0, 2u64, 0u64, cx, top + GX_SEARCH_ROW_H + 4.0) is .Some(1u64)
+    // The field above the rows and the padding below them are misses.
+    assert gx_search_row_at(1000.0, 700.0, 2u64, 0u64, cx, rect.y + 10.0) is .None
+    assert gx_search_row_at(1000.0, 700.0, 2u64, 0u64, cx, top + 2.0 * GX_SEARCH_ROW_H + 2.0) is .None
+    // Beside the box nothing hits, and an empty list has no rows at all.
+    assert gx_search_row_at(1000.0, 700.0, 2u64, 0u64, rect.x - 5.0, top + 4.0) is .None
+    assert gx_search_row_at(1000.0, 700.0, 0u64, 0u64, cx, top + 4.0) is .None
+}
+
+test "scrolled rows map back to their absolute hit index" {
+    let rect: GxSearchRect = gx_search_panel(1000.0, 700.0, 12u64)
+    let top: f32 = gx_search_rows_top(rect)
+    let cx: f32 = rect.x + 10.0
+    // Cursor on hit 8 scrolls the window so hit 1 is the first visible row.
+    assert gx_search_row_at(1000.0, 700.0, 12u64, 8u64, cx, top + 4.0) is .Some(1u64)
+    assert gx_search_row_at(1000.0, 700.0, 12u64, 8u64, cx, top + GX_SEARCH_ROW_H + 4.0) is .Some(2u64)
+}
+
+test "the inside test tells a click in the box from one outside it" {
+    let rect: GxSearchRect = gx_search_panel(1000.0, 700.0, 2u64)
+    assert gx_search_inside(1000.0, 700.0, 2u64, rect.x + 10.0, rect.y + 10.0)
+    assert !gx_search_inside(1000.0, 700.0, 2u64, rect.x - 1.0, rect.y + 10.0)
+    assert !gx_search_inside(1000.0, 700.0, 2u64, rect.x + 10.0, rect.y + rect.h + 1.0)
+    let nan: f32 = 0.0 / 0.0
+    assert !gx_search_inside(1000.0, 700.0, 2u64, nan, rect.y + 10.0)
+}
+
+test "backspace drops the last character, including a multi-byte one" {
+    assert gx_search_backspace("") == ""
+    assert gx_search_backspace("abc") == "ab"
+    assert gx_search_backspace("a中") == "a"
+    assert gx_search_backspace("中") == ""
+}

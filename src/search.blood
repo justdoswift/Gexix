@@ -1,0 +1,195 @@
+/// Session search: one query filters the sidebar's sessions by project, title
+/// or id; the palette shows the hits under a field centred over the window.
+/// Logic is pure so filtering, cursor movement and hit testing are testable.
+namespace gexix
+
+/// One session a query finds, with the project heading it sits under.
+pub struct GxSearchHit {
+    /// Sidebar coordinates of the row so choosing it reuses the row selection.
+    pub group: u64 = 0u64,
+    pub row: u64 = 0u64,
+    pub id: str = "",
+    pub title: str = "",
+    pub project: str = "",
+}
+
+/// Palette metrics in points, shaped after Gexi's 520 pt search dialog.
+pub const GX_SEARCH_W: f32 = 520.0
+pub const GX_SEARCH_FIELD_H: f32 = 52.0
+pub const GX_SEARCH_DIVIDER_H: f32 = 1.0
+pub const GX_SEARCH_ROW_H: f32 = 34.0
+pub const GX_SEARCH_PAD: f32 = 8.0
+/// How many result rows the palette shows before the window scrolls.
+pub const GX_SEARCH_VISIBLE: u64 = 8u64
+
+/// A rectangle in window points: the palette's box or one row inside it.
+pub struct GxSearchRect {
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+    pub w: f32 = 0.0,
+    pub h: f32 = 0.0,
+}
+
+/// Folds a query for matching: trimmed, ASCII-lowercased. Non-ASCII (CJK) is
+/// compared as is, which is already case-free.
+pub fn gx_search_fold(query: str) -> str {
+    let trimmed: str = query.trim().clone()
+    std.text.ascii_lower_str(trimmed)
+}
+
+/// Whether `haystack` contains `needle_lower` (already folded). An empty needle
+/// matches everything, as Gexi's filter does.
+pub fn gx_search_has(haystack: str, needle_lower: str) -> bool {
+    let n: u64 = needle_lower.len
+    if n == 0u64 {
+        return true
+    }
+    let lower: str = std.text.ascii_lower_str(haystack)
+    if n > lower.len {
+        return false
+    }
+    let last: u64 = lower.len - n
+    for i in 0..=last {
+        // A byte window is only comparable when both ends fall on character
+        // boundaries; a CJK character spans several bytes.
+        if lower.is_char_boundary(i) && lower.is_char_boundary(i + n) && lower[i..i + n] == needle_lower {
+            return true
+        }
+    }
+    false
+}
+
+/// The sessions `query` finds, in sidebar order. A hit in a project's heading
+/// brings all of that project's sessions, like Gexi's search.
+pub fn gx_search_hits(shell: GxShell, query: str) -> Vec<GxSearchHit> {
+    let q: str = gx_search_fold(query)
+    let out: Vec<GxSearchHit> = Vec.new<GxSearchHit>()
+    for gi in 0..shell.groups.len() {
+        let g: GxSideGroup = shell.groups[gi]
+        let project_hit: bool = gx_search_has(g.title, q)
+        for ri in 0..g.rows.len() {
+            let r: GxSideRow = g.rows[ri]
+            let title: str = if r.title.len > 0u64 { r.title.clone() } else { r.id.clone() }
+            if project_hit || gx_search_has(title, q) || gx_search_has(r.id, q) {
+                out.push(GxSearchHit {
+                    group: gi,
+                    row: ri,
+                    id: r.id.clone(),
+                    title: title,
+                    project: g.title.clone(),
+                })
+            }
+        }
+    }
+    out
+}
+
+/// Moves the selected hit by `delta`, clamped to the `count` hits there are.
+pub fn gx_search_move(cursor: u64, delta: i64, count: u64) -> u64 {
+    if count == 0u64 {
+        return 0u64
+    }
+    let last: i64 = count.to_i64() - 1i64
+    let at: i64 = cursor.to_i64()
+    let next: i64 = at + delta
+    if next < 0i64 {
+        return 0u64
+    }
+    if next > last {
+        return last.to_u64()
+    }
+    next.to_u64()
+}
+
+/// First visible hit index so the cursor stays in a window of `max_rows` rows.
+pub fn gx_search_window(cursor: u64, count: u64, max_rows: u64) -> u64 {
+    if count <= max_rows || max_rows == 0u64 {
+        return 0u64
+    }
+    let max_first: u64 = count - max_rows
+    if cursor <= max_rows - 1u64 {
+        return 0u64
+    }
+    let first: u64 = cursor - max_rows + 1u64
+    if first > max_first {
+        return max_first
+    }
+    first
+}
+
+/// How many result rows the palette reserves: at least one (for the empty hint),
+/// at most `GX_SEARCH_VISIBLE`.
+pub fn gx_search_rows(count: u64) -> u64 {
+    if count == 0u64 {
+        return 1u64
+    }
+    if count > GX_SEARCH_VISIBLE {
+        return GX_SEARCH_VISIBLE
+    }
+    count
+}
+
+/// The palette box centred over a `win_w` x `win_h` window.
+pub fn gx_search_panel(win_w: f32, win_h: f32, count: u64) -> GxSearchRect {
+    let rows: u64 = gx_search_rows(count)
+    let w: f32 = if win_w > GX_SEARCH_W + 24.0 { GX_SEARCH_W } else if win_w > 24.0 { win_w - 24.0 } else { win_w }
+    let h: f32 = GX_SEARCH_PAD + GX_SEARCH_FIELD_H + GX_SEARCH_DIVIDER_H + rows.to_f32() * GX_SEARCH_ROW_H + GX_SEARCH_PAD
+    let x: f32 = (win_w - w) * 0.5
+    let y: f32 = if (win_h - h) * 0.5 < 12.0 { 12.0 } else { (win_h - h) * 0.5 }
+    GxSearchRect { x: x, y: y, w: w, h: h }
+}
+
+/// Y offset of the first result row inside the palette box.
+pub fn gx_search_rows_top(rect: GxSearchRect) -> f32 {
+    rect.y + GX_SEARCH_PAD + GX_SEARCH_FIELD_H + GX_SEARCH_DIVIDER_H
+}
+
+/// The hit index a window point lands on, if it is over one of the visible rows.
+pub fn gx_search_row_at(win_w: f32, win_h: f32, count: u64, cursor: u64, x: f32, y: f32) -> Option<u64> {
+    if count == 0u64 || !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    let rect: GxSearchRect = gx_search_panel(win_w, win_h, count)
+    if x < rect.x || x >= rect.x + rect.w {
+        return .None
+    }
+    let top: f32 = gx_search_rows_top(rect)
+    if y < top {
+        return .None
+    }
+    let shown: u64 = gx_search_rows(count)
+    let local: f32 = y - top
+    let idx: u64 = (local / GX_SEARCH_ROW_H).to_u64()
+    if idx >= shown {
+        return .None
+    }
+    let first: u64 = gx_search_window(cursor, count, GX_SEARCH_VISIBLE)
+    let hit: u64 = first + idx
+    if hit >= count {
+        return .None
+    }
+    .Some(hit)
+}
+
+/// Whether a window point is inside the palette box at all: a click outside
+/// closes the search, one inside the box leaves it open.
+pub fn gx_search_inside(win_w: f32, win_h: f32, count: u64, x: f32, y: f32) -> bool {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return false
+    }
+    let rect: GxSearchRect = gx_search_panel(win_w, win_h, count)
+    x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h
+}
+
+/// The query after one backspace, dropping the last Unicode scalar value.
+pub fn gx_search_backspace(query: str) -> str {
+    let n: u64 = query.len
+    if n == 0u64 {
+        return ""
+    }
+    let cut: u64 = n - 1u64
+    while cut > 0u64 && !query.is_char_boundary(cut) {
+        cut -= 1u64
+    }
+    query[0u64..cut].clone()
+}
