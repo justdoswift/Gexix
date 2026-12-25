@@ -99,8 +99,15 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
 
     // Read the motion switch before the settings move into the app.
     let animations: bool = settings.animations
+    let shell: GxShell = gx_sidebar_for(opts)
+    if shell.panes.len() == 0u64 {
+        let picked: str = gx_selected_title(shell)
+        let pane_title: str = if picked.len > 0u64 { picked } else { opts.title.clone() }
+        let pane: GxPane = GxPane { title: pane_title }
+        shell.panes.push(pane)
+    }
     let app: GxRpcApp = GxRpcApp {
-        shell: gx_sidebar_for(opts),
+        shell: move shell,
         colors: gx_colors_for(opts.light),
         transcript: GxTranscript {},
         composer: GxComposer {},

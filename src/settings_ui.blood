@@ -14,8 +14,10 @@ pub enum GxSettingRow {
 
 /// Height of one settings row in points.
 pub const GX_SETTING_ROW_H: f32 = 34.0
-/// Top padding above the first row.
-pub const GX_SETTING_TOP: f32 = 52.0
+/// Height of the Settings heading above the first row.
+pub const GX_SETTING_TITLE_H: f32 = 28.0
+/// Top of the first row, measured from the page's top padding (16 + heading 28).
+pub const GX_SETTING_TOP: f32 = 44.0
 
 /// The settings page sits inside the pane card, below the canvas gutter and the title bar.
 /// Derived from the shell's own metrics so a resize of either keeps clicks aligned.

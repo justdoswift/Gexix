@@ -112,15 +112,35 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
             font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD),
         })
         // The conversation scrolls; the prompt line stays pinned below it.
-        v.scroll("transcript_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
-            for i in 0..app.transcript.messages.len() {
-                gx_message_block(app.transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, i, mut v)
+        if app.transcript.messages.len() == 0u64 {
+            v.col("empty_state", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+                v.text("empty_title", "开始新的对话", title_st)
+                v.text("empty_hint", "在下方输入消息，回车发送", dim_st)
+            }
+        } else {
+            v.scroll("transcript_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+                for i in 0..app.transcript.messages.len() {
+                    gx_message_block(app.transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, i, mut v)
+                }
             }
         }
-        let draft: str = app.composer.draft.clone()
-        v.text("prompt", "> ${draft}", body_st)
-        if app.status.len > 0u64 {
-            v.text("status", app.status, dim_st)
+        // The composer sits in a quiet bordered field above the pane bottom.
+        let field_st: ui.StyleId = v.style(ui.Style {
+            bg: .Some(colors.bg),
+            radius: 8.0,
+            border_w: 1.0,
+            border: .Some(colors.border),
+            pad: ui.Insets { left: 12.0, top: 9.0, right: 12.0, bottom: 9.0, specified: true },
+        })
+        v.col("composer", ui.Box { style: field_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            let draft: str = app.composer.draft.clone()
+            let empty: bool = draft.len == 0u64
+            let shown: str = if empty { "输入消息…" } else { "> ${draft}" }
+            let ink: ui.StyleId = if empty { dim_st } else { body_st }
+            v.text("prompt", shown, ink)
+            if app.status.len > 0u64 && app.status != "ready" {
+                v.text("status", app.status, dim_st)
+            }
         }
     }
 }
@@ -129,7 +149,7 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
 priv fn gx_settings_page(app: GxRpcApp, mut v: ui.View<u8>) {
     let colors: GxColors = app.colors
     let rows: Vec<GxSettingRow> = gx_settings_rows()
-    let page_pad: ui.Insets = ui.Insets { left: 20.0, top: GX_SETTING_TOP, right: 20.0, bottom: 16.0, specified: true }
+    let page_pad: ui.Insets = ui.Insets { left: 20.0, top: 16.0, right: 20.0, bottom: 16.0, specified: true }
     v.col("settings_page", ui.Box {
         style: v.style(ui.Style { pad: page_pad }),
         w: .Fill,
@@ -148,7 +168,7 @@ priv fn gx_settings_page(app: GxRpcApp, mut v: ui.View<u8>) {
             color: .Some(colors.muted),
             font: ui.Font.sized(13.0, ui.FACE_REGULAR),
         })
-        v.text("settings_title", "Settings", title_st)
+        v.text_box("settings_title", "Settings", .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
         for i in 0..rows.len() {
             let row: GxSettingRow = rows[i]
             let label: str = gx_setting_label(row)

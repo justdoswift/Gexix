@@ -33,3 +33,11 @@ test "dark and light palettes differ in background and text" {
     assert d.text != l.text
     assert d.selection != l.selection
 }
+
+test "long titles are cut to one line with an ellipsis" {
+    assert gx_truncate_title("short", 24u64) == "short"
+    assert gx_truncate_title("20261225|需求|这个状态要梳理下，目前的状况", 24u64) == "20261225|需求|这个状态要梳理下，目前…"
+    assert gx_truncate_title("中文字符测试", 3u64) == "中文…"
+    assert gx_truncate_title("abc", 1u64) == "…"
+    assert gx_truncate_title("abc", 0u64) == ""
+}

@@ -12,6 +12,8 @@ pub const GX_CHIP_RADIUS: f32 = 6.0
 pub const GX_CHIP_PAD_X: f32 = 7.0
 /// Gap between the sidebar and the canvas, and around pane cards.
 pub const GX_GUTTER: f32 = 10.0
+/// Room above the sidebar title for the window traffic lights.
+pub const GX_TRAFFIC_TOP: f32 = 44.0
 
 /// One row of the sidebar: a session inside a project.
 pub struct GxSideRow {
@@ -148,11 +150,11 @@ priv fn gx_draw_side_group<Msg>(
 /// Draws the session sidebar at its fixed 240 pt width.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
     let pad: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets { left: 12.0, top: 14.0, right: 12.0, bottom: 12.0, specified: true },
+        pad: ui.Insets { left: 12.0, top: GX_TRAFFIC_TOP, right: 12.0, bottom: 12.0, specified: true },
     })
     let title: ui.StyleId = v.style(ui.Style {
         color: .Some(c.text),
-        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD),
+        font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD),
     })
     v.col("sidebar", ui.Box {
         style: pad,
@@ -161,10 +163,26 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
         gap: 10.0,
     }) { mut v =>
         v.text_box("sidebar_title", "Gexix", .Fill, .Fixed { pt: 20.0 }, title)
-        for gi in 0..shell.groups.len() {
-            gx_draw_side_group(gi, shell.groups[gi], c, mut v)
+        v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+            for gi in 0..shell.groups.len() {
+                gx_draw_side_group(gi, shell.groups[gi], c, mut v)
+            }
         }
     }
+}
+
+/// Title of the selected sidebar row, or "" when none is selected.
+pub fn gx_selected_title(shell: GxShell) -> str {
+    for gi in 0..shell.groups.len() {
+        let g: GxSideGroup = shell.groups[gi]
+        for ri in 0..g.rows.len() {
+            let r: GxSideRow = g.rows[ri]
+            if r.selected && r.title.len > 0u64 {
+                return r.title.clone()
+            }
+        }
+    }
+    ""
 }
 
 /// Draws one title-bar chip: quiet text standing on a raised pill.
@@ -197,6 +215,39 @@ priv fn gx_draw_chip<Msg>(
     }
 }
 
+/// Longest title the title bar shows before it adds an ellipsis.
+pub const GX_TITLEBAR_MAX_CHARS: u64 = 24u64
+
+/// Byte offset just past the first `n` Unicode scalar values of `text`, or its length.
+priv fn gx_char_end(text: str, n: u64) -> u64 {
+    let i: u64 = 0u64
+    let seen: u64 = 0u64
+    while i < text.len && seen < n {
+        i += 1u64
+        while i < text.len && !text.is_char_boundary(i) {
+            i += 1u64
+        }
+        seen += 1u64
+    }
+    i
+}
+
+/// Shortens `title` to at most `max_chars` characters, ending with an ellipsis when cut.
+pub fn gx_truncate_title(title: str, max_chars: u64) -> str {
+    if max_chars == 0u64 {
+        return ""
+    }
+    if gx_char_end(title, max_chars) >= title.len {
+        return title.clone()
+    }
+    if max_chars == 1u64 {
+        return "…"
+    }
+    let keep: u64 = gx_char_end(title, max_chars - 1u64)
+    let head: str = title[0u64..keep].clone()
+    "${head}…"
+}
+
 /// Draws the pane card's title bar: title on the left, path and branch chips right.
 priv fn gx_draw_titlebar<Msg>(pane: GxPane, c: GxColors, mut v: ui.View<Msg>) {
     let bar: ui.StyleId = v.style(ui.Style {
@@ -214,7 +265,7 @@ priv fn gx_draw_titlebar<Msg>(pane: GxPane, c: GxColors, mut v: ui.View<Msg>) {
         justify: .SpaceBetween,
     }) { mut v =>
         v.row("titlebar_left", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.text("titlebar_name", pane.title, name)
+            v.text("titlebar_name", gx_truncate_title(pane.title, GX_TITLEBAR_MAX_CHARS), name)
         }
         v.row("titlebar_right", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             if pane.path.len() > 0u64 {
