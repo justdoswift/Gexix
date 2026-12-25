@@ -86,6 +86,13 @@ struct GxApp {
     shell: GxShell,
     /// Palette the shell paints with (`--light` selects the light one).
     colors: GxColors,
+    /// Appearance used to theme the window, pane and spawned Sweet.
+    light: bool = false,
+    /// How to relaunch Sweet when the sidebar picks another session.
+    program: str = "sweet",
+    cwd: str = "",
+    base_args: Vec<str> = Vec.new<str>(),
+    session_id: str = "",
 }
 
 struct GxTransport {
@@ -247,6 +254,63 @@ priv fn gx_color(c: ui.terminal.Srgb) -> ui.Color {
     ui.Color.srgb(c.r, c.g, c.b, 1.0)
 }
 
+/// Builds Sweet's arguments for a fresh session, or resumes `id` when non-empty.
+/// Any existing `--session` pair is stripped first so a sidebar pick wins.
+pub fn gx_session_args(base: Vec<str>, id: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < base.len() {
+        let a: str = base.get(i) ?? ""
+        if a == "--session" {
+            i += if i + 1u64 < base.len() { 2u64 } else { 1u64 }
+        } else if a.starts_with("--session=") {
+            i += 1u64
+        } else {
+            out.push(a.clone())
+            i += 1u64
+        }
+    }
+    if id.len > 0u64 {
+        out.push("--session")
+        out.push(id.clone())
+    }
+    out
+}
+
+/// Spawns Sweet behind a PTY, handing it the appearance's semantic colours.
+priv fn gx_spawn_session(
+    program: str,
+    args: [str],
+    cwd: str,
+    size: vt.GridSize,
+    light: bool,
+) -> Result<ui.terminal.LocalSession, std.sys.IoError> needs { pty.PtySys, std.os.Libc } {
+    let env: Vec<(str, str)> = gx_theme_env(light)
+    try {
+        .Ok(ui.terminal.LocalSession.spawn_with_env(program, args, cwd, size, env.view_of(), .None)?)
+    } catch {
+        err => .Err(err),
+    }
+}
+
+/// Rewrites host pointer coordinates into pane-local space. `translate_host_event`
+/// reads absolute window points for move/down/up and only scroll takes the
+/// explicit pane-local pointer arguments.
+pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
+    if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
+        let ox: i32 = (gx_pane_origin_x() * 16.0).to_i32()
+        let oy: i32 = (gx_pane_origin_y() * 16.0).to_i32()
+        return ui.engine.HostEvent {
+            kind: ev.kind,
+            mods: ev.mods,
+            a: ev.a - ox,
+            b: ev.b - oy,
+            t_ns: ev.t_ns,
+        }
+    }
+    ev
+}
+
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
     gx_draw_shell<u8>(app.shell, app.colors, |mut v: ui.View<u8>| -> () {
         ui.terminal.view_pane(app.pane, mut v)
@@ -383,7 +447,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let chrome_h: f32 = GX_GUTTER * 2.0 + 2.0
     let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0 + chrome_w
     let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0 + chrome_h
-    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { start_hidden: true })
+    let light: bool = opts.light
+    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Standard { start_hidden: true })
     if !sh.is_open() {
         return 2u8
     }
@@ -404,23 +469,29 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     sh.set_visible(true)
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
-    let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
+    let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(light))
     pane.set_metrics(metrics, font_size_pt)
     gx_apply_fonts(mut pane, fonts)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
-    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> = try {
-        .Ok(ui.terminal.LocalSession.spawn(opts.program, opts.args.view_of(), opts.cwd, size, .None)?)
-    } catch {
-        err => .Err(err),
-    }
+    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
+        gx_spawn_session(opts.program, opts.args.view_of(), opts.cwd, size, light)
     let session: ui.terminal.LocalSession = match move spawned {
         .Ok(session) => session,
         .Err(_) => return 1u8,
     }
 
     let shell: GxShell = gx_sidebar_for(opts)
-    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(opts.light) }
+    let base_args: Vec<str> = opts.args.clone()
+    let app: GxApp = GxApp {
+        pane: move pane,
+        shell: move shell,
+        colors: gx_colors_for(light),
+        light: light,
+        program: opts.program.clone(),
+        cwd: opts.cwd.clone(),
+        base_args: move base_args,
+    }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)
@@ -435,6 +506,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         platform: ui.terminal.HostPlatform.current(),
     }
     let open: bool = true
+    let pointer_x: f32 = 0.0
+    let pointer_y: f32 = 0.0
+    let restart_wanted: bool = false
+    let restart_id: str = ""
+    let clear_selection: bool = false
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
@@ -447,12 +523,105 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 open = false
                 break
             }
+            // Sidebar clicks never reach the PTY: they drive the title buttons, the
+            // menu and session rows instead.
+            if ev.kind == ui.engine.EV_DOWN && app.shell.sidebar_shown {
+                let sx: f32 = ev.a.to_f32() / 16.0
+                let sy: f32 = ev.b.to_f32() / 16.0
+                if sx >= 0.0 && sx < GX_SIDEBAR_W {
+                    let hit: GxSideHit = gx_sidebar_hit(sx, sy, app.shell)
+                    match hit {
+                        .ToggleMenu => {
+                            app.shell.menu_open = !app.shell.menu_open
+                            scene.invalidate()
+                        }
+                        .NewSession => {
+                            app.shell.menu_open = false
+                            restart_wanted = true
+                            restart_id = ""
+                            clear_selection = true
+                            scene.invalidate()
+                        }
+                        .Menu { item } => {
+                            app.shell.menu_open = false
+                            match item {
+                                .NewSession => {
+                                    restart_wanted = true
+                                    restart_id = ""
+                                    clear_selection = true
+                                }
+                                .CloseSession => {
+                                    restart_wanted = true
+                                    restart_id = ""
+                                    clear_selection = true
+                                }
+                                .Settings => {}
+                            }
+                            scene.invalidate()
+                        }
+                        .Session { group, row } => {
+                            let id: str = gx_shell_select(mut app.shell, group, row)
+                            app.shell.menu_open = false
+                            restart_wanted = true
+                            restart_id = id
+                            clear_selection = false
+                            scene.invalidate()
+                        }
+                        .None => {
+                            if app.shell.menu_open {
+                                app.shell.menu_open = false
+                                scene.invalidate()
+                            }
+                        }
+                    }
+                    continue
+                }
+            }
             let ime_text: str = gx_ime_text(sh, ev.kind, mut ime_buf)
+            if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
+                pointer_x = ev.a.to_f32() / 16.0 - gx_pane_origin_x()
+                pointer_y = ev.b.to_f32() / 16.0 - gx_pane_origin_y()
+            }
+            let pane_ev: ui.engine.HostEvent = gx_pane_local_event(ev)
             if ui.terminal.translate_host_event(
-                ev, app.pane.metrics, size, 0.0, 0.0, ctx, ime_text, mut tracker,
+                pane_ev, app.pane.metrics, size, pointer_x, pointer_y, ctx, ime_text, mut tracker,
             ) is .Some(inp) {
                 app.pane.handle_input(inp, now_ns, mut acts)
             }
+        }
+        if !open {
+            break
+        }
+        if restart_wanted {
+            if clear_selection {
+                gx_shell_clear_selection(mut app.shell)
+            }
+            let next_args: Vec<str> = gx_session_args(app.base_args, restart_id)
+            let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
+                gx_spawn_session(app.program, next_args.view_of(), app.cwd, size, app.light)
+            match move next_spawned {
+                .Ok(session) => {
+                    let old_status = tr.local.kill_and_close()
+                    let _ = old_status
+                    tr.local = move session
+                    let next_pane: ui.terminal.PaneState =
+                        ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(app.light))
+                    next_pane.set_metrics(metrics, font_size_pt)
+                    gx_apply_fonts(mut next_pane, fonts)
+                    next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
+                    app.pane = move next_pane
+                    app.session_id = restart_id.clone()
+                    app.pane.dirty = true
+                    scene.invalidate()
+                }
+                .Err(_) => {
+                    gx_log("gexix: could not restart sweet\n")
+                    open = false
+                },
+            }
+            restart_wanted = false
+            restart_id = ""
+            clear_selection = false
         }
         gx_pump_pty(mut tr, mut app, mut rx, now_ns)
         app.pane.tick(now_ns, mut acts)
@@ -487,7 +656,8 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     let chrome_h: f32 = GX_GUTTER * 2.0 + 2.0
     let est_w: f32 = 100.0 * defaults.cell_w + defaults.pad_x * 2.0 + chrome_w
     let est_h: f32 = 28.0 * defaults.cell_h + defaults.pad_y * 2.0 + chrome_h
-    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    let light: bool = opts.light
+    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Headless {})
     if !sh.is_open() {
         return 2u8
     }
@@ -508,15 +678,12 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
 
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
-    let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, .Dark)
+    let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(light))
     pane.set_metrics(metrics, font_size_pt)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
-    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> = try {
-        .Ok(ui.terminal.LocalSession.spawn(opts.program, opts.args.view_of(), opts.cwd, size, .None)?)
-    } catch {
-        err => .Err(err),
-    }
+    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
+        gx_spawn_session(opts.program, opts.args.view_of(), opts.cwd, size, light)
     let session: ui.terminal.LocalSession = match move spawned {
         .Ok(session) => session,
         .Err(err) => {
@@ -527,7 +694,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     }
 
     let shell: GxShell = gx_sidebar_for(opts)
-    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(opts.light) }
+    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(light), light: light }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(.Instant)

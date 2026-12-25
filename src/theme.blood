@@ -1,0 +1,77 @@
+/// Appearance mapping: `--light` and the saved appearance drive the window theme,
+/// the terminal palette, and the semantic colours handed to Sweet.
+namespace gexix
+
+/// The four semantic colours Sweet reads to paint its own accents.
+pub const GX_THEME_ENV_ACCENT: str = "GEXI_THEME_ACCENT"
+pub const GX_THEME_ENV_SUCCESS: str = "GEXI_THEME_SUCCESS"
+pub const GX_THEME_ENV_WARNING: str = "GEXI_THEME_WARNING"
+pub const GX_THEME_ENV_DANGER: str = "GEXI_THEME_DANGER"
+
+/// Semantic palette in `#rrggbb` form, matching Gexi's default tokens.
+pub struct GxThemePalette {
+    pub accent: str = ""
+    pub success: str = ""
+    pub warning: str = ""
+    pub danger: str = ""
+}
+
+/// The appearance a run should paint: the `--light` switch wins, then a pinned
+/// `light`/`dark` setting; `system` (or empty) keeps the dark default.
+pub fn gx_effective_light(flag_light: bool, appearance: str) -> bool {
+    if flag_light {
+        return true
+    }
+    match gx_parse_appearance(appearance) {
+        .Light => true,
+        .Dark => false,
+        .System => false,
+    }
+}
+
+/// The toolkit theme tokens for a window opened in this appearance.
+pub fn gx_tokens_theme(light: bool) -> ui.tokens.Theme {
+    if light {
+        return ui.tokens.Theme.Light
+    }
+    ui.tokens.Theme.Dark
+}
+
+/// The terminal pane palette kind for this appearance.
+pub fn gx_terminal_theme(light: bool) -> ui.terminal.ThemeKind {
+    if light {
+        return ui.terminal.ThemeKind.Light
+    }
+    ui.terminal.ThemeKind.Dark
+}
+
+/// Accent follows the terminal palette's blue so the shell and pane agree; the
+/// success/warning/danger values are Gexi's default tokens for each appearance.
+pub fn gx_theme_palette(light: bool) -> GxThemePalette {
+    if light {
+        return GxThemePalette {
+            accent: "#0969da",
+            success: "#15803d",
+            warning: "#b45309",
+            danger: "#dc2626",
+        }
+    }
+    GxThemePalette {
+        accent: "#61afef",
+        success: "#22c55e",
+        warning: "#f59e0b",
+        danger: "#f87171",
+    }
+}
+
+/// The environment entries handed to a Sweet child so its accents follow the
+/// same appearance as the window around it.
+pub fn gx_theme_env(light: bool) -> Vec<(str, str)> {
+    let p: GxThemePalette = gx_theme_palette(light)
+    let env: Vec<(str, str)> = Vec.new<(str, str)>()
+    env.push((GX_THEME_ENV_ACCENT, p.accent))
+    env.push((GX_THEME_ENV_SUCCESS, p.success))
+    env.push((GX_THEME_ENV_WARNING, p.warning))
+    env.push((GX_THEME_ENV_DANGER, p.danger))
+    env
+}

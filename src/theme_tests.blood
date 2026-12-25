@@ -1,0 +1,72 @@
+/// Appearance mapping and the semantic colours handed to Sweet.
+namespace gexix
+
+priv fn gx_test_hex_ok(s: str) -> bool {
+    if s.len != 7u64 || s.byte(0u64) != '#' {
+        return false
+    }
+    for i in 1u64..7u64 {
+        let b: u8 = s.byte(i)
+        let digit: bool = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
+        if !digit {
+            return false
+        }
+    }
+    true
+}
+
+test "light picks the light tokens and terminal palette" {
+    assert gx_tokens_theme(true) is ui.tokens.Theme.Light
+    assert gx_tokens_theme(false) is ui.tokens.Theme.Dark
+    assert gx_terminal_theme(true) is ui.terminal.ThemeKind.Light
+    assert gx_terminal_theme(false) is ui.terminal.ThemeKind.Dark
+}
+
+test "effective light honors the flag and pinned appearance" {
+    assert gx_effective_light(true, "")
+    assert gx_effective_light(true, "dark")
+    assert gx_effective_light(false, "light")
+    assert !gx_effective_light(false, "dark")
+    assert !gx_effective_light(false, "")
+    assert !gx_effective_light(false, "system")
+}
+
+test "both palettes use hex colors and differ by appearance" {
+    let dark: GxThemePalette = gx_theme_palette(false)
+    let light: GxThemePalette = gx_theme_palette(true)
+    for c in [dark.accent.clone(), dark.success.clone(), dark.warning.clone(), dark.danger.clone(),
+              light.accent.clone(), light.success.clone(), light.warning.clone(), light.danger.clone()] {
+        assert gx_test_hex_ok(c)
+    }
+    assert dark.accent != light.accent
+    assert dark.success != light.success
+    assert dark.warning != light.warning
+    assert dark.danger != light.danger
+    // Semantic roles match Gexi's default tokens per appearance.
+    assert dark.success == "#22c55e"
+    assert dark.warning == "#f59e0b"
+    assert dark.danger == "#f87171"
+    assert light.success == "#15803d"
+    assert light.warning == "#b45309"
+    assert light.danger == "#dc2626"
+}
+
+test "theme env carries the four GEXI_THEME entries" {
+    let env: Vec<(str, str)> = gx_theme_env(true)
+    assert env.len() == 4u64
+    let got: Map<str, str> = Map.new<str, str>()
+    for pair in env {
+        got.insert(pair.0.clone(), pair.1.clone())
+    }
+    assert (got.get("GEXI_THEME_ACCENT") ?? "") == "#0969da"
+    assert (got.get("GEXI_THEME_SUCCESS") ?? "") == "#15803d"
+    assert (got.get("GEXI_THEME_WARNING") ?? "") == "#b45309"
+    assert (got.get("GEXI_THEME_DANGER") ?? "") == "#dc2626"
+    let dark: Vec<(str, str)> = gx_theme_env(false)
+    let got_dark: Map<str, str> = Map.new<str, str>()
+    for pair in dark {
+        got_dark.insert(pair.0.clone(), pair.1.clone())
+    }
+    assert (got_dark.get("GEXI_THEME_ACCENT") ?? "") == "#61afef"
+    assert (got_dark.get("GEXI_THEME_SUCCESS") ?? "") == "#22c55e"
+}

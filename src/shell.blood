@@ -14,6 +14,31 @@ pub const GX_CHIP_PAD_X: f32 = 7.0
 pub const GX_GUTTER: f32 = 10.0
 /// Room above the sidebar title for the window traffic lights.
 pub const GX_TRAFFIC_TOP: f32 = 44.0
+/// Horizontal padding inside the sidebar, and its vertical gap between blocks.
+pub const GX_SIDE_PAD_X: f32 = 12.0
+pub const GX_SIDE_GAP: f32 = 10.0
+/// Sidebar title row height and the two icon buttons it holds.
+pub const GX_SIDE_TITLE_H: f32 = 24.0
+pub const GX_SIDE_BTN_W: f32 = 22.0
+pub const GX_SIDE_BTN_H: f32 = 22.0
+pub const GX_SIDE_BTN_GAP: f32 = 4.0
+/// Project heading height, session row height, and the gaps between them.
+pub const GX_SIDE_GROUP_HEAD_H: f32 = 18.0
+pub const GX_SIDE_ROW_H: f32 = 28.0
+pub const GX_SIDE_GROUP_GAP: f32 = 2.0
+pub const GX_SIDE_GROUP_SPACING: f32 = 10.0
+/// Menu panel padding and row height.
+pub const GX_SIDE_MENU_PAD: f32 = 4.0
+pub const GX_SIDE_MENU_ROW_H: f32 = 28.0
+
+/// Left and top edges of the terminal view inside the pane card.
+pub fn gx_pane_origin_x() -> f32 {
+    GX_SIDEBAR_W + GX_GUTTER
+}
+
+pub fn gx_pane_origin_y() -> f32 {
+    GX_GUTTER + GX_TITLEBAR_H
+}
 
 /// One row of the sidebar: a session inside a project.
 pub struct GxSideRow {
@@ -43,6 +68,121 @@ pub struct GxShell {
     pub groups: Vec<GxSideGroup> = Vec.new<GxSideGroup>()
     pub panes: Vec<GxPane> = Vec.new<GxPane>()
     pub sidebar_shown: bool = true
+    /// Whether the sidebar's "⋯" menu is currently open.
+    pub menu_open: bool = false
+    /// Whether the menu offers Settings (the RPC window has a settings page).
+    pub menu_settings: bool = false
+}
+
+/// Actions listed in the sidebar's "⋯" menu.
+@derive(Eq, Copy, Show)
+pub enum GxSideMenuItem {
+    NewSession,
+    CloseSession,
+    Settings,
+}
+
+/// What a point in the sidebar resolves to.
+@derive(Eq, Copy, Show)
+pub enum GxSideHit {
+    None,
+    NewSession,
+    ToggleMenu,
+    Menu { item: GxSideMenuItem },
+    Session { group: u64, row: u64 },
+}
+
+/// Menu entries in draw order; Settings is only offered when the shell has a
+/// settings page to open.
+pub fn gx_sidebar_menu_items(shell: GxShell) -> Vec<GxSideMenuItem> {
+    let items: Vec<GxSideMenuItem> = Vec.new<GxSideMenuItem>()
+    items.push(GxSideMenuItem.NewSession)
+    items.push(GxSideMenuItem.CloseSession)
+    if shell.menu_settings {
+        items.push(GxSideMenuItem.Settings)
+    }
+    items
+}
+
+/// The label drawn on one menu entry.
+pub fn gx_sidebar_menu_label(item: GxSideMenuItem) -> str {
+    match item {
+        .NewSession => "New session",
+        .CloseSession => "Close session",
+        .Settings => "Settings",
+    }
+}
+
+/// Height of the open menu panel for `count` entries.
+pub fn gx_sidebar_menu_height(count: u64) -> f32 {
+    GX_SIDE_MENU_PAD * 2.0 + count.to_f32() * GX_SIDE_MENU_ROW_H
+}
+
+/// Maps a window point to a sidebar target before any scrolling. Clicks outside
+/// the sidebar, on a group heading, or below the last row miss.
+pub fn gx_sidebar_hit(x: f32, y: f32, shell: GxShell) -> GxSideHit {
+    if !shell.sidebar_shown || !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    if x < 0.0 || x >= GX_SIDEBAR_W {
+        return .None
+    }
+    let content_left: f32 = GX_SIDE_PAD_X
+    let content_right: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_X
+    let title_top: f32 = GX_TRAFFIC_TOP
+    if y >= title_top && y < title_top + GX_SIDE_TITLE_H {
+        let btn_top: f32 = title_top + (GX_SIDE_TITLE_H - GX_SIDE_BTN_H) * 0.5
+        if y >= btn_top && y < btn_top + GX_SIDE_BTN_H {
+            let menu_left: f32 = content_right - GX_SIDE_BTN_W
+            if x >= menu_left && x < content_right {
+                return .ToggleMenu
+            }
+            let new_right: f32 = menu_left - GX_SIDE_BTN_GAP
+            let new_left: f32 = new_right - GX_SIDE_BTN_W
+            if x >= new_left && x < new_right {
+                return .NewSession
+            }
+        }
+        return .None
+    }
+    let top: f32 = title_top + GX_SIDE_TITLE_H + GX_SIDE_GAP
+    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
+    let list_top: f32 = if shell.menu_open {
+        let menu_h: f32 = gx_sidebar_menu_height(items.len())
+        if y >= top && y < top + menu_h {
+            let local: f32 = y - (top + GX_SIDE_MENU_PAD)
+            if local >= 0.0 && local < items.len().to_f32() * GX_SIDE_MENU_ROW_H && x >= content_left && x < content_right {
+                let idx: u64 = (local / GX_SIDE_MENU_ROW_H).to_u64()
+                if idx < items.len() {
+                    return .Menu { item: items[idx] }
+                }
+            }
+            return .None
+        }
+        top + menu_h + GX_SIDE_GAP
+    } else {
+        top
+    }
+    let cursor: f32 = list_top
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        if y >= cursor && y < cursor + GX_SIDE_GROUP_HEAD_H {
+            return .None
+        }
+        cursor += GX_SIDE_GROUP_HEAD_H
+        for ri in 0..rows_len {
+            cursor += GX_SIDE_GROUP_GAP
+            if y >= cursor && y < cursor + GX_SIDE_ROW_H {
+                if x >= content_left && x < content_right {
+                    return .Session { group: gi, row: ri }
+                }
+                return .None
+            }
+            cursor += GX_SIDE_ROW_H
+        }
+        cursor += GX_SIDE_GROUP_SPACING
+    }
+    .None
 }
 
 /// The colours the shell paints with, derived from the ui theme so both stay in step.
@@ -147,10 +287,64 @@ priv fn gx_draw_side_group<Msg>(
     }
 }
 
+/// Draws one quiet square icon button in the sidebar title row.
+priv fn gx_draw_side_button<Msg>(mark: u32, label: str, c: GxColors, mut v: ui.View<Msg>) {
+    let st: ui.StyleId = v.style(ui.Style {
+        radius: 6.0,
+        bg: .Some(c.surface),
+        border_w: 1.0,
+        border: .Some(c.border),
+    })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(c.muted),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+        text_align: .Some(.Center),
+    })
+    let key: str = "sidebar_btn_${mark}"
+    v.row(key, ui.Box {
+        style: st,
+        w: .Fixed { pt: GX_SIDE_BTN_W },
+        h: .Fixed { pt: GX_SIDE_BTN_H },
+        align: .Center,
+        justify: .Center,
+    }) { mut v =>
+        let label_key: str = "sidebar_btn_label_${mark}"
+        v.text(label_key, label, ink)
+    }
+}
+
+/// Draws the open "⋯" menu as a quiet panel under the title row.
+priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
+    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
+    let panel: ui.StyleId = v.style(ui.Style {
+        radius: 8.0,
+        bg: .Some(c.surface),
+        border_w: 1.0,
+        border: .Some(c.border),
+        pad: ui.Insets.all(GX_SIDE_MENU_PAD),
+    })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(c.text),
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR),
+        pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+    })
+    let menu_h: f32 = gx_sidebar_menu_height(items.len())
+    v.col("sidebar_menu", ui.Box { style: panel, w: .Fill, h: .Fixed { pt: menu_h }, gap: 0.0 }) { mut v =>
+        for i in 0..items.len() {
+            let item: GxSideMenuItem = items[i]
+            let label: str = gx_sidebar_menu_label(item)
+            let key: str = "sidebar_menu_item_${i}"
+            v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_MENU_ROW_H }, align: .Center }) { mut v =>
+                v.text("sidebar_menu_label_${i}", label, ink)
+            }
+        }
+    }
+}
+
 /// Draws the session sidebar at its fixed 240 pt width.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
     let pad: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets { left: 12.0, top: GX_TRAFFIC_TOP, right: 12.0, bottom: 12.0, specified: true },
+        pad: ui.Insets { left: GX_SIDE_PAD_X, top: GX_TRAFFIC_TOP, right: GX_SIDE_PAD_X, bottom: 12.0, specified: true },
     })
     let title: ui.StyleId = v.style(ui.Style {
         color: .Some(c.text),
@@ -160,14 +354,70 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
         style: pad,
         w: .Fixed { pt: GX_SIDEBAR_W },
         h: .Fill,
-        gap: 10.0,
+        gap: GX_SIDE_GAP,
     }) { mut v =>
-        v.text_box("sidebar_title", "Gexix", .Fill, .Fixed { pt: 20.0 }, title)
-        v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+        v.row("sidebar_title_row", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: GX_SIDE_TITLE_H },
+            align: .Center,
+            justify: .SpaceBetween,
+        }) { mut v =>
+            v.text("sidebar_title", "Gexix", title)
+            v.row("sidebar_actions", ui.Box { gap: GX_SIDE_BTN_GAP, align: .Center }) { mut v =>
+                gx_draw_side_button(1u32, "＋", c, mut v)
+                gx_draw_side_button(2u32, "⋯", c, mut v)
+            }
+        }
+        if shell.menu_open {
+            gx_draw_side_menu(shell, c, mut v)
+        }
+        v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: GX_SIDE_GROUP_SPACING }) { mut v =>
             for gi in 0..shell.groups.len() {
                 gx_draw_side_group(gi, shell.groups[gi], c, mut v)
             }
         }
+    }
+}
+
+/// Marks one row as the only selection, syncs the title bar, and returns its id.
+pub fn gx_shell_select(mut shell: GxShell, group: u64, row: u64) -> str {
+    if group >= shell.groups.len() {
+        return ""
+    }
+    if row >= shell.groups[group].rows.len() {
+        return ""
+    }
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            shell.groups[gi].rows[ri].selected = gi == group && ri == row
+        }
+    }
+    gx_shell_sync_pane_title(mut shell)
+    shell.groups[group].rows[row].id.clone()
+}
+
+/// Copies the selected row title into the first pane's title bar.
+pub fn gx_shell_sync_pane_title(mut shell: GxShell) {
+    if shell.panes.len() == 0u64 {
+        return
+    }
+    let title: str = gx_selected_title(shell)
+    if title.len > 0u64 {
+        shell.panes[0u64].title = title
+    }
+}
+
+/// Drops the selection and gives the pane a fresh-session title.
+pub fn gx_shell_clear_selection(mut shell: GxShell) {
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            shell.groups[gi].rows[ri].selected = false
+        }
+    }
+    if shell.panes.len() > 0u64 {
+        shell.panes[0u64].title = "New session"
     }
 }
 
