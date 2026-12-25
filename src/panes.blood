@@ -499,3 +499,148 @@ priv fn gx_layout_restore(saved: GxSavedLayout) -> Option<GxLayout> {
     }
     .Some(l)
 }
+
+/// Where a dragged title bar was dropped relative to the other pane.
+@derive(Eq, Copy, Show)
+pub enum GxDropZone {
+    /// Left half of the other pane: the dragged pane takes the left column.
+    Left,
+    /// Right half: the dragged pane takes the right column.
+    Right,
+    /// Top half: the dragged pane stacks on top.
+    Top,
+    /// Bottom half: the dragged pane stacks below.
+    Bottom,
+    /// Middle: the two panes trade places in the current direction.
+    Center,
+}
+
+/// The inner index pair of a two-leaf root split, or `.None` for any other shape.
+priv fn gx_layout_root_pair(l: GxLayout) -> Option<(u64, u64)> {
+    if l.root >= l.nodes.len() {
+        return .None
+    }
+    let root: GxPaneNode = l.nodes[l.root]
+    if root.leaf {
+        return .None
+    }
+    if root.first >= l.nodes.len() || root.second >= l.nodes.len() {
+        return .None
+    }
+    let a: GxPaneNode = l.nodes[root.first]
+    let b: GxPaneNode = l.nodes[root.second]
+    if !a.leaf || !b.leaf {
+        return .None
+    }
+    .Some((root.first, root.second))
+}
+
+/// Which zone a canvas point falls in on the pane `target_id`: the nearest
+/// edge wins while it is within 30% of the pane, otherwise the center.
+priv fn gx_layout_drop_zone(l: GxLayout, w: f32, h: f32, target_id: u64, x: f32, y: f32) -> Option<GxDropZone> {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    let rects: Vec<GxPaneRect> = gx_layout_rects(l, w, h)
+    for i in 0..rects.len() {
+        let r: GxPaneRect = rects[i]
+        if r.id != target_id || r.w <= 0.0 || r.h <= 0.0 {
+            continue
+        }
+        if x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h {
+            return .None
+        }
+        let fx: f32 = (x - r.x) / r.w
+        let fy: f32 = (y - r.y) / r.h
+        let dl: f32 = fx
+        let dr: f32 = 1.0 - fx
+        let dt: f32 = fy
+        let db: f32 = 1.0 - fy
+        let best: f32 = dl
+        let zone: GxDropZone = .Left
+        if dr < best {
+            best = dr
+            zone = .Right
+        }
+        if dt < best {
+            best = dt
+            zone = .Top
+        }
+        if db < best {
+            best = db
+            zone = .Bottom
+        }
+        if best > 0.3 {
+            return .Some(.Center)
+        }
+        return .Some(zone)
+    }
+    .None
+}
+
+/// Moves the pane `moved_id` around its sibling `target_id` per `zone`: the
+/// root split may flip direction or order. The dragged pane takes focus. In the
+/// same direction the slot widths stay where they were; a direction change
+/// starts from an even split.
+priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxDropZone) -> bool {
+    if moved_id == target_id {
+        return false
+    }
+    match gx_layout_root_pair(l) {
+        .Some(pair) => {
+            let (first_idx, second_idx) = pair
+            let a: GxPaneNode = l.nodes[first_idx].clone()
+            let b: GxPaneNode = l.nodes[second_idx].clone()
+            let moved_idx: u64 = if a.id == moved_id {
+                first_idx
+            } else if b.id == moved_id {
+                second_idx
+            } else {
+                return false
+            }
+            let sibling_id: u64 = if a.id == moved_id { b.id } else { a.id }
+            if sibling_id != target_id {
+                return false
+            }
+            let root_idx: u64 = l.root
+            let old_axis: GxPaneAxis = l.nodes[root_idx].axis
+            let old_ratio: f32 = l.nodes[root_idx].ratio
+            let old_first_id: u64 = a.id
+            let moved_first: bool = match zone {
+                .Left => true,
+                .Right => false,
+                .Top => true,
+                .Bottom => false,
+                .Center => old_first_id != moved_id,
+            }
+            let new_axis: GxPaneAxis = match zone {
+                .Left | .Right => .Row,
+                .Top | .Bottom => .Col,
+                .Center => old_axis,
+            }
+            let axis_changed: bool = if new_axis is GxPaneAxis.Row { old_axis is GxPaneAxis.Col } else { old_axis is GxPaneAxis.Row }
+            // Same direction: the slot widths stay put and only the panes trade
+            // places. A direction change starts from an even split.
+            let ratio: f32 = if axis_changed { 0.5 } else { old_ratio }
+            let target_idx: u64 = if moved_idx == first_idx { second_idx } else { first_idx }
+            l.nodes[root_idx].axis = new_axis
+            l.nodes[root_idx].ratio = ratio
+            l.nodes[root_idx].first = if moved_first { moved_idx } else { target_idx }
+            l.nodes[root_idx].second = if moved_first { target_idx } else { moved_idx }
+            l.focused = moved_id
+            true
+        }
+        .None => false,
+    }
+}
+
+/// The one-line status shown while a dragged title bar hovers a drop zone.
+priv fn gx_drop_hint(zone: GxDropZone) -> str {
+    match zone {
+        .Left => "drop: left",
+        .Right => "drop: right",
+        .Top => "drop: above",
+        .Bottom => "drop: below",
+        .Center => "drop: swap",
+    }
+}

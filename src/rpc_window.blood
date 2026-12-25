@@ -412,6 +412,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let open: bool = true
     // True while the pointer holds the divider between two panes.
     let dragging: bool = false
+    // Leaf id of the pane whose title bar is being dragged; 0 when none.
+    let drag_pane: u64 = 0u64
 
     if opts.prompt.len > 0u64 {
         app.transcript.push_user(opts.prompt.clone())
@@ -619,6 +621,74 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 dirty = true
                 continue
             }
+            // A drag that starts on a pane's title bar moves that pane: dropped
+            // on another pane's edge it re-snaps there, dropped on its middle it
+            // trades places.
+            if ev.kind == ui.engine.EV_DOWN && drag_pane == 0u64 && gx_layout_count(app.layout) == 2u64 && !app.layout.zoomed && ui.engine.button_from_mods(ev.mods) is .Left {
+                let tx_pt: f32 = ev.a.to_f32() / 16.0
+                let ty_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let tx: f32 = tx_pt - side_w - GX_GUTTER
+                let ty: f32 = ty_pt - GX_GUTTER
+                let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, app.canvas_w, app.canvas_h)
+                for i in 0..rects.len() {
+                    let r: GxPaneRect = rects[i]
+                    if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + GX_TITLEBAR_H {
+                        drag_pane = r.id
+                        app.status = "drag onto the other pane to move it"
+                        dirty = true
+                    }
+                }
+                if drag_pane != 0u64 {
+                    continue
+                }
+            }
+            if drag_pane != 0u64 && ev.kind == ui.engine.EV_MOVE {
+                let mx_pt: f32 = ev.a.to_f32() / 16.0
+                let my_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let mx: f32 = mx_pt - side_w - GX_GUTTER
+                let my: f32 = my_pt - GX_GUTTER
+                match gx_layout_hit(app.layout, app.canvas_w, app.canvas_h, mx, my) {
+                    .Some(under) => {
+                        if under != drag_pane {
+                            match gx_layout_drop_zone(app.layout, app.canvas_w, app.canvas_h, under, mx, my) {
+                                .Some(zone) => app.status = gx_drop_hint(zone),
+                                .None => {},
+                            }
+                        }
+                    }
+                    .None => {},
+                }
+                dirty = true
+                continue
+            }
+            if ev.kind == ui.engine.EV_UP && drag_pane != 0u64 {
+                let ux_pt: f32 = ev.a.to_f32() / 16.0
+                let uy_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let ux: f32 = ux_pt - side_w - GX_GUTTER
+                let uy: f32 = uy_pt - GX_GUTTER
+                let moved: u64 = drag_pane
+                drag_pane = 0u64
+                match gx_layout_hit(app.layout, app.canvas_w, app.canvas_h, ux, uy) {
+                    .Some(under) => {
+                        if under != moved {
+                            match gx_layout_drop_zone(app.layout, app.canvas_w, app.canvas_h, under, ux, uy) {
+                                .Some(zone) => {
+                                    if gx_layout_drop(mut app.layout, moved, under, zone) {
+                                        app.status = "pane moved"
+                                    }
+                                }
+                                .None => {},
+                            }
+                        }
+                    }
+                    .None => {},
+                }
+                dirty = true
+                continue
+            }
             // Pane shortcuts: Cmd+D splits right (Cmd+Shift+D down), Cmd+W closes
             // the focused pane, Cmd+[ / Cmd+] move focus, Cmd+Shift+Return zooms.
             if ev.kind == ui.engine.EV_KEY && cmd {
@@ -652,6 +722,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     if gx_layout_count(app.layout) == 2u64 {
                         let closing: u64 = app.layout.focused
                         dragging = false
+                        drag_pane = 0u64
                         gx_rpc_swap_sides(mut app)
                         let (rpc_next, behind_dead) = gx_slot_swap(move rpc, move behind)
                         rpc = rpc_next

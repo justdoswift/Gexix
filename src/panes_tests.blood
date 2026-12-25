@@ -349,3 +349,105 @@ test "restoring an unsplit layout yields nothing to rebuild" {
     let s: GxSavedLayout = GxSavedLayout.defaults()
     assert gx_layout_restore(s) is Option.None
 }
+
+test "dropping a title bar on the other pane's right moves it to the right slot" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    let _ = gx_layout_set_ratio(mut l, 0.3)
+    // a is first (left), b is second (right) and focused. Drag b onto a's left.
+    assert gx_layout_drop(mut l, 2u64, 1u64, .Left)
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 2u64
+    // b now takes the left slot with the same width the left slot had.
+    assert rs[0u64].id == 2u64
+    assert rs[1u64].id == 1u64
+    assert gx_layout_axis(l) is GxPaneAxis.Row
+    assert rs[0u64].w == (1000.0 - GX_PANE_GAP) * 0.3
+    // The dragged pane takes focus.
+    assert l.focused == 2u64
+    // And back: drag a (now on the right) onto b's left slot.
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Left)
+    let back: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert back[0u64].id == 1u64 && back[1u64].id == 2u64
+    // The slot widths follow the slots: the left one is still the narrow one.
+    assert back[0u64].w == (1000.0 - GX_PANE_GAP) * 0.3
+    assert l.focused == 1u64
+}
+
+test "dropping below or above flips the split to stacked and evens it out" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    let _ = gx_layout_set_ratio(mut l, 0.25)
+    // Drag a onto b's bottom half: stacked, b on top and a below.
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Bottom)
+    assert gx_layout_axis(l) is GxPaneAxis.Col
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs[0u64].id == 2u64 && rs[1u64].id == 1u64
+    assert rs[0u64].y == 0.0 && rs[1u64].y >= rs[0u64].y + rs[0u64].h
+    // The direction change starts from an even split.
+    assert rs[0u64].h == (600.0 - GX_PANE_GAP) * 0.5
+    // Drag a onto b's top half: a moves above, same direction so the ratio stays.
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Top)
+    let up: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert up[0u64].id == 1u64 && up[1u64].id == 2u64
+    assert up[0u64].h == (600.0 - GX_PANE_GAP) * 0.5
+}
+
+test "dropping on the center swaps the panes without changing direction" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Col)
+    let _ = gx_layout_set_ratio(mut l, 0.7)
+    // a is first (top), b second (bottom). Swap from the top.
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Center)
+    assert gx_layout_axis(l) is GxPaneAxis.Col
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs[0u64].id == 2u64 && rs[1u64].id == 1u64
+    // Sizes stay with the slots: the top one still takes 70%.
+    assert rs[0u64].h == (600.0 - GX_PANE_GAP) * 0.7
+    // A second center drop from the other pane swaps back.
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Center)
+    let rs2: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs2[0u64].id == 1u64 && rs2[1u64].id == 2u64
+}
+
+test "a drop needs two panes and the dragged id must be one of them" {
+    let one: GxLayout = gx_layout_single("solo")
+    assert !gx_layout_drop(mut one, 1u64, 1u64, .Right)
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    // Moving a pane onto itself, or moving an id that is not in the tree, is refused.
+    assert !gx_layout_drop(mut l, 1u64, 1u64, .Left)
+    assert !gx_layout_drop(mut l, 7u64, 1u64, .Left)
+    assert !gx_layout_drop(mut l, 1u64, 9u64, .Left)
+}
+
+test "the drop zone is the nearest edge within 30 percent, else the center" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    // Right pane covers x 504..1000, y 0..600.
+    let near_left: GxDropZone = gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 515.0, 300.0) ?? .Center
+    let near_right: GxDropZone = gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 990.0, 300.0) ?? .Center
+    let near_top: GxDropZone = gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 750.0, 20.0) ?? .Center
+    let near_bottom: GxDropZone = gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 750.0, 580.0) ?? .Center
+    assert near_left is GxDropZone.Left
+    assert near_right is GxDropZone.Right
+    assert near_top is GxDropZone.Top
+    assert near_bottom is GxDropZone.Bottom
+    match gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 750.0, 300.0) {
+        .Some(z) => assert z is GxDropZone.Center,
+        .None => assert false,
+    }
+    // Points outside the pane and unknown ids give no zone.
+    assert gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 100.0, 300.0) is Option.None
+    assert gx_layout_drop_zone(l, 1000.0, 600.0, 9u64, 750.0, 300.0) is Option.None
+    let nan: f32 = 0.0 / 0.0
+    assert gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, nan, 300.0) is Option.None
+}
+
+test "drop hints name the zone for the status line" {
+    assert gx_drop_hint(.Left) == "drop: left"
+    assert gx_drop_hint(.Right) == "drop: right"
+    assert gx_drop_hint(.Top) == "drop: above"
+    assert gx_drop_hint(.Bottom) == "drop: below"
+    assert gx_drop_hint(.Center) == "drop: swap"
+}
