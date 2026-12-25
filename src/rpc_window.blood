@@ -395,6 +395,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 },
     )
     let open: bool = true
+    // True while the pointer holds the divider between two panes.
+    let dragging: bool = false
 
     if opts.prompt.len > 0u64 {
         app.transcript.push_user(opts.prompt.clone())
@@ -567,6 +569,41 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 }
                 continue
             }
+            // Dragging the divider between two panes resizes them. Pointer
+            // coordinates are 1/16 pt window units; the canvas starts below the
+            // sidebar and inside the gutter.
+            if ev.kind == ui.engine.EV_DOWN && gx_layout_count(app.layout) == 2u64 && !app.layout.zoomed {
+                let dx_pt: f32 = ev.a.to_f32() / 16.0
+                let dy_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let cx: f32 = dx_pt - side_w - GX_GUTTER
+                let cy: f32 = dy_pt - GX_GUTTER
+                if ui.engine.button_from_mods(ev.mods) is .Left && gx_layout_divider_hit(app.layout, app.canvas_w, app.canvas_h, cx, cy, 4.0) {
+                    dragging = true
+                    dirty = true
+                    continue
+                }
+            }
+            if dragging && ev.kind == ui.engine.EV_MOVE {
+                let mx_pt: f32 = ev.a.to_f32() / 16.0
+                let my_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let cx: f32 = mx_pt - side_w - GX_GUTTER
+                let cy: f32 = my_pt - GX_GUTTER
+                match gx_layout_drag_ratio(app.layout, app.canvas_w, app.canvas_h, cx, cy) {
+                    .Some(r) => {
+                        let _ = gx_layout_set_ratio(mut app.layout, r)
+                        dirty = true
+                    }
+                    .None => {},
+                }
+                continue
+            }
+            if ev.kind == ui.engine.EV_UP && dragging {
+                dragging = false
+                dirty = true
+                continue
+            }
             // Pane shortcuts: Cmd+D splits right (Cmd+Shift+D down), Cmd+W closes
             // the focused pane, Cmd+[ / Cmd+] move focus, Cmd+Shift+Return zooms.
             if ev.kind == ui.engine.EV_KEY && cmd {
@@ -599,6 +636,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     // Cmd+W closes the focused pane, keeping the other one.
                     if gx_layout_count(app.layout) == 2u64 {
                         let closing: u64 = app.layout.focused
+                        dragging = false
                         gx_rpc_swap_sides(mut app)
                         let (rpc_next, behind_dead) = gx_slot_swap(move rpc, move behind)
                         rpc = rpc_next

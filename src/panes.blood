@@ -361,3 +361,93 @@ pub fn gx_layout_axis(l: GxLayout) -> GxPaneAxis {
     }
     .Row
 }
+
+/// Index of the root split when the layout shows two panes side by side or
+/// stacked; `.None` for a single pane or a zoomed layout, which have no divider.
+priv fn gx_layout_divider_node(l: GxLayout) -> Option<u64> {
+    if l.zoomed || l.root >= l.nodes.len() {
+        return .None
+    }
+    let n: GxPaneNode = l.nodes[l.root]
+    if n.leaf {
+        return .None
+    }
+    .Some(l.root)
+}
+
+/// The gap rectangle between the two root children on a `w` x `h` canvas.
+priv fn gx_layout_divider_rect(l: GxLayout, w: f32, h: f32) -> Option<GxPaneRect> {
+    if w <= 0.0 || h <= 0.0 || !std.f32.is_finite(w) || !std.f32.is_finite(h) {
+        return .None
+    }
+    match gx_layout_divider_node(l) {
+        .Some(at) => {
+            let n: GxPaneNode = l.nodes[at]
+            let ratio: f32 = gx_pane_clamp_ratio(n.ratio)
+            if n.axis is GxPaneAxis.Row {
+                let usable: f32 = w - GX_PANE_GAP
+                if usable <= 0.0 {
+                    return .None
+                }
+                .Some(GxPaneRect { id: 0u64, title: "", x: usable * ratio, y: 0.0, w: GX_PANE_GAP, h: h })
+            } else {
+                let usable: f32 = h - GX_PANE_GAP
+                if usable <= 0.0 {
+                    return .None
+                }
+                .Some(GxPaneRect { id: 0u64, title: "", x: 0.0, y: usable * ratio, w: w, h: GX_PANE_GAP })
+            }
+        }
+        .None => .None,
+    }
+}
+
+/// Whether a canvas point lands on the divider, with `slop` points of extra
+/// grab room on every side.
+priv fn gx_layout_divider_hit(l: GxLayout, w: f32, h: f32, x: f32, y: f32, slop: f32) -> bool {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return false
+    }
+    match gx_layout_divider_rect(l, w, h) {
+        .Some(r) => x >= r.x - slop && x <= r.x + r.w + slop && y >= r.y - slop && y <= r.y + r.h + slop,
+        .None => false,
+    }
+}
+
+/// The ratio the divider would take with the pointer at canvas point `x`, `y`.
+/// Clamped so neither child collapses.
+priv fn gx_layout_drag_ratio(l: GxLayout, w: f32, h: f32, x: f32, y: f32) -> Option<f32> {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    match gx_layout_divider_node(l) {
+        .Some(at) => {
+            let n: GxPaneNode = l.nodes[at]
+            if n.axis is GxPaneAxis.Row {
+                let usable: f32 = w - GX_PANE_GAP
+                if usable <= 0.0 {
+                    return .None
+                }
+                .Some(gx_pane_clamp_ratio(x / usable))
+            } else {
+                let usable: f32 = h - GX_PANE_GAP
+                if usable <= 0.0 {
+                    return .None
+                }
+                .Some(gx_pane_clamp_ratio(y / usable))
+            }
+        }
+        .None => .None,
+    }
+}
+
+/// Sets the root split's ratio; false when there is no divider to move.
+priv fn gx_layout_set_ratio(mut l: GxLayout, ratio: f32) -> bool {
+    match gx_layout_divider_node(l) {
+        .Some(at) => {
+            l.nodes[at].ratio = gx_pane_clamp_ratio(ratio)
+            true
+        }
+        .None => false,
+    }
+}

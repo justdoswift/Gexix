@@ -185,3 +185,94 @@ test "splits keep both children visible even with a hostile ratio" {
     let rs3: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
     assert rs3[0u64].w == (1000.0 - GX_PANE_GAP) * 0.5
 }
+
+test "the divider sits in the gap between the two children" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    // 1000 wide: usable 992, half 496, so the gap is 496..504.
+    match gx_layout_divider_rect(l, 1000.0, 600.0) {
+        .Some(r) => {
+            assert r.x == 496.0 && r.w == GX_PANE_GAP && r.y == 0.0 && r.h == 600.0
+        }
+        .None => assert false,
+    }
+    let c: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut c, .Col)
+    // 600 tall: usable 592, half 296, so the gap is 296..304.
+    match gx_layout_divider_rect(c, 1000.0, 600.0) {
+        .Some(r) => {
+            assert r.y == 296.0 && r.h == GX_PANE_GAP && r.x == 0.0 && r.w == 1000.0
+        }
+        .None => assert false,
+    }
+}
+
+test "a single pane or a zoomed split has no divider" {
+    let one: GxLayout = gx_layout_single("solo")
+    assert gx_layout_divider_rect(one, 1000.0, 600.0) is Option.None
+    assert !gx_layout_divider_hit(one, 1000.0, 600.0, 500.0, 300.0, 4.0)
+    assert gx_layout_drag_ratio(one, 1000.0, 600.0, 500.0, 300.0) is Option.None
+    assert !gx_layout_set_ratio(mut one, 0.3)
+    let z: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut z, .Row)
+    let _ = gx_layout_toggle_zoom(mut z)
+    assert gx_layout_divider_rect(z, 1000.0, 600.0) is Option.None
+    assert !gx_layout_set_ratio(mut z, 0.3)
+}
+
+test "the divider grabs inside the gap and a little around it" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    assert gx_layout_divider_hit(l, 1000.0, 600.0, 500.0, 300.0, 4.0)
+    assert gx_layout_divider_hit(l, 1000.0, 600.0, 493.0, 10.0, 4.0)
+    // Beyond the slop the cards win, not the divider.
+    assert !gx_layout_divider_hit(l, 1000.0, 600.0, 480.0, 300.0, 4.0)
+    assert !gx_layout_divider_hit(l, 1000.0, 600.0, 520.0, 300.0, 4.0)
+    // Above or below the canvas there is nothing to grab.
+    assert !gx_layout_divider_hit(l, 1000.0, 600.0, 500.0, -10.0, 4.0)
+    assert !gx_layout_divider_hit(l, 1000.0, 600.0, 500.0, 610.0, 4.0)
+    let nan: f32 = 0.0 / 0.0
+    assert !gx_layout_divider_hit(l, 1000.0, 600.0, nan, 300.0, 4.0)
+}
+
+test "dragging the divider sets the ratio and clamps at both ends" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    match gx_layout_drag_ratio(l, 1000.0, 600.0, 744.0, 100.0) {
+        .Some(r) => {
+            // 744 / 992 = 0.75.
+            assert r == 0.75
+        }
+        .None => assert false,
+    }
+    // Past either end the split keeps a 15% minimum for each side.
+    let low: f32 = gx_layout_drag_ratio(l, 1000.0, 600.0, -50.0, 100.0) ?? 0.0
+    let high: f32 = gx_layout_drag_ratio(l, 1000.0, 600.0, 5000.0, 100.0) ?? 0.0
+    assert low == 0.15
+    assert high == 0.85
+    // Column splits follow the pointer's y.
+    let c: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut c, .Col)
+    let quarter: f32 = gx_layout_drag_ratio(c, 1000.0, 600.0, 10.0, 148.0) ?? 0.0
+    assert quarter == 0.25
+    let nan: f32 = 0.0 / 0.0
+    assert gx_layout_drag_ratio(l, 1000.0, 600.0, nan, 0.0) is Option.None
+}
+
+test "setting the ratio redraws the cards at the new share" {
+    let l: GxLayout = gx_layout_single("a")
+    let _ = gx_layout_split(mut l, .Row)
+    assert gx_layout_set_ratio(mut l, 0.25)
+    let rs: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+    assert rs.len() == 2u64
+    assert rs[0u64].w == (1000.0 - GX_PANE_GAP) * 0.25
+    assert rs[1u64].w == (1000.0 - GX_PANE_GAP) * 0.75
+    // A hostile ratio is clamped on the way in.
+    assert gx_layout_set_ratio(mut l, 5.0)
+    assert l.nodes[l.root].ratio == 0.85
+    // The divider follows the first child's new width.
+    match gx_layout_divider_rect(l, 1000.0, 600.0) {
+        .Some(r) => assert r.x == (1000.0 - GX_PANE_GAP) * 0.85,
+        .None => assert false,
+    }
+}
