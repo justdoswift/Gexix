@@ -1,0 +1,148 @@
+/// Rendering of the split RPC window: two cards side by side, stacked, or zoomed.
+namespace gexix
+
+/// Full key path of a widget below the shell's root, main row and canvas.
+priv fn gx_split_key(name: str) -> ui.Id {
+    ui.key("gexix_root").child("gexix_main").child("canvas").child(name)
+}
+
+/// Key of the container the split cards sit in, named after the split direction.
+priv fn gx_split_container(axis: GxPaneAxis) -> str {
+    if axis is GxPaneAxis.Row { "pane_split_row" } else { "pane_split_col" }
+}
+
+/// Rect of one split card on the canvas.
+priv fn gx_split_card_rect(scene: ui.Scene<u8>, axis: GxPaneAxis, card: str) -> Option<ui.Rect> {
+    let canvas: ui.Id = ui.key("gexix_root").child("gexix_main").child("canvas")
+    scene.rect_of(canvas.child(gx_split_container(axis)).child(card))
+}
+
+/// Rect of one split card's title bar.
+priv fn gx_split_titlebar_rect(scene: ui.Scene<u8>, axis: GxPaneAxis, card: str, titlebar: str) -> Option<ui.Rect> {
+    let canvas: ui.Id = ui.key("gexix_root").child("gexix_main").child("canvas")
+    scene.rect_of(canvas.child(gx_split_container(axis)).child(card).child(titlebar))
+}
+
+/// An app with a two-pane layout: the focused pane is the new right/bottom one,
+/// the other pane keeps the transcript it was handed. The canvas matches the
+/// shell's own: a 900x700 viewport minus the 240 pt sidebar and 10 pt gutters.
+priv fn gx_split_app(axis: GxPaneAxis) -> GxRpcApp {
+    let app: GxRpcApp = GxRpcApp {}
+    app.layout = gx_layout_single("left")
+    let fresh: u64 = gx_layout_split(mut app.layout, axis)
+    let _ = fresh
+    app.canvas_w = 640.0
+    app.canvas_h = 680.0
+    app.behind.transcript.push_user("question in the other pane")
+    app
+}
+
+test "a row split draws two cards side by side with their own titles" {
+    let app: GxRpcApp = gx_split_app(.Row)
+    assert gx_layout_count(app.layout) == 2u64
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(4096u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let first: Option<ui.Rect> = gx_split_card_rect(scene, .Row, "pane_card_1")
+    let second: Option<ui.Rect> = gx_split_card_rect(scene, .Row, "pane_card_2")
+    let first_title: Option<ui.Rect> = gx_split_titlebar_rect(scene, .Row, "pane_card_1", "titlebar_1")
+    let second_title: Option<ui.Rect> = gx_split_titlebar_rect(scene, .Row, "pane_card_2", "titlebar_2")
+    scene.close()
+    match first {
+        .Some(a) => match second {
+            .Some(b) => {
+                assert a.w > 0.0 && b.w > 0.0
+                // Side by side: the second card starts at or after the first ends.
+                assert b.x >= a.x + a.w
+                // Both cards share the same top and height, and split the room evenly.
+                assert a.y == b.y
+                assert a.h == b.h
+                assert a.w == b.w
+            }
+            .None => assert false,
+        },
+        .None => assert false,
+    }
+    // Each card keeps its own title bar and the two never overlap.
+    match first_title {
+        .Some(ta) => match second_title {
+            .Some(tb) => {
+                assert ta.h > 0.0 && tb.h > 0.0
+                assert tb.x >= ta.x + ta.w
+            }
+            .None => assert false,
+        },
+        .None => assert false,
+    }
+}
+
+test "a column split stacks the two cards" {
+    let app: GxRpcApp = gx_split_app(.Col)
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(4096u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let first: Option<ui.Rect> = gx_split_card_rect(scene, .Col, "pane_card_1")
+    let second: Option<ui.Rect> = gx_split_card_rect(scene, .Col, "pane_card_2")
+    let second_title: Option<ui.Rect> = gx_split_titlebar_rect(scene, .Col, "pane_card_2", "titlebar_2")
+    scene.close()
+    match first {
+        .Some(a) => match second {
+            .Some(b) => {
+                assert a.h > 0.0 && b.h > 0.0
+                // Stacked: the second card starts at or below where the first ends.
+                assert b.y >= a.y + a.h
+                assert a.x == b.x && a.w == b.w
+                assert a.h == b.h
+            }
+            .None => assert false,
+        },
+        .None => assert false,
+    }
+    match second_title {
+        .Some(_) => {},
+        .None => assert false,
+    }
+}
+
+test "a zoomed split shows only the focused card" {
+    let app: GxRpcApp = gx_split_app(.Row)
+    assert gx_layout_toggle_zoom(mut app.layout)
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(4096u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let split_card: Option<ui.Rect> = gx_split_card_rect(scene, .Row, "pane_card_2")
+    let single_card: Option<ui.Rect> = scene.rect_of(gx_split_key("pane_card"))
+    scene.close()
+    // Zoom falls back to the single-card shell: no second card is drawn.
+    match split_card {
+        .Some(_) => assert false,
+        .None => {},
+    }
+    match single_card {
+        .Some(r) => assert r.w > 0.0 && r.h > 0.0,
+        .None => assert false,
+    }
+}
+
+test "a single-pane app draws the unchanged single-card shell" {
+    let app: GxRpcApp = GxRpcApp {}
+    app.layout = gx_layout_single("solo")
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(4096u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let single_card: Option<ui.Rect> = scene.rect_of(gx_split_key("pane_card"))
+    let second: Option<ui.Rect> = gx_split_card_rect(scene, .Row, "pane_card_2")
+    scene.close()
+    match single_card {
+        .Some(r) => assert r.w > 0.0 && r.h > 0.0,
+        .None => assert false,
+    }
+    match second {
+        .Some(_) => assert false,
+        .None => {},
+    }
+}

@@ -1,6 +1,13 @@
 /// Draws a transcript inside the shell: one block per message, role above body.
 namespace gexix
 
+/// State of the pane that is not focused: its own conversation and draft.
+pub struct GxBehindPane {
+    pub transcript: GxTranscript = GxTranscript {},
+    pub composer: GxComposer = GxComposer {},
+    pub status: str = "",
+}
+
 /// What the RPC-mode window draws.
 pub struct GxRpcApp {
     pub shell: GxShell = GxShell {},
@@ -18,6 +25,13 @@ pub struct GxRpcApp {
     pub app_state: GxAppState = GxAppState.defaults(),
     /// Where `app_state` is saved.
     pub state_path: str = "",
+    /// Pane split layout; starts as a single pane.
+    pub layout: GxLayout = GxLayout {},
+    /// The other pane's conversation while two panes are shown.
+    pub behind: GxBehindPane = GxBehindPane {},
+    /// Canvas size in points (window minus sidebar and gutters) for pane rects.
+    pub canvas_w: f32 = 0.0,
+    pub canvas_h: f32 = 0.0,
 }
 
 /// The label a message block starts with.
@@ -84,23 +98,25 @@ priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId,
     }
 }
 
-/// Draws the agent's plan checklist above the composer.
-priv fn gx_checklist_panel(app: GxRpcApp, head_st: ui.StyleId, body_st: ui.StyleId, dim_st: ui.StyleId, mut v: ui.View<u8>) {
-    let count: u64 = app.transcript.checklist.len()
+/// Draws the agent's plan checklist above the composer. `base` keeps widget
+/// keys apart when two panes draw checklists at once.
+priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.StyleId, body_st: ui.StyleId, dim_st: ui.StyleId, mut v: ui.View<u8>) {
+    let count: u64 = checklist.len()
     if count == 0u64 {
         return
     }
     let done: u64 = 0u64
     for i in 0..count {
-        let it: GxCheckItem = app.transcript.checklist[i].clone()
+        let it: GxCheckItem = checklist[i].clone()
         if it.status == "completed" {
             done += 1u64
         }
     }
-    v.col("checklist", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-        v.text("checklist_title", "计划 ${done}/${count}", head_st)
+    let suf: str = if base == 0u64 { "" } else { "_b${base}" }
+    v.col("checklist${suf}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.text("checklist_title${suf}", "计划 ${done}/${count}", head_st)
         for i in 0..count {
-            let it: GxCheckItem = app.transcript.checklist[i].clone()
+            let it: GxCheckItem = checklist[i].clone()
             let mark: str = if it.status == "completed" {
                 "✓"
             } else if it.status == "in_progress" {
@@ -109,7 +125,7 @@ priv fn gx_checklist_panel(app: GxRpcApp, head_st: ui.StyleId, body_st: ui.Style
                 "○"
             }
             let ink: ui.StyleId = if it.status == "completed" { dim_st } else { body_st }
-            v.text("check_item_${i}", "${mark} ${it.text}", ink)
+            v.text("check_item_${base + i}", "${mark} ${it.text}", ink)
         }
     }
 }
@@ -146,11 +162,20 @@ priv fn gx_message_block(
     }
 }
 
-/// The scrolling body: one block per message plus the prompt line.
-priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
-    let colors: GxColors = app.colors
+/// Draws one pane's transcript, plan and composer. `base` is 0 for the first
+/// pane and a non-zero offset for the second so both cards keep distinct keys.
+priv fn gx_render_transcript(
+    colors: GxColors,
+    shell: GxShell,
+    transcript: GxTranscript,
+    composer: GxComposer,
+    status: str,
+    base: u64,
+    mut v: ui.View<u8>,
+) {
+    let suf: str = if base == 0u64 { "" } else { "_b${base}" }
     let pad: ui.Insets = ui.Insets.all(16.0)
-    v.col("transcript", ui.Box { style: v.style(ui.Style { pad: pad }), w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+    v.col("transcript${suf}", ui.Box { style: v.style(ui.Style { pad: pad }), w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
         let head_st: ui.StyleId = v.style(ui.Style {
             color: .Some(colors.muted),
             font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD),
@@ -172,32 +197,32 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
             font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD),
         })
         // The conversation scrolls; the prompt line stays pinned below it.
-        if app.transcript.messages.len() == 0u64 {
-            v.col("empty_state", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
-                v.text("empty_title", "开始新的对话", title_st)
-                v.text("empty_hint", "在下方输入消息，回车发送", dim_st)
+        if transcript.messages.len() == 0u64 {
+            v.col("empty_state${suf}", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+                v.text("empty_title${suf}", "开始新的对话", title_st)
+                v.text("empty_hint${suf}", "在下方输入消息，回车发送", dim_st)
             }
         } else {
-            v.scroll("transcript_scroll", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
-                let msg_count: u64 = app.transcript.messages.len()
+            v.scroll("transcript_scroll${suf}", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
+                let msg_count: u64 = transcript.messages.len()
                 for i in 0..msg_count {
-                    gx_message_block(app.transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, i, mut v)
-                    for k in 0..app.transcript.tools.len() {
-                        let tool: GxToolCall = app.transcript.tools[k].clone()
+                    gx_message_block(transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, base + i, mut v)
+                    for k in 0..transcript.tools.len() {
+                        let tool: GxToolCall = transcript.tools[k].clone()
                         if tool.after == i + 1u64 {
-                            gx_tool_block(tool, head_st, dim_st, k, mut v)
+                            gx_tool_block(tool, head_st, dim_st, base + k, mut v)
                         }
                     }
                 }
-                for k in 0..app.transcript.tools.len() {
-                    let tool: GxToolCall = app.transcript.tools[k].clone()
+                for k in 0..transcript.tools.len() {
+                    let tool: GxToolCall = transcript.tools[k].clone()
                     if tool.after == 0u64 || tool.after > msg_count {
-                        gx_tool_block(tool, head_st, dim_st, k, mut v)
+                        gx_tool_block(tool, head_st, dim_st, base + k, mut v)
                     }
                 }
             }
         }
-        gx_checklist_panel(app, head_st, body_st, dim_st, mut v)
+        gx_checklist_panel(transcript.checklist, base, head_st, body_st, dim_st, mut v)
         // The composer sits in a quiet bordered field above the pane bottom.
         let field_st: ui.StyleId = v.style(ui.Style {
             bg: .Some(colors.bg),
@@ -206,23 +231,23 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
             border: .Some(colors.border),
             pad: ui.Insets { left: 12.0, top: 9.0, right: 12.0, bottom: 9.0, specified: true },
         })
-        v.col("composer", ui.Box { style: field_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            let draft: str = app.composer.draft.clone()
-            if app.composer.attachments.len() > 0u64 {
+        v.col("composer${suf}", ui.Box { style: field_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            let draft: str = composer.draft.clone()
+            if composer.attachments.len() > 0u64 {
                 let names: str = ""
-                for i in 0..app.composer.attachments.len() {
+                for i in 0..composer.attachments.len() {
                     if i > 0u64 {
                         names.push("  ")
                     }
-                    let name: str = app.composer.attachments[i].name.clone()
+                    let name: str = composer.attachments[i].name.clone()
                     names.push("📎 ${name}")
                 }
-                v.text("attachments", names, dim_st)
+                v.text("attachments${suf}", names, dim_st)
             }
             match gx_mention_query(draft) {
                 .Some(pair) => {
                     let (query, _pos) = pair
-                    let found: Vec<str> = gx_mention_candidates(app.shell, query)
+                    let found: Vec<str> = gx_mention_candidates(shell, query)
                     if found.len() > 0u64 {
                         let hint: str = "Tab 补全: "
                         for i in 0..found.len() {
@@ -232,7 +257,7 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
                             let t: str = found[i].clone()
                             hint.push("@${t}")
                         }
-                        v.text("mention_hint", hint, dim_st)
+                        v.text("mention_hint${suf}", hint, dim_st)
                     }
                 }
                 .None => {},
@@ -240,12 +265,17 @@ priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
             let empty: bool = draft.len == 0u64
             let shown: str = if empty { "输入消息…" } else { "> ${draft}" }
             let ink: ui.StyleId = if empty { dim_st } else { body_st }
-            v.text("prompt", shown, ink)
-            if app.status.len > 0u64 && app.status != "ready" {
-                v.text("status", app.status, dim_st)
+            v.text("prompt${suf}", shown, ink)
+            if status.len > 0u64 && status != "ready" {
+                v.text("status${suf}", status, dim_st)
             }
         }
     }
+}
+
+/// The scrolling body of the focused pane: one block per message plus the prompt line.
+priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
+    gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, mut v)
 }
 
 /// The settings page: one clickable row per setting, label left, value right.
@@ -291,7 +321,7 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
     }
 }
 
-/// Draws the RPC window: the settings page when open, otherwise the transcript.
+/// Draws the RPC window: pages first, then one or two pane cards.
 pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
     if app.show_stats {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, mut v) }, mut v)
@@ -301,5 +331,28 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
         return
     }
-    gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)
+    let split: bool = gx_layout_count(app.layout) == 2u64 && !app.layout.zoomed
+    if !split {
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)
+        return
+    }
+    // Two panes: the focused one is in app's own fields, the other in `behind`.
+    let leaves: Vec<u64> = gx_layout_leaves(app.layout)
+    let focused_first: bool = leaves[0u64] == app.layout.focused
+    let focused_title: str = gx_layout_pane_title(app.layout, app.layout.focused)
+    let other_id: u64 = if focused_first { leaves[1u64] } else { leaves[0u64] }
+    let other_title: str = gx_layout_pane_title(app.layout, other_id)
+    gx_draw_shell_split<u8>(
+        app.shell,
+        app.colors,
+        app.layout,
+        app.canvas_w,
+        app.canvas_h,
+        focused_title,
+        other_title,
+        focused_first,
+        { mut v: ui.View<u8> => gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, mut v) },
+        { mut v: ui.View<u8> => gx_render_transcript(app.colors, app.shell, app.behind.transcript, app.behind.composer, app.behind.status, 5000u64, mut v) },
+        mut v,
+    )
 }
