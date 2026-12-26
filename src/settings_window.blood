@@ -120,9 +120,16 @@ priv fn gx_sw_row(field: GxSettingRow, row_ix: u64, s: GxSettings, lang: GxLang,
                 _ => false,
             }
             v.row("sw_switch_${key}", ui.Box { style: if on { on_st } else { off_st }, w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 24.0 }, align: .Center, gap: 0.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0, specified: true } }) { mut v =>
-                if on { v.spacer("sw_sw_l_${key}", .Fill, .Fixed { pt: 1.0 }) }
+                let slide: f32 = v.spring("sw_knob_${key}", if on { 1.0 } else { 0.0 }, ui.motion.SNAP)
+                let left_w: f32 = 16.0 * slide
+                let right_w: f32 = 16.0 - left_w
+                if left_w > 0.0 {
+                    v.spacer("sw_sw_l_${key}", .Fixed { pt: left_w }, .Fixed { pt: 1.0 })
+                }
                 v.rect("sw_knob_${key}", ui.Box { style: knob_st, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 } })
-                if !on { v.spacer("sw_sw_r_${key}", .Fill, .Fixed { pt: 1.0 }) }
+                if right_w > 0.0 {
+                    v.spacer("sw_sw_r_${key}", .Fixed { pt: right_w }, .Fixed { pt: 1.0 })
+                }
             }
         }
     }
@@ -183,6 +190,7 @@ pub fn gx_settings_host_new() -> GxSettingsHost needs { ui.WindowHost } {
         let _ = w.set_glass(gx_glass_knobs(false, false))
     }
     let sc: ui.Scene<u8> = ui.Scene.open<u8>(512u64, 880.0, 620.0)
+    sc.prefer(gx_motion_for(true))
     GxSettingsHost { win: w, scene: sc, app: GxSettingsApp {}, open: false, dirty: false, alive: ok }
 }
 
@@ -190,6 +198,7 @@ pub fn gx_settings_host_new() -> GxSettingsHost needs { ui.WindowHost } {
 pub fn gx_settings_host_headless() -> GxSettingsHost {
     let w: ui.Window = ui.Window.headless(gx_tokens_theme(false))
     let sc: ui.Scene<u8> = ui.Scene.open<u8>(512u64, 880.0, 620.0)
+    sc.prefer(gx_motion_for(true))
     GxSettingsHost { win: w, scene: sc, app: GxSettingsApp {}, open: false, dirty: false, alive: false }
 }
 
@@ -199,16 +208,24 @@ pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHo
         return
     }
     h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab, stats: gx_load_stats(gx_stats_path()) }
+    h.scene.prefer(gx_motion_for(h.app.settings.animations))
     h.open = true
     h.dirty = true
     h.win.set_visible(true)
 }
 
+priv fn gx_settings_window_on_ignore(mut a: GxSettingsApp, move msg: u8, move cmds: ui.Cmds<u8>) -> ui.Cmds<u8> {
+    let _ = a
+    let _ = msg
+    cmds
+}
+
 /// Polls the Settings window for input and applies clicks; saved settings land on disk.
-pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.engine.HostEvent>, cap: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.os.Libc } {
+pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.engine.HostEvent>, cap: u64, now_ns: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.os.Libc } {
     if !h.alive || !h.open {
         return
     }
+    h.scene.input_with(mut h.app, ui.Input.Tick { now_ns: now_ns }, gx_settings_window_draw, gx_settings_window_on_ignore)
     let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, cap)
     let count: u64 = h.win.poll(0u64, mut into)
     for i in 0..count {
@@ -245,18 +262,21 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                 .Row { field } => {
                     h.app.settings = gx_setting_apply(move h.app.settings, field)
                     let _ = gx_save_settings(path, h.app.settings)
+                    h.scene.prefer(gx_motion_for(h.app.settings.animations))
                     h.dirty = true
                     h.changed = true
                 }
                 .Select { field, value } => {
                     h.app.settings = gx_setting_select(move h.app.settings, field, value)
                     let _ = gx_save_settings(path, h.app.settings)
+                    h.scene.prefer(gx_motion_for(h.app.settings.animations))
                     h.dirty = true
                     h.changed = true
                 }
                 .Step { field, delta } => {
                     h.app.settings = gx_setting_step(move h.app.settings, field, delta)
                     let _ = gx_save_settings(path, h.app.settings)
+                    h.scene.prefer(gx_motion_for(h.app.settings.animations))
                     h.dirty = true
                     h.changed = true
                 }
@@ -272,11 +292,16 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
 
 /// Paints the Settings window when it has pending changes.
 pub fn GxSettingsHost.frame(mut h: GxSettingsHost) needs { ui.WindowHost } {
-    if !h.alive || !h.open || !h.dirty {
+    if !h.alive || !h.open {
         return
     }
-    h.dirty = false
-    h.scene.invalidate()
+    if !h.dirty && !h.scene.wants_frame_now() {
+        return
+    }
+    if h.dirty {
+        h.dirty = false
+        h.scene.invalidate()
+    }
     let kind: ui.engine.FrameKind = h.scene.step_host_with(h.app, mut h.win, gx_settings_window_draw)
     if !(kind is ui.engine.FrameKind.Idle) {
         let _ = h.win.present(mut h.scene, kind, true)
@@ -456,7 +481,7 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
     let muted: ui.Color = ui.Color.from_rgb(0xa1a1a6u32, 1.0)
     let sel_bg: ui.Color = ui.Color.from_rgb(0x3b3b3eu32, 1.0)
     let side_st: ui.StyleId = v.style(ui.Style { bg: .Some(side_bg) })
-    let form_st: ui.StyleId = v.style(ui.Style { bg: .Some(form_bg), pad: ui.Insets { left: GX_SET_FORM_PAD_X, top: GX_SET_FORM_PAD_TOP, right: GX_SET_FORM_PAD_X, bottom: GX_SET_FORM_PAD_BOTTOM, specified: true } })
+    let form_st: ui.StyleId = v.style(ui.Style { bg: .Some(form_bg), fade_enter: true, enter_dy: 4.0, pad: ui.Insets { left: GX_SET_FORM_PAD_X, top: GX_SET_FORM_PAD_TOP, right: GX_SET_FORM_PAD_X, bottom: GX_SET_FORM_PAD_BOTTOM, specified: true } })
     let title_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) })
     let tab_sel_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
     let tab_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })

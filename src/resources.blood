@@ -359,10 +359,13 @@ priv fn gx_res_meter_from_output(raw: str) -> GxResMeter needs { std.sys.Process
 
 /// Draws the resource usage popover under the sidebar gauge button.
 pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lang: GxLang, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
-    if !open {
+    let t: f32 = v.spring("res_panel_open", if open { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    if !open && t <= 0.001 {
         return
     }
+    let a: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
     let rect: GxSearchRect = gx_resource_panel_rect(view_w, view_h)
+    let panel_top: f32 = rect.y - (1.0 - a) * 6.0
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(colors.surface),
         border_w: 1.0,
@@ -372,6 +375,10 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
         shadow_dy: 6.0,
         shadow_alpha: 0.14,
         clip_children: true,
+        opacity: a,
+        scale: 0.97 + 0.03 * a,
+        anchor_x: 0.0,
+        anchor_y: 0.0,
     })
     let title_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
     let muted_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
@@ -382,7 +389,7 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
     let ink_lbl: ui.StyleId = v.style(ui.Style { color: .Some(colors.surface), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
     let live_green: ui.Color = ui.Color.from_rgb(0x30a14eu32, 1.0)
     v.col("res_layer", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-        if rect.y > 0.0 { v.spacer("res_top", .Fill, .Fixed { pt: rect.y }) }
+        if panel_top > 0.0 { v.spacer("res_top", .Fill, .Fixed { pt: panel_top }) }
         v.row("res_row", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
             if rect.x > 0.0 { v.spacer("res_left", .Fixed { pt: rect.x }, .Fill) }
             v.col("res_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Hug, gap: 0.0 }) { mut v =>

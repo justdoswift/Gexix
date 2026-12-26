@@ -882,8 +882,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let res_sample: GxResSample = GxResSample {}
     while open {
         let now_ns: u64 = std.sys.Clock.now()
+        scene.input_with(mut app, ui.Input.Tick { now_ns: now_ns }, gx_draw_rpc, gx_rpc_on_ignore)
         if !headless {
-            settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
+            settings_host.poll(gx_settings_path(), mut ev_buf, event_cap, now_ns)
             settings_host.frame()
         }
         if settings_host.changed {
@@ -933,6 +934,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             }
         }
         if gx_notice_tick(mut app.shell, now_ns) {
+            dirty = true
+        }
+        if app.shell.press_until_ns != 0u64 && now_ns >= app.shell.press_until_ns {
+            app.shell.press_hit = GxSideHit.None
+            app.shell.press_until_ns = 0u64
             dirty = true
         }
         if res_sample.child.is_some() {
@@ -1137,6 +1143,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 if sx >= 0.0 && sx < GX_SIDEBAR_W {
                     let side_scroll: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
                     let hit: GxSideHit = gx_sidebar_hit_scrolled(sx, sy, app.view_h, app.shell, side_scroll)
+                    if hit != GxSideHit.None {
+                        app.shell.press_hit = hit
+                        app.shell.press_until_ns = now_ns + 150_000_000u64
+                        dirty = true
+                    }
                     match hit {
                         .Search => {
                             app.shell.menu_open = false

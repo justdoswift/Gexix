@@ -310,10 +310,13 @@ fn gx_drawer_git_status(dir: str) -> (str, bool) needs { std.sys.Process } {
 
 /// Draws the drawer panel over the right side of the window.
 pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
-    if !d.open {
+    let t: f32 = v.spring("drawer_open", if d.open { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    if !d.open && t <= 0.001 {
         return
     }
+    let a: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
     let rect: GxSearchRect = gx_drawer_rect(view_w, view_h)
+    let slide_x: f32 = rect.x + (1.0 - a) * rect.w
     let panel_bg: ui.Color = colors.surface
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(panel_bg),
@@ -346,7 +349,10 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
         color: .Some(colors.subtle),
         font: ui.Font.sized(12.0, ui.FACE_REGULAR),
     })
-    v.row("drawer_layer", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+    v.row("drawer_layer", ui.Box { w: .Fill, h: .Fill, justify: .Start }) { mut v =>
+        if slide_x > 0.0 {
+            v.spacer("drawer_slide", .Fixed { pt: slide_x }, .Fill)
+        }
         v.col("drawer_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Fill, gap: 0.0 }) { mut v =>
             v.row("drawer_header", ui.Box {
                 w: .Fill,

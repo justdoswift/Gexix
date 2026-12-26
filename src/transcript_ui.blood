@@ -126,7 +126,8 @@ priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId,
     let title: str = if status.len > 0u64 { "${head}  ${status}" } else { head }
     let result: str = gx_clip_chars(tool.result, 600u64)
     let ink: ui.StyleId = if tool.is_error { head_st } else { dim_st }
-    v.col("tool_${i}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+    let tool_st: ui.StyleId = v.style(ui.Style { fade_enter: true, enter_dy: 4.0 })
+    v.col("tool_${i}", ui.Box { style: tool_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.text("tool_head_${i}", title, head_st)
         if result.len > 0u64 {
             v.text("tool_result_${i}", result, ink)
@@ -280,9 +281,9 @@ priv fn gx_render_transcript(
             color: .Some(colors.text),
             font: ui.Font.sized(15.0 * sc, ui.FACE_SEMIBOLD),
         })
-        let plain_msg_st: ui.StyleId = v.style(ui.Style { radius: 6.0 })
-        let sel_msg_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.selection), radius: 6.0 })
-        let match_msg_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border), radius: 6.0 })
+        let plain_msg_st: ui.StyleId = v.style(ui.Style { radius: 6.0, fade_enter: true, enter_dy: 4.0 })
+        let sel_msg_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.selection), radius: 6.0, fade_enter: true, enter_dy: 4.0 })
+        let match_msg_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border), radius: 6.0, fade_enter: true, enter_dy: 4.0 })
         let sel_lo: i64 = if sel_a < 0i64 || sel_b < 0i64 { -1i64 } else if sel_a <= sel_b { sel_a } else { sel_b }
         let sel_hi: i64 = if sel_a < 0i64 || sel_b < 0i64 { -1i64 } else if sel_a <= sel_b { sel_b } else { sel_a }
         // The conversation scrolls; the prompt line stays pinned below it.
@@ -502,7 +503,7 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, style: GxPaneStyle, mut
     let rows: Vec<GxSettingRow> = gx_settings_rows()
     let page_pad: ui.Insets = ui.Insets { left: 20.0, top: 16.0, right: 20.0, bottom: 16.0, specified: true }
     v.col("settings_page", ui.Box {
-        style: v.style(ui.Style { pad: page_pad }),
+        style: v.style(ui.Style { pad: page_pad, fade_enter: true, enter_dy: 4.0 }),
         w: .Fill,
         h: .Fill,
         gap: 0.0,
@@ -595,6 +596,7 @@ pub fn gx_search_palette(
         radius: 12.0
         pad: ui.Insets.all(GX_SEARCH_PAD)
     })
+    let layer_st: ui.StyleId = v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: -6.0 })
     let field_st: ui.StyleId = v.style(ui.Style {
         color: .Some(colors.text),
         font: ui.Font.sized(14.0, ui.FACE_REGULAR),
@@ -612,7 +614,7 @@ pub fn gx_search_palette(
         font: ui.Font.sized(12.0, ui.FACE_REGULAR),
     })
     let divider_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border) })
-    v.col("search_layer", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+    v.col("search_layer", ui.Box { style: layer_st, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
         v.col("search_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Fixed { pt: rect.h }, gap: 0.0 }) { mut v =>
             v.row("search_field", ui.Box { w: .Fill, h: .Fixed { pt: GX_SEARCH_FIELD_H }, align: .Center }) { mut v =>
                 let empty: bool = query.len == 0u64
@@ -732,6 +734,7 @@ pub fn gx_find_palette(
         shadow_dy: 4.0,
         shadow_alpha: 0.12,
     })
+    let layer_st: ui.StyleId = v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: -6.0 })
     let ink: ui.StyleId = v.style(ui.Style {
         color: .Some(colors.text),
         font: ui.Font.sized(12.5, ui.FACE_REGULAR),
@@ -747,7 +750,7 @@ pub fn gx_find_palette(
         "${query}   ${pos}/${count}"
     }
     let ink_st: ui.StyleId = if query.len == 0u64 { dim } else { ink }
-    v.stack("find_layer", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+    v.stack("find_layer", ui.Box { style: layer_st, w: .Fill, h: .Fill }, |mut v| {
         v.col("find_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.spacer("find_top", .Fill, .Fixed { pt: 56.0 })
             v.row("find_row", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Start, justify: .Center }) { mut v =>

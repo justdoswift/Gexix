@@ -1414,7 +1414,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
-        settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
+        scene.input_with(mut app, ui.Input.Tick { now_ns: now_ns }, gx_draw, gx_term_on_ignore)
+        settings_host.poll(gx_settings_path(), mut ev_buf, event_cap, now_ns)
         settings_host.frame()
         // Reload settings as soon as the Settings window writes a change.
         if settings_host.changed {
@@ -1482,6 +1483,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             }
         }
         if gx_notice_tick(mut app.shell, now_ns) {
+            scene.invalidate()
+        }
+        if app.shell.press_until_ns != 0u64 && now_ns >= app.shell.press_until_ns {
+            app.shell.press_hit = GxSideHit.None
+            app.shell.press_until_ns = 0u64
             scene.invalidate()
         }
         if res_sample.child.is_some() {
@@ -2018,6 +2024,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 if sx >= 0.0 && sx < GX_SIDEBAR_W {
                     let side_scroll: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
                     let hit: GxSideHit = gx_sidebar_hit_scrolled(sx, sy, app.view_h, app.shell, side_scroll)
+                    if hit != GxSideHit.None {
+                        app.shell.press_hit = hit
+                        app.shell.press_until_ns = now_ns + 150_000_000u64
+                        scene.invalidate()
+                    }
                     match hit {
                         .Search => {
                             app.shell.menu_open = false

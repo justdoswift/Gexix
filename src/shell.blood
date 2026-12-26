@@ -130,6 +130,9 @@ pub struct GxShell {
     /// Transient toast text and its expiry timestamp in nanoseconds.
     pub notice: str = ""
     pub notice_until_ns: u64 = 0u64
+    /// Sidebar control pressed by the last tap, for short press feedback.
+    pub press_hit: GxSideHit = GxSideHit.None,
+    pub press_until_ns: u64 = 0u64,
 }
 
 /// Actions listed in the sidebar's "⋯" menu.
@@ -372,16 +375,35 @@ pub fn GxColors.light() -> GxColors {
 }
 
 /// Draws one quiet icon button: a 22 pt square holding an SF Symbol.
-priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, color: ui.Color, mut v: ui.View<Msg>) {
+priv fn gx_side_pressed(press_hit: GxSideHit, mark: u32) -> bool {
+    match press_hit {
+        .ToggleSidebar => mark == 0u32,
+        .Stats => mark == 1u32,
+        .Search => mark == 2u32,
+        .NewSession => mark == 3u32,
+        .Remote => mark == 11u32,
+        .Settings => mark == 12u32,
+        _ => false,
+    }
+}
+
+priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, c: GxColors, color: ui.Color, pressed: bool, mut v: ui.View<Msg>) {
     let key: str = "sidebar_icon_${mark}"
+    let st: ui.StyleId = v.style(ui.Style {
+        bg: if pressed { .Some(c.hover) } else { .None },
+        radius: 7.0,
+        scale: if pressed { 0.94 } else { 1.0 },
+    })
     v.row(key, ui.Box {
+        style: st,
         w: .Fixed { pt: GX_SIDE_BTN_W },
         h: .Fixed { pt: GX_SIDE_BTN_H },
         align: .Center,
         justify: .Center,
     }) { mut v =>
         let icon_key: str = "sidebar_icon_glyph_${mark}"
-        v.system_symbol(icon_key, symbol, 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: color })
+        let ink: ui.Color = if pressed { c.text } else { color }
+        v.system_symbol(icon_key, symbol, 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
     }
 }
 
@@ -392,12 +414,13 @@ priv fn gx_draw_side_row<Msg>(
     row: GxSideRow,
     c: GxColors,
     hovered: bool,
+    pressed: bool,
     mut v: ui.View<Msg>,
 ) {
     let selected: bool = row.selected
     let glass: ui.Glass = if selected && c.liquid { ui.Glass.Pill } else { ui.Glass.Flat }
     let fill: ui.Color = if c.liquid { ui.Color { a: 0.30, ..c.selection } } else { c.selection }
-    let bg: Option<ui.Color> = if selected { .Some(fill) } else if hovered { .Some(c.hover) } else { .None }
+    let bg: Option<ui.Color> = if pressed { .Some(c.hover) } else if selected { .Some(fill) } else if hovered { .Some(c.hover) } else { .None }
     let ring: Option<ui.Color> = if selected { .Some(c.border) } else { .None }
     let lift: f32 = if selected && c.light { 8.0 } else { 0.0 }
     let st: ui.StyleId = v.style(ui.Style {
@@ -409,8 +432,9 @@ priv fn gx_draw_side_row<Msg>(
         shadow_blur: lift,
         shadow_dy: if lift > 0.0 { 1.0 } else { 0.0 },
         shadow_alpha: if lift > 0.0 { 0.08 } else { 0.0 },
+        scale: if pressed { 0.97 } else { 1.0 },
     })
-    let ink: ui.Color = if selected || hovered { c.text } else { c.muted }
+    let ink: ui.Color = if selected || hovered || pressed { c.text } else { c.muted }
     let label: ui.StyleId = v.style(ui.Style {
         color: .Some(ink),
         font: ui.Font.sized(13.0, ui.FACE_REGULAR),
@@ -458,6 +482,7 @@ priv fn gx_draw_side_group<Msg>(
     group: GxSideGroup,
     c: GxColors,
     hover_hit: GxSideHit,
+    press_hit: GxSideHit,
     mut v: ui.View<Msg>,
 ) {
     let head: ui.StyleId = v.style(ui.Style {
@@ -468,9 +493,14 @@ priv fn gx_draw_side_group<Msg>(
         .Group { index } => index == gi,
         _ => false,
     }
+    let head_pressed: bool = match press_hit {
+        .Group { index } => index == gi,
+        _ => false,
+    }
     let head_st: ui.StyleId = v.style(ui.Style {
-        bg: if head_hover { .Some(c.hover) } else { .None },
+        bg: if head_pressed { .Some(c.hover) } else if head_hover { .Some(c.hover) } else { .None },
         radius: 8.0,
+        scale: if head_pressed { 0.985 } else { 1.0 },
     })
     let key: str = "side_group_${gi}"
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
@@ -498,7 +528,11 @@ priv fn gx_draw_side_group<Msg>(
                     .Session { group: g_sel, row: r_sel } => g_sel == gi && r_sel == ri,
                     _ => false,
                 }
-                gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, row_hover, mut v)
+                let row_pressed: bool = match press_hit {
+                    .Session { group: g_p, row: r_p } => g_p == gi && r_p == ri,
+                    _ => false,
+                }
+                gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, row_hover, row_pressed, mut v)
             }
         }
         let gap_key: str = "side_group_gap_${gi}"
@@ -539,6 +573,7 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
         _ => -1i64,
     }
     v.col("sidebar_menu_wrap", ui.Box {
+        style: v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: -4.0 }),
         w: .Fill,
         h: .Fixed { pt: menu_h },
         pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
@@ -564,6 +599,7 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
 /// scrollable list of projects and sessions, and a footer with stats and settings.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
     let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
+    let press_hit: GxSideHit = shell.press_hit
     let side_bg: ui.Color = c.sidebar
     let side_st: ui.StyleId = v.style(ui.Style { bg: .Some(side_bg) })
     let list_pad: ui.StyleId = v.style(ui.Style {
@@ -585,11 +621,11 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
             gap: 0.0,
             pad: ui.Insets { left: GX_SIDE_TOGGLE_LEFT, top: 0.0, right: GX_SIDE_BTN_RIGHT, bottom: 0.0, specified: true },
         }) { mut v =>
-            gx_draw_side_icon(0u32, "sidebar.left", c.muted, mut v)
+            gx_draw_side_icon(0u32, "sidebar.left", c, c.muted, gx_side_pressed(press_hit, 0u32), mut v)
             v.row("sidebar_header_actions", ui.Box { w: .Hug, gap: GX_SIDE_BTN_GAP, align: .Center }) { mut v =>
-                gx_draw_side_icon(1u32, "gauge", c.muted, mut v)
-                gx_draw_side_icon(2u32, "magnifyingglass", c.muted, mut v)
-                gx_draw_side_icon(3u32, "plus", c.muted, mut v)
+                gx_draw_side_icon(1u32, "gauge", c, c.muted, gx_side_pressed(press_hit, 1u32), mut v)
+                gx_draw_side_icon(2u32, "magnifyingglass", c, c.muted, gx_side_pressed(press_hit, 2u32), mut v)
+                gx_draw_side_icon(3u32, "plus", c, c.muted, gx_side_pressed(press_hit, 3u32), mut v)
             }
         }
         if shell.menu_open {
@@ -598,7 +634,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
         v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.col("sidebar_list", ui.Box { style: list_pad, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
                 for gi in 0..shell.groups.len() {
-                    gx_draw_side_group(gi, shell.groups[gi], c, hover_hit, mut v)
+                    gx_draw_side_group(gi, shell.groups[gi], c, hover_hit, press_hit, mut v)
                 }
             }
         }
@@ -611,8 +647,8 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
             justify: .SpaceBetween,
             pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
         }) { mut v =>
-            gx_draw_side_icon(11u32, "display", c.muted, mut v)
-            gx_draw_side_icon(12u32, "gearshape", c.muted, mut v)
+            gx_draw_side_icon(11u32, "display", c, c.muted, gx_side_pressed(press_hit, 11u32), mut v)
+            gx_draw_side_icon(12u32, "gearshape", c, c.muted, gx_side_pressed(press_hit, 12u32), mut v)
         }
         v.spacer("sidebar_footer_bottom", .Fill, .Fixed { pt: GX_SIDE_FOOTER_BOTTOM })
     }

@@ -57,7 +57,6 @@ pub fn GxContextMenu.add(mut m: GxContextMenu, label: str, kind: GxContextKind, 
 
 pub fn GxContextMenu.close(mut m: GxContextMenu) {
     m.open = false
-    m.items.clear()
 }
 
 /// Menu height for its item count.
@@ -95,9 +94,15 @@ pub fn gx_context_item_at(m: GxContextMenu, px: f32, py: f32, view_w: f32, view_
 
 /// Draws the menu overlay in a root stack so callers can layer it over everything.
 pub fn gx_draw_context_menu(m: GxContextMenu, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
-    if !m.open || m.items.len() == 0u64 {
+    let is_open: bool = m.open && m.items.len() > 0u64
+    let t: f32 = v.spring("context_menu_open", if is_open { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    if !is_open && t <= 0.001 {
         return
     }
+    if m.items.len() == 0u64 {
+        return
+    }
+    let a: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
     let (ox, oy) = gx_context_origin(m, view_w, view_h)
     let h: f32 = gx_context_height(m)
     let panel_bg: ui.Color = if colors.liquid { ui.Color { a: 0.94, ..colors.surface } } else { colors.surface }
@@ -111,6 +116,10 @@ pub fn gx_draw_context_menu(m: GxContextMenu, colors: GxColors, view_w: f32, vie
         shadow_blur: 18.0,
         shadow_dy: 5.0,
         shadow_alpha: 0.16,
+        opacity: a,
+        scale: 0.95 + 0.05 * a,
+        anchor_x: 0.0,
+        anchor_y: 0.0,
     })
     let ink: ui.StyleId = v.style(ui.Style {
         color: .Some(colors.text),
@@ -166,6 +175,7 @@ pub fn gx_draw_notice(text: str, colors: GxColors, view_w: f32, view_h: f32, mut
         font: ui.Font.sized(12.5, ui.FACE_MEDIUM),
     })
     v.col("notice_layer", ui.Box {
+        style: v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: 10.0 }),
         w: .Fill,
         h: .Fill,
         align: .Center,
@@ -180,7 +190,7 @@ pub fn gx_draw_notice(text: str, colors: GxColors, view_w: f32, view_h: f32, mut
             align: .Center,
             justify: .Center,
         }) { mut v =>
-            v.text("notice_text", text.clone(), ink)
+            v.text("notice_text", text, ink)
         }
     }
 }
@@ -209,7 +219,7 @@ pub fn gx_draw_tooltip(text: str, x: f32, y: f32, colors: GxColors, view_w: f32,
         color: .Some(colors.text),
         font: ui.Font.sized(11.5, ui.FACE_REGULAR),
     })
-    v.stack("tooltip_layer", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+    v.stack("tooltip_layer", ui.Box { style: v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: 4.0 }), w: .Fill, h: .Fill }, |mut v| {
         v.col("tooltip_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             if oy > 0.0 {
                 v.spacer("tooltip_top", .Fill, .Fixed { pt: oy })
