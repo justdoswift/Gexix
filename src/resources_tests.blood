@@ -1,0 +1,21 @@
+/// Resource usage helpers: ps parsing, filtering and formatting.
+namespace gexix
+
+test "ps output parses pids rss cpu args and skips the ps sampler" {
+    let raw: str = " 100     1  2048   1.5 /Applications/Gexix.app/Contents/MacOS/Gexix\n 101   100  8192   0.0 sweet-bolt --session abc\n 102   100  1024   9.9 /bin/ps -axo pid=,ppid=,rss=,%cpu=,args=\n"
+    let procs: Vec<GxResProc> = gx_parse_ps_output(raw)
+    assert procs.len() == 2u64
+    assert procs[0u64].pid == 100u64
+    assert procs[0u64].ppid == 1u64
+    assert procs[0u64].rss_kb == 2048u64
+    assert procs[1u64].pid == 101u64
+    assert procs[1u64].args.contains("sweet-bolt")
+}
+
+test "byte and cpu formatters round to readable units" {
+    assert gx_format_bytes(2048u64) == "2 KB"
+    let mb: str = gx_format_bytes(1536u64 * 1024u64)
+    assert mb == "2 MB"
+    assert gx_format_cpu(4.8) == "4.8%"
+    assert gx_format_cpu(0.0) == "0.0%"
+}
