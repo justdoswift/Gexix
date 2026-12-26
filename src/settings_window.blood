@@ -41,32 +41,6 @@ priv fn gx_sw_open_config() needs { std.sys.Process, std.sys.Env } {
     }
 }
 
-/// Launches the standalone Settings window process.
-pub fn gx_launch_settings_window() needs { std.sys.Process } {
-    let cmd: std.sys.Command = std.sys.command("/usr/bin/open")
-    cmd.args.push("-n")
-    cmd.args.push("-a")
-    cmd.args.push("/Applications/Gexix.app")
-    cmd.args.push("--args")
-    cmd.args.push("--settings-window")
-    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
-        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
-    } catch {
-        err => .Err(err),
-    }
-    match move spawned {
-        .Ok(child) => {
-            let closed: Result<std.sys.Output, std.sys.IoError> = try {
-                .Ok(std.sys.IoChild.close(move child)?)
-            } catch {
-                err => .Err(err),
-            }
-            let _ = closed
-        }
-        .Err(_) => {},
-    }
-}
-
 /// Draws one row in a grouped settings card.
 priv fn gx_sw_row(field: GxSettingRow, row_ix: u64, s: GxSettings, lang: GxLang, h: f32, mut v: ui.View<u8>) {
     let text: ui.Color = ui.Color.from_rgb(0xf2f2f7u32, 1.0)
@@ -186,6 +160,129 @@ priv fn gx_sw_section(label: str, count: u64, s: GxSettings, lang: GxLang, mut v
     gx_sw_card(.General, 0u64, count, s, lang, mut v)
 }
 
+/// Owns the Settings window that lives inside the same process as the main window.
+pub struct GxSettingsHost {
+    pub win: ui.Window,
+    pub scene: ui.Scene<u8>,
+    pub app: GxSettingsApp = GxSettingsApp {},
+    pub open: bool = false,
+    pub dirty: bool = false,
+    pub alive: bool = false,
+}
+
+/// Creates the hidden Settings window once at startup; the window is shown on demand.
+pub fn gx_settings_host_new() -> GxSettingsHost needs { ui.WindowHost } {
+    let w: ui.Window = ui.Window.open(880.0, 620.0, "Settings", gx_tokens_theme(false), ui.SurfaceMode.Standard { start_hidden: true })
+    let ok: bool = w.is_open()
+    if ok {
+        let _ = w.set_min_size(720.0, 460.0)
+        let _ = w.set_logical_size(880u32, 620u32)
+        let _ = w.set_glass(gx_glass_knobs(false, false))
+    }
+    let sc: ui.Scene<u8> = ui.Scene.open<u8>(512u64, 880.0, 620.0)
+    GxSettingsHost { win: w, scene: sc, app: GxSettingsApp {}, open: false, dirty: false, alive: ok }
+}
+
+/// A headless placeholder for offscreen runs that never show Settings.
+pub fn gx_settings_host_headless() -> GxSettingsHost {
+    let w: ui.Window = ui.Window.headless(gx_tokens_theme(false))
+    let sc: ui.Scene<u8> = ui.Scene.open<u8>(512u64, 880.0, 620.0)
+    GxSettingsHost { win: w, scene: sc, app: GxSettingsApp {}, open: false, dirty: false, alive: false }
+}
+
+/// Shows the Settings window (or brings it back after it was closed by the user).
+pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHost, std.sys.Fs, std.os.Libc } {
+    if !h.alive {
+        return
+    }
+    h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab }
+    h.open = true
+    h.dirty = true
+    h.win.set_visible(true)
+}
+
+/// Polls the Settings window for input and applies clicks; saved settings land on disk.
+pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.engine.HostEvent>, cap: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env, std.os.Libc } {
+    if !h.alive || !h.open {
+        return
+    }
+    let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, cap)
+    let count: u64 = h.win.poll(0u64, mut into)
+    for i in 0..count {
+        let ev: ui.engine.HostEvent = ev_buf.get(i)
+        if ev.kind == ui.engine.EV_QUIT {
+            h.open = false
+            h.win.set_visible(false)
+            break
+        }
+        if ev.kind == ui.engine.EV_RESIZE {
+            let rw: f32 = ev.a.to_f32() / 16.0
+            let rh: f32 = ev.b.to_f32() / 16.0
+            if rw > 0.0 && rh > 0.0 {
+                h.app.view_w = rw
+                h.app.view_h = rh
+                h.dirty = true
+            }
+            continue
+        }
+        if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+            h.open = false
+            h.win.set_visible(false)
+            continue
+        }
+        if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
+            let x_pt: f32 = ev.a.to_f32() / 16.0
+            let y_pt: f32 = ev.b.to_f32() / 16.0
+            match gx_settings_window_hit(x_pt, y_pt, h.app.view_w, h.app.view_h, h.app.tab) {
+                .OpenConfig => { gx_sw_open_config() }
+                .Tab { index } => {
+                    h.app.tab = gx_settings_tab_at(index)
+                    h.dirty = true
+                }
+                .Row { field } => {
+                    h.app.settings = gx_setting_apply(move h.app.settings, field)
+                    let _ = gx_save_settings(path, h.app.settings)
+                    h.dirty = true
+                }
+                .Select { field, value } => {
+                    h.app.settings = gx_setting_select(move h.app.settings, field, value)
+                    let _ = gx_save_settings(path, h.app.settings)
+                    h.dirty = true
+                }
+                .Step { field, delta } => {
+                    h.app.settings = gx_setting_step(move h.app.settings, field, delta)
+                    let _ = gx_save_settings(path, h.app.settings)
+                    h.dirty = true
+                }
+                .Close => {
+                    h.open = false
+                    h.win.set_visible(false)
+                }
+                .None => {},
+            }
+        }
+    }
+}
+
+/// Paints the Settings window when it has pending changes.
+pub fn GxSettingsHost.frame(mut h: GxSettingsHost) needs { ui.WindowHost } {
+    if !h.alive || !h.open || !h.dirty {
+        return
+    }
+    h.dirty = false
+    h.scene.invalidate()
+    let kind: ui.engine.FrameKind = h.scene.step_host_with(h.app, mut h.win, gx_settings_window_draw)
+    if !(kind is ui.engine.FrameKind.Idle) {
+        let _ = h.win.present(mut h.scene, kind, true)
+    }
+}
+
+/// Closes the Settings window and its scene when the main window exits.
+pub fn GxSettingsHost.finish(mut h: GxSettingsHost) needs { ui.WindowHost } {
+    h.scene.close()
+    h.win.close()
+}
+
 /// Draws the standalone settings window content.
 pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
     let lang: GxLang = gx_lang_for(app.settings.locale)
@@ -270,82 +367,4 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
             }
         }
     }
-}
-
-/// Runs the standalone 880x620 Settings window process.
-pub fn run_settings_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
-    needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc }
-{
-    let _ = font_size_pt
-    let settings: GxSettings = gx_load_settings(gx_settings_path())
-    let sh: ui.Window = ui.Window.open(880.0, 620.0, "Settings", gx_tokens_theme(false), ui.SurfaceMode.Standard { start_hidden: true })
-    if !sh.is_open() {
-        return 2u8
-    }
-    defer sh.close()
-    let _ = sh.set_min_size(720.0, 460.0)
-    let _ = sh.set_logical_size(880u32, 620u32)
-    let _ = sh.set_glass(gx_glass_knobs(false, false))
-    sh.set_visible(true)
-    let app: GxSettingsApp = GxSettingsApp { settings: settings, tab: .General }
-    let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, 880.0, 620.0)
-    let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(event_cap, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
-    let open: bool = true
-    let dirty: bool = true
-    while open {
-        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
-        let count: u64 = sh.poll(16u64, mut into)
-        for i in 0..count {
-            let ev: ui.engine.HostEvent = ev_buf.get(i)
-            if ev.kind == ui.engine.EV_QUIT {
-                open = false
-                break
-            }
-            if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
-                open = false
-                break
-            }
-            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
-                let x_pt: f32 = ev.a.to_f32() / 16.0
-                let y_pt: f32 = ev.b.to_f32() / 16.0
-                match gx_settings_window_hit(x_pt, y_pt, app.view_w, app.view_h, app.tab) {
-                    .OpenConfig => { gx_sw_open_config() }
-                    .Tab { index } => {
-                        app.tab = gx_settings_tab_at(index)
-                        dirty = true
-                    }
-                    .Row { field } => {
-                        app.settings = gx_setting_apply(app.settings, field)
-                        let _ = gx_save_settings(gx_settings_path(), app.settings)
-                        dirty = true
-                    }
-                    .Select { field, value } => {
-                        app.settings = gx_setting_select(app.settings, field, value)
-                        let _ = gx_save_settings(gx_settings_path(), app.settings)
-                        dirty = true
-                    }
-                    .Step { field, delta } => {
-                        app.settings = gx_setting_step(app.settings, field, delta)
-                        let _ = gx_save_settings(gx_settings_path(), app.settings)
-                        dirty = true
-                    }
-                    .Close => { open = false; break }
-                    .None => {},
-                }
-            }
-        }
-        if !open {
-            break
-        }
-        if dirty {
-            dirty = false
-            scene.invalidate()
-            let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_settings_window_draw)
-            if !(kind is ui.engine.FrameKind.Idle) {
-                let _ = sh.present(mut scene, kind, true)
-            }
-        }
-    }
-    scene.close()
-    0u8
 }

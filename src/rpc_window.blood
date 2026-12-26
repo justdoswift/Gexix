@@ -860,6 +860,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let drag_pane: u64 = 0u64
     let cursor_x: f32 = 0.0
     let cursor_y: f32 = 0.0
+    let settings_host: GxSettingsHost = if headless { gx_settings_host_headless() } else { gx_settings_host_new() }
 
     if opts.prompt.len > 0u64 {
         app.transcript.push_user(opts.prompt.clone())
@@ -875,6 +876,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let continue_after_settings: bool = false
     while open {
         let now_ns: u64 = std.sys.Clock.now()
+        if !headless {
+            settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
+            settings_host.frame()
+        }
         if gx_notice_tick(mut app.shell, now_ns) {
             dirty = true
         }
@@ -1041,7 +1046,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.shell.menu_open = false
                             app.drawer.open = false
                             app.show_stats = false
-                            gx_launch_settings_window()
+                            settings_host.show(gx_settings_path())
                             dirty = true
                         }
                         .ToggleSidebar => {
@@ -1101,7 +1106,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 .Settings => {
                                     app.drawer.open = false
                                     app.show_stats = false
-                                    gx_launch_settings_window()
+                                    settings_host.show(gx_settings_path())
                                 }
                                 .Stats => {
                                     app.drawer.open = false
@@ -1179,7 +1184,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 app.search_query = ""
                 app.search_cursor = 0u64
                 app.drawer.open = false
-                gx_launch_settings_window()
+                settings_host.show(gx_settings_path())
                 dirty = true
                 continue
             }
@@ -2022,6 +2027,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     }
     gx_slots_release(move slots)
     scene.close()
+    settings_host.finish()
     if !wrote {
         return 3u8
     }

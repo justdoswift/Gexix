@@ -21,8 +21,6 @@ pub struct GxOptions {
     pub prompt: str = ""
     /// `--settings` opens the settings page instead of the transcript.
     pub open_settings: bool = false
-    /// `--settings-window` runs the standalone 880x620 Settings window.
-    pub settings_window: bool = false
     /// `--stats` opens the stats page instead of the transcript.
     pub stats: bool = false
     /// `--workspace <path>` reads the sidebar from a workspace.json; empty means
@@ -66,9 +64,6 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
             i += 2u64
         } else if w == "--settings" {
             opts.open_settings = true
-            i += 1u64
-        } else if w == "--settings-window" {
-            opts.settings_window = true
             i += 1u64
         } else if w == "--stats" {
             opts.stats = true
@@ -1374,9 +1369,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let restart_wanted: bool = false
     let restart_id: str = ""
     let clear_selection: bool = false
+    let settings_host: GxSettingsHost = gx_settings_host_new()
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
+        settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
+        settings_host.frame()
         if gx_notice_tick(mut app.shell, now_ns) {
             scene.invalidate()
         }
@@ -1550,7 +1548,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 app.search_query = ""
                 app.search_cursor = 0u64
                 app.drawer.open = false
-                gx_launch_settings_window()
+                settings_host.show(gx_settings_path())
                 scene.invalidate()
                 continue
             }
@@ -1871,7 +1869,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         .Settings => {
                             app.shell.menu_open = false
                             app.show_stats = false
-                            gx_launch_settings_window()
+                            settings_host.show(gx_settings_path())
                             scene.invalidate()
                         }
                         .ToggleSidebar => {
@@ -1909,7 +1907,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 }
                                 .Settings => {
                                     app.show_stats = false
-                                    gx_launch_settings_window()
+                                    settings_host.show(gx_settings_path())
                                 }
                                 .Stats => {
                                     app.stats = gx_load_stats(gx_stats_path())
@@ -2371,6 +2369,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout));
     gx_term_slots_release(move slots)
     scene.close()
+    settings_host.finish()
     0u8
 }
 
