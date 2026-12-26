@@ -113,24 +113,26 @@ test "a saved layout round-trips through a temp file" {
             return
         }
         let path: str = "${dir.path()}/layout.json"
-        let want: GxSavedLayout = GxSavedLayout {
-            split: true,
-            axis: "col",
-            ratio: 0.35,
-            focused_first: false,
-            zoomed: true,
-            first_title: "alpha",
-            second_title: "beta",
-        }
+        // Three panes: root column split (left leaf + right row split of two leaves).
+        let want: GxSavedLayout = GxSavedLayout.defaults()
+        want.nodes.push(GxSavedNode { leaf: false, axis: "col", ratio: 0.35, first: 1u64, second: 2u64 })
+        want.nodes.push(GxSavedNode { leaf: true, title: "alpha" })
+        want.nodes.push(GxSavedNode { leaf: false, axis: "row", ratio: 0.6, first: 3u64, second: 4u64 })
+        want.nodes.push(GxSavedNode { leaf: true, title: "beta" })
+        want.nodes.push(GxSavedNode { leaf: true, title: "gamma" })
+        want.root = 0u64
+        want.focused = 4u64
+        want.zoomed = true
         assert gx_save_layout(path, want)
         let got: GxSavedLayout = gx_load_layout(path)
-        assert got.split
-        assert got.axis == "col"
-        assert got.ratio == 0.35
-        assert !got.focused_first
+        assert got.nodes.len() == 5u64
+        assert got.nodes[got.root].axis == "col"
+        assert got.nodes[got.root].ratio == 0.35
+        assert got.nodes[2u64].axis == "row"
+        assert got.nodes[3u64].title == "beta"
+        assert got.nodes[4u64].title == "gamma"
+        assert got.focused == 4u64
         assert got.zoomed
-        assert got.first_title == "alpha"
-        assert got.second_title == "beta"
         let closed: Result<(), std.sys.IoError> = try {
             dir.close()?
             .Ok(())
@@ -144,9 +146,8 @@ test "a saved layout round-trips through a temp file" {
 test "a missing or malformed layout file loads as a single pane" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
         let missing: GxSavedLayout = gx_load_layout("/nonexistent/gexix/layout.json")
+        assert missing.nodes.len() == 0u64
         assert !missing.split
-        assert missing.axis == "row"
-        assert missing.ratio == 0.5
         let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-layout-bad") ?? {
             assert false
             return
@@ -160,7 +161,7 @@ test "a missing or malformed layout file loads as a single pane" {
         }
         assert wrote is .Ok(_)
         let broken: GxSavedLayout = gx_load_layout(path)
-        assert !broken.split
+        assert broken.nodes.len() == 0u64
         let closed: Result<(), std.sys.IoError> = try {
             dir.close()?
             .Ok(())
@@ -172,31 +173,82 @@ test "a missing or malformed layout file loads as a single pane" {
 }
 
 test "healing a saved layout repairs junk and drops impossible fields" {
-    let bad: GxSavedLayout = GxSavedLayout {
-        split: true,
-        axis: "diagonal",
-        ratio: -4.0,
-        focused_first: true,
-        zoomed: true,
-        first_title: "ok",
-        second_title: "also ok",
-    }
+    // A damaged node tree: bad axis, out-of-range ratio, unknown child index.
+    let bad: GxSavedLayout = GxSavedLayout.defaults()
+    bad.nodes.push(GxSavedNode { leaf: false, axis: "diagonal", ratio: -4.0, first: 1u64, second: 2u64 })
+    bad.nodes.push(GxSavedNode { leaf: true, title: "ok" })
+    bad.nodes.push(GxSavedNode { leaf: true, title: "also ok" })
+    bad.root = 0u64
     let fixed: GxSavedLayout = bad.healed()
-    assert fixed.split
-    assert fixed.axis == "row"
-    assert fixed.ratio == GX_LAYOUT_MIN_RATIO
-    assert fixed.zoomed
-    assert fixed.second_title == "also ok"
-    let high: GxSavedLayout = GxSavedLayout { split: true, ratio: 9.0 }
-    assert high.healed().ratio == GX_LAYOUT_MAX_RATIO
+    assert fixed.nodes.len() == 3u64
+    assert !fixed.nodes[fixed.root].leaf
+    assert fixed.nodes[fixed.root].axis == "row"
+    assert fixed.nodes[fixed.root].ratio == GX_LAYOUT_MIN_RATIO
+    assert fixed.nodes[1u64].title == "ok"
+    assert fixed.nodes[2u64].title == "also ok"
+    // Ratio clamps high and NaN falls back to half.
+    let high: GxSavedLayout = GxSavedLayout.defaults()
+    high.nodes.push(GxSavedNode { leaf: false, axis: "row", ratio: 9.0, first: 1u64, second: 2u64 })
+    high.nodes.push(GxSavedNode { leaf: true })
+    high.nodes.push(GxSavedNode { leaf: true })
+    assert high.healed().nodes[0u64].ratio == GX_LAYOUT_MAX_RATIO
     let nan: f32 = 0.0 / 0.0
-    let weird: GxSavedLayout = GxSavedLayout { split: true, ratio: nan }
-    assert weird.healed().ratio == 0.5
-    // A single pane has nothing to zoom over and no second title.
-    let single: GxSavedLayout = GxSavedLayout { split: false, zoomed: true, second_title: "ghost" }
+    let weird: GxSavedLayout = GxSavedLayout.defaults()
+    weird.nodes.push(GxSavedNode { leaf: false, axis: "row", ratio: nan, first: 1u64, second: 2u64 })
+    weird.nodes.push(GxSavedNode { leaf: true })
+    weird.nodes.push(GxSavedNode { leaf: true })
+    assert weird.healed().nodes[0u64].ratio == 0.5
+    // A single leaf has nothing to zoom over.
+    let single: GxSavedLayout = GxSavedLayout.defaults()
+    single.nodes.push(GxSavedNode { leaf: true, title: "solo" })
+    single.zoomed = true
     let simple: GxSavedLayout = single.healed()
+    assert simple.nodes.len() == 1u64
     assert !simple.zoomed
-    assert simple.second_title == ""
+    // A focused index pointing at a split falls back to the first leaf.
+    let focus_bad: GxSavedLayout = GxSavedLayout.defaults()
+    focus_bad.nodes.push(GxSavedNode { leaf: false, axis: "row", ratio: 0.5, first: 1u64, second: 2u64 })
+    focus_bad.nodes.push(GxSavedNode { leaf: true, title: "a" })
+    focus_bad.nodes.push(GxSavedNode { leaf: true, title: "b" })
+    focus_bad.focused = 0u64
+    let focus_fixed: GxSavedLayout = focus_bad.healed()
+    assert focus_fixed.nodes[focus_fixed.focused].leaf
+    // Over-large node tables fall back to one pane.
+    let huge: GxSavedLayout = GxSavedLayout.defaults()
+    for i in 0..(GX_LAYOUT_MAX_NODES + 5u64) {
+        huge.nodes.push(GxSavedNode { leaf: true, title: "x" })
+    }
+    assert huge.healed().nodes.len() == 0u64
+}
+
+test "an old two-pane layout converts into the node table" {
+    let old: GxSavedLayout = GxSavedLayout {
+        split: true,
+        axis: "col",
+        ratio: 0.35,
+        focused_first: false,
+        zoomed: true,
+        first_title: "alpha",
+        second_title: "beta",
+    }
+    let fixed: GxSavedLayout = old.healed()
+    assert fixed.nodes.len() == 3u64
+    assert !fixed.nodes[fixed.root].leaf
+    assert fixed.nodes[fixed.root].axis == "col"
+    assert fixed.nodes[fixed.root].ratio == 0.35
+    assert fixed.nodes[0u64].title == "alpha"
+    assert fixed.nodes[1u64].title == "beta"
+    assert fixed.nodes[fixed.focused].title == "beta"
+    assert fixed.zoomed
+    match gx_layout_restore(fixed) {
+        .Some(r) => {
+            assert gx_layout_count(r) == 2u64
+            assert gx_layout_axis(r) is GxPaneAxis.Col
+            assert gx_layout_pane_title(r, r.focused) == "beta"
+            assert r.zoomed
+        }
+        .None => assert false,
+    }
 }
 
 test "the layout path is Gexix's own file" {

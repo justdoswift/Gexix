@@ -150,59 +150,208 @@ pub const GX_LAYOUT_MIN_RATIO: f32 = 0.15
 pub const GX_LAYOUT_MAX_RATIO: f32 = 0.85
 /// Longest title a saved layout keeps, in bytes; longer ones are dropped on load.
 pub const GX_LAYOUT_MAX_TITLE: u64 = 400u64
+/// Largest saved node table accepted from disk; anything bigger falls back to one pane.
+pub const GX_LAYOUT_MAX_NODES: u64 = 64u64
+/// Deepest saved split tree accepted from disk (matches the drawing recursion bound).
+pub const GX_LAYOUT_MAX_DEPTH: u64 = 32u64
 
-/// The pane layout remembered between launches: whether two panes are shown,
-/// their direction, ratio, which slot has focus, zoom, and their titles.
+/// One node of the saved pane tree: a leaf pane, or a split with two children.
+@derive(std.Json, Eq, Show)
+pub struct GxSavedNode {
+    pub leaf: bool = true,
+    /// Leaf title; empty on a split.
+    pub title: str = "",
+    /// "row" or "col"; only read on a split.
+    pub axis: str = "row",
+    /// Share of the first child along the split axis.
+    pub ratio: f32 = 0.5,
+    /// Indexes of the two children in the archive's node table; only read on a split.
+    pub first: u64 = 0,
+    pub second: u64 = 0,
+}
+
+/// The pane layout remembered between launches: the whole split tree as a node
+/// table (so any nesting survives), the root node, which leaf had focus, and
+/// whether the focused pane fills the canvas.
+///
+/// The two-pane fields are the previous archive shape; they are still read so an
+/// old `layout.json` restores, and `healed` converts them into the node table.
+/// New saves leave them at their defaults.
 @derive(std.Json, Eq, Show)
 pub struct GxSavedLayout {
-    /// True when two panes were shown; false is a single pane.
-    pub split: bool = false,
-    /// "row" for side by side, "col" for stacked.
-    pub axis: str = "row",
-    /// Share of the first (left or top) pane along the split axis.
-    pub ratio: f32 = 0.5,
-    /// True when the first slot (left or top) had focus.
-    pub focused_first: bool = true,
+    /// Node table of the tree; empty with `split == false` means no layout to restore.
+    pub nodes: Vec<GxSavedNode> = Vec.new<GxSavedNode>(),
+    /// Index of the tree root in `nodes`.
+    pub root: u64 = 0,
+    /// Node index of the focused leaf.
+    pub focused: u64 = 0,
     pub zoomed: bool = false,
+    /// Previous two-pane shape, read for back-compat: true when two panes were shown.
+    pub split: bool = false,
+    /// Previous shape: "row" for side by side, "col" for stacked.
+    pub axis: str = "row",
+    /// Previous shape: share of the first (left or top) pane along the split axis.
+    pub ratio: f32 = 0.5,
+    /// Previous shape: true when the first slot (left or top) had focus.
+    pub focused_first: bool = true,
     pub first_title: str = "",
     pub second_title: str = "",
 }
 
 /// What a fresh install starts with: one pane, no split to restore.
 pub fn GxSavedLayout.defaults() -> GxSavedLayout {
-    GxSavedLayout { split: false, axis: "row", ratio: 0.5, focused_first: true, zoomed: false, first_title: "", second_title: "" }
+    GxSavedLayout {
+        nodes: Vec.new<GxSavedNode>(),
+        root: 0u64,
+        focused: 0u64,
+        zoomed: false,
+        split: false,
+        axis: "row",
+        ratio: 0.5,
+        focused_first: true,
+        first_title: "",
+        second_title: "",
+    }
+}
+
+priv fn gx_saved_title(raw: str) -> str {
+    if raw.len > GX_LAYOUT_MAX_TITLE {
+        return ""
+    }
+    raw.clone()
+}
+
+priv fn gx_saved_ratio(raw: f32) -> f32 {
+    if !std.f32.is_finite(raw) {
+        return 0.5
+    }
+    if raw < GX_LAYOUT_MIN_RATIO {
+        return GX_LAYOUT_MIN_RATIO
+    }
+    if raw > GX_LAYOUT_MAX_RATIO {
+        return GX_LAYOUT_MAX_RATIO
+    }
+    raw
+}
+
+/// Rebuilds the archive's tree from `old` into a compact node table. Returns
+/// false on an out-of-range child, a shared/cyclic node, too many nodes or a
+/// tree deeper than `GX_LAYOUT_MAX_DEPTH`.
+priv fn gx_saved_heal_walk(
+    s: GxSavedLayout,
+    old: u64,
+    depth: u64,
+    mut seen: Vec<bool>,
+    mut map: Vec<u64>,
+    mut table: Vec<GxSavedNode>,
+) -> bool {
+    if depth > GX_LAYOUT_MAX_DEPTH || old >= s.nodes.len() {
+        return false
+    }
+    if seen[old] {
+        return false
+    }
+    if table.len() >= GX_LAYOUT_MAX_NODES {
+        return false
+    }
+    seen[old] = true
+    let n: GxSavedNode = s.nodes[old].clone()
+    let mine: u64 = table.len()
+    map[old] = mine
+    if n.leaf {
+        table.push(GxSavedNode { leaf: true, title: gx_saved_title(n.title.clone()), axis: "row", ratio: 0.5, first: 0, second: 0 })
+        return true
+    }
+    table.push(GxSavedNode {
+        leaf: false,
+        title: "",
+        axis: if n.axis == "col" { "col" } else { "row" },
+        ratio: gx_saved_ratio(n.ratio),
+        first: 0,
+        second: 0,
+    })
+    if !gx_saved_heal_walk(s, n.first, depth + 1u64, mut seen, mut map, mut table) {
+        return false
+    }
+    if !gx_saved_heal_walk(s, n.second, depth + 1u64, mut seen, mut map, mut table) {
+        return false
+    }
+    table[mine].first = map[n.first]
+    table[mine].second = map[n.second]
+    true
 }
 
 /// Drops values no real layout could have produced, so a damaged file still
 /// opens as a single pane.
-pub fn GxSavedLayout.healed(s: GxSavedLayout) -> GxSavedLayout {
-    let out: GxSavedLayout = GxSavedLayout {
-        split: s.split,
-        axis: if s.axis == "col" { "col" } else { "row" },
-        ratio: s.ratio,
-        focused_first: s.focused_first,
-        zoomed: s.zoomed,
-        first_title: s.first_title.clone(),
-        second_title: s.second_title.clone(),
+pub fn GxSavedLayout.healed(move s: GxSavedLayout) -> GxSavedLayout {
+    let none: GxSavedLayout = GxSavedLayout.defaults()
+    if s.nodes.len() == 0u64 {
+        // Previous two-pane archive: convert it into a three-node tree.
+        if !s.split {
+            return none
+        }
+        let out: GxSavedLayout = GxSavedLayout.defaults()
+        out.nodes.push(GxSavedNode { leaf: true, title: gx_saved_title(s.first_title.clone()), axis: "row", ratio: 0.5, first: 0, second: 0 })
+        out.nodes.push(GxSavedNode { leaf: true, title: gx_saved_title(s.second_title.clone()), axis: "row", ratio: 0.5, first: 0, second: 0 })
+        out.nodes.push(GxSavedNode {
+            leaf: false,
+            title: "",
+            axis: if s.axis == "col" { "col" } else { "row" },
+            ratio: gx_saved_ratio(s.ratio),
+            first: 0,
+            second: 1,
+        })
+        out.root = 2u64
+        out.focused = if s.focused_first { 0u64 } else { 1u64 }
+        out.zoomed = s.zoomed
+        return out
     }
-    if !std.f32.is_finite(out.ratio) {
-        out.ratio = 0.5
-    } else if out.ratio < GX_LAYOUT_MIN_RATIO {
-        out.ratio = GX_LAYOUT_MIN_RATIO
-    } else if out.ratio > GX_LAYOUT_MAX_RATIO {
-        out.ratio = GX_LAYOUT_MAX_RATIO
+    if s.nodes.len() > GX_LAYOUT_MAX_NODES {
+        return none
     }
-    if out.first_title.len > GX_LAYOUT_MAX_TITLE {
-        out.first_title = ""
+    let seen: Vec<bool> = Vec.new<bool>()
+    let map: Vec<u64> = Vec.new<u64>()
+    for _ in 0..s.nodes.len() {
+        seen.push(false)
+        map.push(GX_PANE_NO_NODE)
     }
-    if out.second_title.len > GX_LAYOUT_MAX_TITLE {
-        out.second_title = ""
+    let table: Vec<GxSavedNode> = Vec.new<GxSavedNode>()
+    if !gx_saved_heal_walk(s, s.root, 0u64, mut seen, mut map, mut table) {
+        return none
     }
-    if !out.split {
-        // A single pane has nothing to zoom over and nothing to split.
-        out.zoomed = false
-        out.second_title = ""
+    if table.len() == 0u64 {
+        return none
     }
+    let out: GxSavedLayout = GxSavedLayout.defaults()
+    out.nodes = table
+    out.root = 0u64
+    // The focused pane must be one of the reachable leaves; otherwise take the first.
+    let focused_new: u64 = GX_PANE_NO_NODE
+    if s.focused < s.nodes.len() {
+        let cand: u64 = map[s.focused]
+        if cand != GX_PANE_NO_NODE && cand < out.nodes.len() && out.nodes[cand].leaf {
+            focused_new = cand
+        }
+    }
+    if focused_new == GX_PANE_NO_NODE {
+        for i in 0..out.nodes.len() {
+            if out.nodes[i].leaf {
+                focused_new = i
+                break
+            }
+        }
+    }
+    if focused_new == GX_PANE_NO_NODE {
+        return none
+    }
+    out.focused = focused_new
+    let leaves: u64 = 0u64
+    for i in 0..out.nodes.len() {
+        if out.nodes[i].leaf {
+            leaves += 1u64
+        }
+    }
+    out.zoomed = s.zoomed && leaves >= 2u64
     out
 }
 

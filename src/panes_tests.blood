@@ -277,7 +277,7 @@ test "setting the ratio redraws the cards at the new share" {
     }
 }
 
-test "a snapshot records split direction, ratio, focus and titles" {
+test "a snapshot records the tree as nodes: direction, ratio, focus and titles" {
     let l: GxLayout = gx_layout_single("left")
     let _ = gx_layout_split(mut l, .Row)
     let _ = gx_layout_set_pane(mut l, 1u64, "left", "")
@@ -285,22 +285,30 @@ test "a snapshot records split direction, ratio, focus and titles" {
     let _ = gx_layout_set_ratio(mut l, 0.25)
     l.focused = 1u64
     let s: GxSavedLayout = gx_layout_snapshot(l)
-    assert s.split
-    assert s.axis == "row"
-    assert s.ratio == 0.25
-    assert s.focused_first
+    assert s.nodes.len() == 3u64
+    let root: u64 = s.root
+    assert root == 0u64
+    assert !s.nodes[root].leaf
+    assert s.nodes[root].axis == "row"
+    assert s.nodes[root].ratio == 0.25
+    assert s.nodes[root].first == 1u64
+    assert s.nodes[root].second == 2u64
+    assert s.nodes[1u64].leaf && s.nodes[1u64].title == "left"
+    assert s.nodes[2u64].leaf && s.nodes[2u64].title == "right"
+    assert s.focused == 1u64
     assert !s.zoomed
-    assert s.first_title == "left"
-    assert s.second_title == "right"
 }
 
-test "a snapshot of a single pane has nothing split and records its title" {
+test "a snapshot of a single pane is one leaf node with its title" {
     let one: GxLayout = gx_layout_single("solo")
     let s: GxSavedLayout = gx_layout_snapshot(one)
-    assert !s.split
-    assert s.first_title == "solo"
-    assert s.second_title == ""
+    assert s.nodes.len() == 1u64
+    assert s.nodes[s.root].leaf
+    assert s.nodes[s.root].title == "solo"
+    assert s.focused == s.root
     assert !s.zoomed
+    // One pane is nothing to rebuild on launch.
+    assert gx_layout_restore(s) is Option.None
 }
 
 test "a snapshot round-trips through restore with every field intact" {
@@ -329,7 +337,7 @@ test "a snapshot round-trips through restore with every field intact" {
     l.focused = 2u64
     let _ = gx_layout_toggle_zoom(mut l)
     let saved2: GxSavedLayout = gx_layout_snapshot(l)
-    assert !saved2.focused_first
+    assert saved2.focused != saved.focused
     assert saved2.zoomed
     match gx_layout_restore(saved2) {
         .Some(r2) => {
@@ -564,4 +572,84 @@ test "a leaf that is neither in the tree nor a split target refuses moves" {
     assert !gx_layout_drop(mut l, 1u64, 9u64, .Left)
     assert gx_layout_count(l) == 3u64
     assert !gx_layout_set_ratio_at(mut l, 999u64, 0.3)
+}
+
+test "a nested three-pane tree round-trips through snapshot and restore" {
+    // Leaves: 1 on the left full height; right column split into 2 (top) and 3 (bottom).
+    let l: GxLayout = gx_drop_three()
+    let _ = gx_layout_set_pane(mut l, 1u64, "left", "")
+    let _ = gx_layout_set_pane(mut l, 2u64, "top", "")
+    let _ = gx_layout_set_pane(mut l, 3u64, "bottom", "")
+    let _ = gx_layout_focus(mut l, 2u64)
+    let saved: GxSavedLayout = gx_layout_snapshot(l)
+    assert saved.nodes.len() == 5u64
+    // root row -> left leaf + right column split -> two leaves
+    assert saved.nodes.len() == 5u64
+    match gx_layout_restore(saved) {
+        .Some(r) => {
+            assert gx_layout_count(r) == 3u64
+            assert gx_layout_axis(r) is GxPaneAxis.Row
+            let before: Vec<GxPaneRect> = gx_layout_rects(l, 1000.0, 600.0)
+            let after: Vec<GxPaneRect> = gx_layout_rects(r, 1000.0, 600.0)
+            assert before.len() == 3u64 && after.len() == 3u64
+            for i in 0..3 {
+                assert before[i].title == after[i].title
+                assert before[i].x == after[i].x
+                assert before[i].y == after[i].y
+                assert before[i].w == after[i].w
+                assert before[i].h == after[i].h
+            }
+            // Focus landed on the leaf titled "top".
+            assert r.focused != 0u64
+            assert gx_layout_pane_title(r, r.focused) == "top"
+            assert !r.zoomed
+        }
+        .None => assert false,
+    }
+}
+
+test "three-pane restore keeps ratio, focus on the last leaf and zoom" {
+    let l: GxLayout = gx_drop_three()
+    let _ = gx_layout_set_pane(mut l, 1u64, "left", "")
+    let _ = gx_layout_set_pane(mut l, 2u64, "top", "")
+    let _ = gx_layout_set_pane(mut l, 3u64, "bottom", "")
+    let nested: u64 = l.nodes[l.root].second
+    let _ = gx_layout_set_ratio_at(mut l, l.root, 0.3)
+    let _ = gx_layout_set_ratio_at(mut l, nested, 0.7)
+    let _ = gx_layout_focus(mut l, 3u64)
+    let _ = gx_layout_toggle_zoom(mut l)
+    let saved: GxSavedLayout = gx_layout_snapshot(l)
+    assert saved.zoomed
+    match gx_layout_restore(saved) {
+        .Some(r) => {
+            assert gx_layout_count(r) == 3u64
+            assert r.zoomed
+            assert gx_layout_pane_title(r, r.focused) == "bottom"
+            // Unzoomed geometry reproduces both ratios: root 0.3, nested 0.7.
+            r.zoomed = false
+            let rs: Vec<GxPaneRect> = gx_layout_rects(r, 1000.0, 600.0)
+            assert rs.len() == 3u64
+            assert rs[0u64].w == (1000.0 - GX_PANE_GAP) * 0.3
+            let usable_h: f32 = 600.0 - GX_PANE_GAP
+            assert rs[1u64].h == usable_h * 0.7
+            assert rs[2u64].h == usable_h * 0.3
+        }
+        .None => assert false,
+    }
+}
+
+test "damaged saved trees are rejected and heal to one pane" {
+    // Self cycle: a split whose first child is itself.
+    let cyc: GxSavedLayout = GxSavedLayout.defaults()
+    cyc.nodes.push(GxSavedNode { leaf: false, axis: "row", ratio: 0.5, first: 0u64, second: 1u64 })
+    cyc.nodes.push(GxSavedNode { leaf: true, title: "x" })
+    cyc.root = 0u64
+    let cyc_fixed: GxSavedLayout = cyc.healed()
+    assert cyc_fixed.nodes.len() == 0u64
+    // Out-of-range child index.
+    let oob: GxSavedLayout = GxSavedLayout.defaults()
+    oob.nodes.push(GxSavedNode { leaf: false, axis: "row", ratio: 0.5, first: 1u64, second: 99u64 })
+    oob.nodes.push(GxSavedNode { leaf: true, title: "a" })
+    oob.root = 0u64
+    assert oob.healed().nodes.len() == 0u64
 }

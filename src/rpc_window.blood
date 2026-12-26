@@ -577,19 +577,43 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         search_query: "",
         search_cursor: 0u64,
     }
-    // A split remembered from last launch comes back with a channel for its
-    // second pane; if that child cannot be spawned the window falls back to one.
+    // A tree remembered from last launch comes back with a channel for every
+    // leaf past the first; if any child cannot be spawned the window falls back
+    // to a single pane and the channels opened for the attempt are closed.
     if !headless {
         match gx_layout_restore(saved_layout) {
             .Some(restored) => {
-                let (slots_next, opened_second) = gx_slots_open(move slots, 2u64, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
-                slots = slots_next
-                if opened_second {
-                    // The focused leaf owns the app's own fields; the other leaf
-                    // starts empty in the unfocused list.
-                    let other_id: u64 = if restored.focused == 1u64 { 2u64 } else { 1u64 }
-                    app.behind.push(GxBehindPane { id: other_id })
+                let ids: Vec<u64> = gx_layout_leaves(restored)
+                let all_ok: bool = for i in 0..ids.len() {
+                    let id: u64 = ids[i]
+                    if id == 1u64 {
+                        continue
+                    }
+                    let (slots_next, opened) = gx_slots_open(move slots, id, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
+                    slots = slots_next
+                    if !opened {
+                        break false
+                    }
+                } else {
+                    true
+                }
+                if all_ok {
+                    // The focused leaf owns the app's own fields; the other leaves
+                    // start empty in the unfocused list.
+                    for i in 0..ids.len() {
+                        let id: u64 = ids[i]
+                        if id != restored.focused {
+                            app.behind.push(GxBehindPane { id: id })
+                        }
+                    }
                     app.layout = restored
+                } else {
+                    for i in 0..ids.len() {
+                        let id: u64 = ids[i]
+                        if id != 1u64 {
+                            slots = gx_slots_close_id(move slots, id)
+                        }
+                    }
                 }
             }
             .None => {},
