@@ -4,7 +4,7 @@ namespace gexix
 
 /// Width of the drawer panel in points.
 pub const GX_DRAWER_W: f32 = 320.0
-pub const GX_DRAWER_HEADER_H: f32 = 40.0
+pub const GX_DRAWER_HEADER_H: f32 = 28.0
 pub const GX_DRAWER_TAB_H: f32 = 32.0
 pub const GX_DRAWER_ROW_H: f32 = 26.0
 
@@ -314,12 +314,12 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
         return
     }
     let rect: GxSearchRect = gx_drawer_rect(view_w, view_h)
-    let panel_bg: ui.Color = if colors.liquid { ui.Color { a: 0.92, ..colors.surface } } else { colors.surface }
+    let panel_bg: ui.Color = colors.surface
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(panel_bg),
         border_w: 1.0,
         border: .Some(colors.border),
-        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        glass: ui.Glass.Flat,
         clip_children: true,
     })
     let title_st: ui.StyleId = v.style(ui.Style {
@@ -352,14 +352,11 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
                 w: .Fill,
                 h: .Fixed { pt: GX_DRAWER_HEADER_H },
                 align: .Center,
-                justify: .SpaceBetween,
-                pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+                gap: 8.0,
+                justify: .End,
+                pad: ui.Insets { left: 14.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
             }) { mut v =>
-                v.text("drawer_title", gx_text(lang, "Files", "文件"), title_st)
-                v.row("drawer_header_right", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                    v.text("drawer_hint", "r  ⌘⇧E", dim_st)
-                    v.text("drawer_close", "×", title_st)
-                }
+                v.text("drawer_close", "×", title_st)
             }
             v.row("drawer_tabs", ui.Box { w: .Fill, h: .Fixed { pt: GX_DRAWER_TAB_H }, align: .Center }) { mut v =>
                 let changes_st: ui.StyleId = if d.tab is GxDrawerTab.Changes { tab_on } else { tab_off }

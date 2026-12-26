@@ -370,6 +370,15 @@ pub fn gx_session_args(base: Vec<str>, id: str) -> Vec<str> {
     out
 }
 
+/// Like gx_session_args, but drops a resume id Sweet no longer knows so the
+/// window starts fresh instead of exiting with "No session found matching".
+pub fn gx_session_args_checked(base: Vec<str>, id: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    if id.len > 0u64 && !gx_sweet_session_exists(id) {
+        return gx_session_args(base, "")
+    }
+    gx_session_args(base, id)
+}
+
 /// Absolute fallbacks for the default `sweet-bolt` program. A GUI launch (Finder/Dock)
 /// inherits a minimal PATH without `~/.local/bin`, so a bare name would not resolve.
 pub fn gx_sweet_candidates(home: str) -> Vec<str> {
@@ -1239,7 +1248,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     shell.lang = gx_lang_for(settings.locale)
     shell.pane_style = gx_parse_pane_style(settings.pane_style)
     let startup_resume: str = gx_selected_resume(shell)
-    let startup_args: Vec<str> = gx_session_args(opts.args, startup_resume)
+    let startup_args: Vec<str> = gx_session_args_checked(opts.args, startup_resume)
     let startup_dir: str = gx_selected_dir(shell)
     let startup_cwd: str = if startup_dir.len > 0u64 { startup_dir } else { opts.cwd.clone() }
     let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
@@ -1305,7 +1314,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 let node_ix: u64 = gx_layout_node_index(restored, id)
                 let leaf_resume: str = if node_ix != GX_PANE_NO_NODE { restored.nodes[node_ix].session_id.clone() } else { "" }
                 let leaf_cwd: str = if node_ix != GX_PANE_NO_NODE && restored.nodes[node_ix].cwd.len > 0u64 { restored.nodes[node_ix].cwd.clone() } else { app.cwd.clone() }
-                let leaf_args: Vec<str> = gx_session_args(app.base_args.clone(), leaf_resume)
+                let leaf_args: Vec<str> = gx_session_args_checked(app.base_args.clone(), leaf_resume)
                 let (slots_next, opened) = gx_term_slots_open(move slots, id, app.program, leaf_args.view_of(), leaf_cwd, leaf_size, app.light)
                 slots = slots_next
                 if !opened {
@@ -2268,7 +2277,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             // Resume the Sweet session the row's saved pane command names, not the
             // Gexi workspace session UUID (Sweet does not know that one).
             let resume: str = gx_selected_resume(app.shell)
-            let next_args: Vec<str> = gx_session_args(app.base_args, resume)
+            let next_args: Vec<str> = gx_session_args_checked(app.base_args, resume)
             // Resume the session in the directory it was created in, not Gexix's
             // own cwd: Sweet refuses to resume a session from another project.
             let selected_dir: str = gx_selected_dir(app.shell)

@@ -514,7 +514,7 @@ priv fn gx_rpc_session_args(opts: GxOptions, resume: str) -> Vec<str> needs { st
             i += 1u64
         }
     }
-    if resume.len > 0u64 {
+    if resume.len > 0u64 && gx_sweet_session_exists(resume) {
         out.push("--session")
         out.push(resume.clone())
     }
