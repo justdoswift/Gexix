@@ -736,6 +736,7 @@ priv fn gx_draw_chip<Msg>(
     let key: str = if key_mark == 0u32 { "chip_${mark}" } else { "chip_${mark}_${key_mark}" }
     v.row(key, ui.Box {
         style: st,
+        w: .Hug,
         h: .Fixed { pt: GX_CHIP_H },
         align: .Center,
         gap: 4.0,
@@ -814,11 +815,15 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: G
             let a1: str = if key_mark == 0u32 { "titlebar_split_r" } else { "titlebar_split_r_${key_mark}" }
             let a2: str = if key_mark == 0u32 { "titlebar_split_d" } else { "titlebar_split_d_${key_mark}" }
             let a3: str = if key_mark == 0u32 { "titlebar_close" } else { "titlebar_close_${key_mark}" }
+            let a4: str = if key_mark == 0u32 { "titlebar_expand" } else { "titlebar_expand_${key_mark}" }
             v.row(a1, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.system_symbol("titlebar_split_r_icon", "rectangle.split.2x1", 14.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
             }
             v.row(a2, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.system_symbol("titlebar_split_d_icon", "rectangle.split.1x2", 14.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
+            }
+            v.row(a4, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol("titlebar_expand_icon", "arrow.up.left.and.arrow.down.right", 13.0, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
             }
             v.row(a3, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.system_symbol("titlebar_close_icon", "xmark", 13.0, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
