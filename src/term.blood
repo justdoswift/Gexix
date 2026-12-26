@@ -1385,6 +1385,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let clear_selection: bool = false
     let settings_host: GxSettingsHost = gx_settings_host_new()
     let settings_check_ns: u64 = 0u64
+    let layout_check_ns: u64 = 0u64
+    let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
@@ -1462,6 +1464,14 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             app.res = gx_sample_resources()
             app.res_at_ns = now_ns
             scene.invalidate()
+        }
+        if now_ns >= layout_check_ns + 500_000_000u64 {
+            layout_check_ns = now_ns
+            let snap_now: GxSavedLayout = gx_layout_snapshot(app.layout)
+            if snap_now != saved_layout {
+                let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout))
+                saved_layout = snap_now
+            }
         }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
         let count: u64 = sh.poll(16u64, mut into)
@@ -2202,6 +2212,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     let r: GxPaneRect = rects[i]
                     if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + gx_titlebar_h(app.shell.pane_style) {
                         drag_pane = r.id
+                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动"), now_ns)
                         scene.invalidate()
                     }
                 }
@@ -2210,6 +2221,24 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 }
             }
             if drag_pane != 0u64 && ev.kind == ui.engine.EV_MOVE {
+                let mx_pt: f32 = ev.a.to_f32() / 16.0
+                let my_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let mx: f32 = mx_pt - side_w - GX_GUTTER
+                let my: f32 = my_pt - GX_GUTTER_TOP
+                let cw_m: f32 = app.view_w - side_w - GX_CANVAS_INSET_X
+                let ch_m: f32 = app.view_h - GX_CANVAS_INSET_Y
+                match gx_layout_hit(app.layout, cw_m, ch_m, mx, my) {
+                    .Some(under) => {
+                        if under != drag_pane {
+                            match gx_layout_drop_zone(app.layout, cw_m, ch_m, under, mx, my) {
+                                .Some(zone) => gx_notice_show(mut app.shell, gx_drop_hint(zone, app.shell.lang), now_ns),
+                                .None => {},
+                            }
+                        }
+                    }
+                    .None => {},
+                }
                 scene.invalidate()
                 continue
             }
@@ -2230,6 +2259,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 .Some(zone) => {
                                     let before_focus: u64 = app.layout.focused
                                     if gx_layout_drop(mut app.layout, moved, under, zone) {
+                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "pane moved", "窗格已移动"), now_ns)
                                         if before_focus != moved {
                                             let _ = gx_term_focus_swap(mut app, before_focus, moved, mut size)
                                         }

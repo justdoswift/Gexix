@@ -875,6 +875,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let saw_output: bool = false
     let continue_after_settings: bool = false
     let settings_check_ns: u64 = 0u64
+    let layout_check_ns: u64 = 0u64
+    let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         if !headless {
@@ -934,6 +936,14 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             app.res = gx_sample_resources()
             app.res_at_ns = now_ns
             dirty = true
+        }
+        if now_ns >= layout_check_ns + 500_000_000u64 {
+            layout_check_ns = now_ns
+            let snap_now: GxSavedLayout = gx_layout_snapshot(app.layout)
+            if snap_now != saved_layout {
+                let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout))
+                saved_layout = snap_now
+            }
         }
         let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
         // Offscreen capture waits for the first output and a settled turn, or the budget.
