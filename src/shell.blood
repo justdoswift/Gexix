@@ -920,14 +920,22 @@ pub fn gx_git_branch(dir: str) -> str needs { std.sys.Process } {
     }
     let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(512u64)
     let out: str = ""
-    let read: Result<u64, std.sys.IoError> = try {
-        .Ok(child.read_stdout_within(mut buf, 80_000_000u64)?)
-    } catch {
-        err => .Err(err),
-    }
-    match read {
-        .Ok(got) => if got > 0u64 { out.push(std.text.from_utf8_lossy(buf.view_of())) },
-        .Err(_) => {},
+    let going: bool = true
+    while going {
+        let read: Result<u64, std.sys.IoError> = try {
+            .Ok(child.read_stdout_within(mut buf, 200_000_000u64)?)
+        } catch {
+            err => .Err(err),
+        }
+        match read {
+            .Ok(got) => if got == 0u64 {
+                going = false
+            } else {
+                out.push(std.text.from_utf8_lossy(buf.view_of()))
+                buf.clear()
+            },
+            .Err(_) => going = false,
+        }
     }
     let closed: Result<std.sys.Output, std.sys.IoError> = try {
         .Ok(std.sys.IoChild.close(move child)?)

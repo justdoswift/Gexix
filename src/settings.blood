@@ -5,7 +5,7 @@ namespace gexix
 /// Font sizes the picker offers, and what an unset value becomes.
 pub const GX_FONT_MIN: f32 = 9.0
 pub const GX_FONT_MAX: f32 = 28.0
-pub const GX_FONT_DEFAULT: f32 = 13.0
+pub const GX_FONT_DEFAULT: f32 = 16.0
 
 /// The appearance the window paints: follow the system, or pin one.
 @derive(Eq, Copy, Show)

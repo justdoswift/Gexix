@@ -16,7 +16,7 @@ test "the default locale draws the page in Chinese" {
     assert gx_setting_label(.Language, gx_lang_for(s.locale)) == "语言"
     assert gx_setting_value(s, .Appearance) == "跟随系统"
     assert gx_setting_value(s, .PaneStyle) == "舒适"
-    assert gx_setting_value(s, .FontSize) == "13 pt"
+    assert gx_setting_value(s, .FontSize) == "16 pt"
     assert gx_setting_value(s, .Animations) == "开"
     assert gx_setting_value(s, .Sidebar) == "显示"
     assert gx_setting_label(.LiquidGlass, gx_lang_for(s.locale)) == "液态玻璃"
@@ -84,7 +84,7 @@ test "pane style toggles between the two densities" {
 test "font size steps by one point and wraps at the ceiling" {
     let s: GxSettings = GxSettings.defaults()
     s = gx_setting_apply(move s, .FontSize)
-    assert s.font_size == 14.0
+    assert s.font_size == 17.0
     let top: GxSettings = GxSettings { font_size: GX_FONT_MAX }
     let wrapped: GxSettings = gx_setting_apply(move top, .FontSize)
     assert wrapped.font_size == GX_FONT_MIN
