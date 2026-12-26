@@ -131,3 +131,44 @@ test "zoom steps the font size within the picker range" {
     assert gx_zoom_font_size(GX_FONT_MIN, false) == GX_FONT_MIN
     assert gx_zoom_font_size(0.0, true) == GX_FONT_DEFAULT + 1.0
 }
+test "child PATH keeps the inherited one and adds node plus user bins" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-child-path") ?? {
+            assert false
+            return
+        }
+        let home: str = dir.path()
+        // No nvm, no ~/.local/bin yet: the inherited PATH is kept and no home
+        // folder is invented; only the machine's own extra bins may join.
+        let bare: str = gx_child_path(home, "/usr/bin:/bin")
+        assert bare.starts_with("/usr/bin:/bin")
+        assert !bare.contains(home)
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all("${home}/.nvm/versions/node/v22.20.0/bin")?
+            std.sys.Fs.make_dir_all("${home}/.local/bin")?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move made {
+            .Ok(_) => {},
+            .Err(_) => {
+                assert false
+                return
+            }
+        }
+        let joined: str = gx_child_path(home, "/usr/bin:/bin")
+        assert joined.contains("/usr/bin:/bin")
+        assert joined.contains("${home}/.local/bin")
+        assert joined.contains("${home}/.nvm/versions/node/v22.20.0/bin")
+        // Running it twice does not duplicate entries.
+        assert gx_child_path(home, joined) == joined
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}

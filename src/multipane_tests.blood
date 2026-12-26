@@ -192,7 +192,7 @@ test "three nested cards render side by side and stacked with their own state" {
 }
 
 test "the channel list opens several slots and closes one by one" {
-    provide { std.sys.SystemProcess, std.os.Libc } {
+    provide { std.sys.SystemProcess, std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
         let empty: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
         let a1: Vec<str> = Vec.new<str>()
         let (s1, ok1) = gx_slots_open(move empty, 1u64, "/bin/cat", a1, "/tmp")

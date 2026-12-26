@@ -11,11 +11,17 @@ pub struct GxRpc {
 }
 
 /// Spawns `program` with `args` in `cwd`, stdin/stdout piped for JSONL.
+/// The child's PATH is enriched so MCP helpers such as `browse`
+/// (`#!/usr/bin/env node`) resolve after a Finder/Dock launch.
 pub fn GxRpc.open(program: str, args: Vec<str>, cwd: str) -> GxRpc
-    needs { std.sys.Process }
+    needs { std.sys.Process, std.sys.Env, std.sys.Fs }
     fails { std.sys.IoError }
 {
-    let cmd: std.sys.Command = std.sys.command(program)
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    let cur: str = std.sys.Env.var("PATH") ?? ""
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/env")
+    cmd.args.push("PATH=${gx_child_path(home, cur)}")
+    cmd.args.push(program.clone())
     for a in args {
         cmd.args.push(a.clone())
     }

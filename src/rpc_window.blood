@@ -204,7 +204,7 @@ priv fn gx_slot_close(move s: GxRpcSlot) needs { std.sys.Process } {
 
 /// Opens a channel for pane `id`. Returns the slot and whether the child could
 /// be spawned; a failed slot has no child and is closed by the caller's list.
-priv fn gx_slot_open(id: u64, program: str, args: Vec<str>, cwd: str) -> (GxRpcSlot, bool) needs { std.sys.Process } {
+priv fn gx_slot_open(id: u64, program: str, args: Vec<str>, cwd: str) -> (GxRpcSlot, bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let opened: Result<GxRpc, std.sys.IoError> = try {
         .Ok(GxRpc.open(program, args, cwd)?)
     } catch {
@@ -264,7 +264,7 @@ priv fn gx_slots_pop(mut slots: Vec<GxRpcSlot>) -> (GxRpcSlot, bool) {
 }
 
 /// Opens a channel for pane `id` and adds it to the list.
-priv fn gx_slots_open(move slots: Vec<GxRpcSlot>, id: u64, program: str, args: Vec<str>, cwd: str) -> (Vec<GxRpcSlot>, bool) needs { std.sys.Process } {
+priv fn gx_slots_open(move slots: Vec<GxRpcSlot>, id: u64, program: str, args: Vec<str>, cwd: str) -> (Vec<GxRpcSlot>, bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     let (slot, ok) = gx_slot_open(id, program, args, cwd)
     if ok {
         slots.push_linear(move slot)

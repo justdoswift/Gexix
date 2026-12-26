@@ -3,7 +3,7 @@ namespace gexix
 
 /// Spawns `program` in `cwd`, asks for `get_state`, prints the decoded fields.
 pub fn run_probe(program: str, cwd: str) -> u8
-    needs { std.sys.Process, std.os.Libc }
+    needs { std.sys.Process, std.os.Libc, std.sys.Env, std.sys.Fs }
 {
     let args: Vec<str> = Vec.new<str>()
     args.push("--mode")

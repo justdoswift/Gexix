@@ -347,6 +347,51 @@ pub fn gx_resolve_program_in(program: str, home: str) -> str needs { std.sys.Fs 
     program.clone()
 }
 
+/// PATH for children launched from a GUI (Finder/Dock): keeps the inherited one
+/// and appends the per-user bins, Homebrew, and nvm's node bin folders, so
+/// scripts like `browse` (`#!/usr/bin/env node`) resolve instead of failing.
+pub fn gx_child_path(home: str, current: str) -> str needs { std.sys.Fs } {
+    let out: str = current.clone()
+    let dirs: Vec<str> = Vec.new<str>()
+    dirs.push("/opt/homebrew/bin")
+    dirs.push("/usr/local/bin")
+    if home.len > 0u64 {
+        dirs.push("${home}/.local/bin")
+        dirs.push("${home}/.local/share/sweet-bolt/bin")
+        let nvm: str = "${home}/.nvm/versions/node"
+        let listed: Vec<std.sys.DirEntry> = try {
+            std.sys.Fs.list(nvm)?
+        } catch {
+            std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>(),
+        }
+        for i in 0..listed.len() {
+            let e: std.sys.DirEntry = listed[i]
+            if e.kind is std.sys.FileKind.Dir {
+                dirs.push("${nvm}/${e.name}/bin")
+            }
+        }
+    }
+    for i in 0..dirs.len() {
+        let d: str = dirs[i].clone()
+        if d.len == 0u64 || out.contains(d) {
+            continue
+        }
+        let present: bool = try {
+            std.sys.Fs.exists(d)?
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        if !present {
+            continue
+        }
+        if out.len > 0u64 {
+            out.push(":")
+        }
+        out.push(d)
+    }
+    out
+}
+
 /// Resolves `program` against the current user's home directory.
 pub fn gx_resolve_program(program: str) -> str needs { std.sys.Env, std.sys.Fs } {
     let home: str = std.sys.Env.var("HOME") ?? ""
@@ -362,6 +407,9 @@ priv fn gx_spawn_session(
     light: bool,
 ) -> Result<ui.terminal.LocalSession, std.sys.IoError> needs { pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs } {
     let env: Vec<(str, str)> = gx_theme_env(light)
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    let cur_path: str = std.sys.Env.var("PATH") ?? ""
+    env.push(("PATH", gx_child_path(home, cur_path)))
     let resolved: str = gx_resolve_program(program)
     try {
         .Ok(ui.terminal.LocalSession.spawn_with_env(resolved, args, cwd, size, env.view_of(), .None)?)
