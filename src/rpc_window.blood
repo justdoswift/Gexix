@@ -874,11 +874,58 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let presented: bool = false
     let saw_output: bool = false
     let continue_after_settings: bool = false
+    let settings_check_ns: u64 = 0u64
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         if !headless {
             settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
             settings_host.frame()
+        }
+        if now_ns >= settings_check_ns + 400_000_000u64 {
+            settings_check_ns = now_ns
+            let reloaded_cfg: GxSettings = gx_load_settings(gx_settings_path())
+            if gx_settings_differs(app.settings, reloaded_cfg) {
+                let old_locale: str = app.settings.locale.clone()
+                let old_pane: GxPaneStyle = gx_parse_pane_style(app.settings.pane_style)
+                let old_side: bool = app.settings.sidebar_collapsed
+                let old_anim: bool = app.settings.animations
+                let old_glass: bool = app.settings.liquid_glass
+                let old_appr: GxAppearance = gx_parse_appearance(app.settings.appearance)
+                app.settings = reloaded_cfg
+                if gx_parse_appearance(app.settings.appearance) != old_appr {
+                    let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
+                    let _ = sh.set_theme(gx_tokens_theme(now_light))
+                    app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass && !headless)
+                    let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass && !headless))
+                    dirty = true
+                }
+                if app.settings.liquid_glass != old_glass {
+                    let liquid: bool = app.settings.liquid_glass && !headless
+                    let now_light: bool = app.colors.light
+                    app.colors = gx_colors_with_glass(now_light, liquid)
+                    let _ = sh.set_glass(gx_glass_knobs(now_light, liquid))
+                    dirty = true
+                }
+                if app.settings.animations != old_anim {
+                    scene.prefer(gx_motion_for(app.settings.animations))
+                }
+                if app.settings.locale != old_locale {
+                    app.shell.lang = gx_lang_for(app.settings.locale)
+                    dirty = true
+                }
+                if gx_parse_pane_style(app.settings.pane_style) != old_pane {
+                    app.shell.pane_style = gx_parse_pane_style(app.settings.pane_style)
+                    dirty = true
+                }
+                if app.settings.sidebar_collapsed != old_side {
+                    app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                    let side_w2: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                    app.canvas_w = app.view_w - side_w2 - GX_CANVAS_INSET_X
+                    scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
+                    dirty = true
+                }
+                scene.invalidate()
+            }
         }
         if gx_notice_tick(mut app.shell, now_ns) {
             dirty = true

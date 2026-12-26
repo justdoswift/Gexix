@@ -1384,11 +1384,77 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let restart_id: str = ""
     let clear_selection: bool = false
     let settings_host: GxSettingsHost = gx_settings_host_new()
+    let settings_check_ns: u64 = 0u64
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
         settings_host.frame()
+        // Reload settings.json when the Settings window (or an external edit) changes it.
+        if now_ns >= settings_check_ns + 400_000_000u64 {
+            settings_check_ns = now_ns
+            let reloaded_cfg: GxSettings = gx_load_settings(gx_settings_path())
+            if gx_settings_differs(app.settings, reloaded_cfg) {
+                let old_locale: str = app.settings.locale.clone()
+                let old_pane: GxPaneStyle = gx_parse_pane_style(app.settings.pane_style)
+                let old_side: bool = app.settings.sidebar_collapsed
+                let old_pt: f32 = app.settings.font_size
+                let old_anim: bool = app.settings.animations
+                let old_glass: bool = app.settings.liquid_glass
+                let old_appr: GxAppearance = gx_parse_appearance(app.settings.appearance)
+                app.settings = reloaded_cfg
+                if gx_parse_appearance(app.settings.appearance) != old_appr {
+                    let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
+                    app.light = now_light
+                    let _ = sh.set_theme(gx_tokens_theme(now_light))
+                    app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass)
+                    let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass))
+                    app.pane.set_theme(gx_terminal_theme(now_light))
+                    app.pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
+                    app.pane.dirty = true
+                    let bn: u64 = app.behind.len()
+                    for j in 0..bn {
+                        app.behind[j].pane.set_theme(gx_terminal_theme(now_light))
+                        app.behind[j].pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
+                        app.behind[j].pane.dirty = true
+                    }
+                }
+                if app.settings.liquid_glass != old_glass {
+                    app.colors = gx_colors_with_glass(app.light, app.settings.liquid_glass)
+                    let _ = sh.set_glass(gx_glass_knobs(app.light, app.settings.liquid_glass))
+                }
+                if app.settings.animations != old_anim {
+                    scene.prefer(gx_motion_for(app.settings.animations))
+                }
+                if app.settings.locale != old_locale {
+                    app.shell.lang = gx_lang_for(app.settings.locale)
+                }
+                if gx_parse_pane_style(app.settings.pane_style) != old_pane {
+                    app.shell.pane_style = gx_parse_pane_style(app.settings.pane_style)
+                }
+                if app.settings.sidebar_collapsed != old_side {
+                    app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                }
+                if app.settings.font_size != old_pt {
+                    effective_pt = gx_clamp_font_size(app.settings.font_size)
+                    metrics = gx_metrics(sh, fonts.mono, effective_pt, false)
+                    app.pane.set_metrics(metrics, effective_pt)
+                    app.pane.dirty = true
+                    let bn2: u64 = app.behind.len()
+                    for j in 0..bn2 {
+                        app.behind[j].pane.set_metrics(metrics, effective_pt)
+                        app.behind[j].pane.dirty = true
+                    }
+                }
+                if gx_parse_pane_style(app.settings.pane_style) != old_pane || app.settings.sidebar_collapsed != old_side || app.settings.font_size != old_pt {
+                    scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw, gx_term_on_ignore)
+                    let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                    slots = slots_next
+                    size = new_size
+                }
+                scene.invalidate()
+            }
+        }
         if gx_notice_tick(mut app.shell, now_ns) {
             scene.invalidate()
         }

@@ -248,3 +248,9 @@ pub fn gx_motion_for(animations: bool) -> ui.MotionPref {
     }
     ui.MotionPref.Instant
 }
+
+
+/// True when any persisted setting differs between two records.
+pub fn gx_settings_differs(a: GxSettings, b: GxSettings) -> bool {
+    a.appearance != b.appearance || a.pane_style != b.pane_style || a.font_family != b.font_family || a.font_size != b.font_size || a.animations != b.animations || a.sidebar_collapsed != b.sidebar_collapsed || a.locale != b.locale || a.liquid_glass != b.liquid_glass
+}

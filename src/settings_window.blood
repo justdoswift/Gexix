@@ -6,6 +6,7 @@ pub struct GxSettingsApp {
     pub tab: GxSettingsTab = .General,
     pub view_w: f32 = 880.0,
     pub view_h: f32 = 620.0,
+    pub stats: GxStats = GxStats {},
 }
 
 priv fn gx_sw_key(row: GxSettingRow) -> str {
@@ -191,11 +192,11 @@ pub fn gx_settings_host_headless() -> GxSettingsHost {
 }
 
 /// Shows the Settings window (or brings it back after it was closed by the user).
-pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHost, std.sys.Fs, std.os.Libc } {
+pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.os.Libc } {
     if !h.alive {
         return
     }
-    h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab }
+    h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab, stats: gx_load_stats(gx_stats_path()) }
     h.open = true
     h.dirty = true
     h.win.set_visible(true)
@@ -283,6 +284,164 @@ pub fn GxSettingsHost.finish(mut h: GxSettingsHost) needs { ui.WindowHost } {
     h.win.close()
 }
 
+
+/// One label/value row of the informational settings pages.
+struct GxInfoRow {
+    pub label: str = "",
+    pub value: str = "",
+}
+
+priv fn gx_sw_fmt_ms(ms: u64) -> str {
+    let sec: u64 = ms / 1000u64
+    if sec >= 3600u64 {
+        return "${std.text.show<u64>(sec / 3600u64)}h ${std.text.show<u64>((sec % 3600u64) / 60u64)}m"
+    }
+    if sec >= 60u64 {
+        return "${std.text.show<u64>(sec / 60u64)}m ${std.text.show<u64>(sec % 60u64)}s"
+    }
+    "${std.text.show<u64>(sec)}s"
+}
+
+priv fn gx_sw_fmt_cost(c: f64) -> str {
+    let cents: u64 = (c * 100.0 + 0.5).to_u64()
+    let out: str = "$"
+    out.push(std.text.show<u64>(cents / 100u64))
+    out.push(".")
+    let frac: u64 = cents % 100u64
+    if frac < 10u64 {
+        out.push("0")
+    }
+    out.push(std.text.show<u64>(frac))
+    out
+}
+
+priv fn gx_sw_info_card(key: str, rows: Vec<GxInfoRow>, mut v: ui.View<u8>) {
+    let card_bg: ui.Color = ui.Color.from_rgb(0x27272au32, 1.0)
+    let text: ui.Color = ui.Color.from_rgb(0xf2f2f7u32, 1.0)
+    let muted: ui.Color = ui.Color.from_rgb(0xa1a1a6u32, 1.0)
+    let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(card_bg), radius: 10.0, clip_children: true })
+    let div_st: ui.StyleId = v.style(ui.Style { bg: .Some(ui.Color { a: 0.08, ..ui.Color.from_rgb(0xffffffffu32, 1.0) }) })
+    let lab_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let val_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+    v.col("sw_info_card_${key}", ui.Box { style: card_st, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        for k in 0..rows.len() {
+            let row: GxInfoRow = rows[k]
+            let last: bool = k + 1u64 == rows.len()
+            v.col("sw_info_row_${key}_${k}", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                v.row("sw_info_line_${key}_${k}", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, gap: 12.0, pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.text("sw_info_k_${key}_${k}", row.label.clone(), lab_st)
+                    v.spacer("sw_info_f_${key}_${k}", .Fill, .Fixed { pt: 1.0 })
+                    v.text("sw_info_v_${key}_${k}", row.value.clone(), val_st)
+                }
+                if !last {
+                    v.row("sw_info_divwrap_${key}_${k}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.rect("sw_info_div_${key}_${k}", ui.Box { style: div_st, w: .Fill, h: .Fixed { pt: 1.0 } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, mut v: ui.View<u8>) {
+    let rows: Vec<GxInfoRow> = Vec.new<GxInfoRow>()
+    let section: str = ""
+    let note: str = ""
+    match app.tab {
+        .Usage => {
+            section = gx_text(lang, "Activity", "活动")
+            rows.push(GxInfoRow { label: gx_text(lang, "Sessions", "会话数"), value: std.text.show<u64>(app.stats.sessions) })
+            rows.push(GxInfoRow { label: gx_text(lang, "Tasks succeeded", "任务成功 / 总数"), value: "${std.text.show<u64>(app.stats.tasks_ok)} / ${std.text.show<u64>(app.stats.tasks)}" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Requests", "请求数"), value: std.text.show<u64>(app.stats.requests) })
+            rows.push(GxInfoRow { label: gx_text(lang, "Total time", "总时长"), value: gx_sw_fmt_ms(app.stats.elapsed_ms) })
+            rows.push(GxInfoRow { label: gx_text(lang, "Cost", "累计成本"), value: gx_sw_fmt_cost(app.stats.cost_usd) })
+            note = gx_text(lang, "Aggregated from Sweet summary snapshots.", "汇总自 Sweet 会话摘要文件。")
+        }
+        .Agent => {
+            section = gx_text(lang, "Runtime", "运行时")
+            rows.push(GxInfoRow { label: gx_text(lang, "Default runtime", "默认运行时"), value: "sweet-bolt · Pi-Bolt" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Session store", "会话记录"), value: "~/.pi/agent/sessions" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Sidebar source", "侧栏会话来源"), value: gx_text(lang, "Gexi workspace.json (read-only)", "Gexi workspace.json（只读）") })
+            rows.push(GxInfoRow { label: gx_text(lang, "Config file", "配置文件"), value: "Gexix/settings.json" })
+            note = gx_text(lang, "Gexix drives Sweet sessions through a terminal PTY.", "Gexix 通过终端 PTY 驱动 Sweet 会话。")
+        }
+        .Notifications => {
+            section = gx_text(lang, "Delivery", "通知方式")
+            rows.push(GxInfoRow { label: gx_text(lang, "In-app notices", "应用内提示"), value: gx_text(lang, "Enabled", "已启用") })
+            rows.push(GxInfoRow { label: gx_text(lang, "Desktop notifications", "系统通知"), value: gx_text(lang, "Not supported yet", "暂未支持") })
+            note = gx_text(lang, "Actions report back through the bottom notice bar.", "操作反馈通过底部提示条呈现。")
+        }
+        .Remote => {
+            section = gx_text(lang, "Access", "访问")
+            rows.push(GxInfoRow { label: gx_text(lang, "Local sessions", "本地会话"), value: gx_text(lang, "Enabled", "已启用") })
+            rows.push(GxInfoRow { label: gx_text(lang, "Remote control", "远程控制"), value: gx_text(lang, "Not supported yet", "暂未支持") })
+            note = gx_text(lang, "Sessions currently run on this Mac only.", "当前版本仅在本机运行会话。")
+        }
+        .Permissions => {
+            section = gx_text(lang, "Granted", "已授予能力")
+            rows.push(GxInfoRow { label: gx_text(lang, "File access", "文件读写"), value: gx_text(lang, "Settings & state", "配置与状态") })
+            rows.push(GxInfoRow { label: gx_text(lang, "Processes", "终端进程"), value: gx_text(lang, "Enabled", "已启用") })
+            rows.push(GxInfoRow { label: gx_text(lang, "Clipboard", "剪贴板"), value: gx_text(lang, "Copy & paste", "复制/粘贴") })
+            rows.push(GxInfoRow { label: gx_text(lang, "Open external", "外部打开"), value: gx_text(lang, "Files & links", "文件与链接") })
+            note = gx_text(lang, "System permissions are requested on first use.", "系统权限在首次使用时由系统提示授予。")
+        }
+        .Keyboard => {
+            section = gx_text(lang, "Shortcuts", "快捷键")
+            rows.push(GxInfoRow { label: gx_text(lang, "Settings", "打开设置"), value: "⌘," })
+            rows.push(GxInfoRow { label: gx_text(lang, "Search sessions", "搜索会话"), value: "⌘K" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Toggle sidebar", "显示/隐藏侧栏"), value: "⌘B" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Files / changes drawer", "文件 / 改动抽屉"), value: "⌘⇧E" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Close pane or window", "关闭窗格 / 窗口"), value: "⌘W" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Find message", "查找消息"), value: "⌘F" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Dismiss overlay", "关闭弹层"), value: "Esc" })
+            note = gx_text(lang, "Shortcuts follow the focused window.", "快捷键随当前焦点窗口生效。")
+        }
+        .Worktrees => {
+            section = gx_text(lang, "Git", "工作树")
+            rows.push(GxInfoRow { label: gx_text(lang, "Git worktrees", "Git 工作树"), value: gx_text(lang, "Not supported yet", "暂未支持") })
+            note = gx_text(lang, "Gexix opens a terminal in the selected session folder and does not create worktrees.", "Gexix 直接在所选会话目录打开终端，不创建工作树。")
+        }
+        .Archive => {
+            section = gx_text(lang, "Sessions", "会话归档")
+            rows.push(GxInfoRow { label: gx_text(lang, "Archive management", "会话归档"), value: gx_text(lang, "Not supported yet", "暂未支持") })
+            note = gx_text(lang, "Session history stays in Sweet's own store.", "会话历史由 Sweet 自身保存。")
+        }
+        _ => {},
+    }
+    let muted: ui.Color = ui.Color.from_rgb(0xa1a1a6u32, 1.0)
+    let lab_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
+    let note_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
+    if section.len > 0u64 {
+        v.row("sw_info_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+            v.text("sw_info_lab_text", section, lab_st)
+        }
+        v.spacer("sw_info_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+    }
+    gx_sw_info_card(gx_sw_key_tab(app.tab), rows, mut v)
+    if note.len > 0u64 {
+        v.spacer("sw_info_note_gap", .Fill, .Fixed { pt: 12.0 })
+        v.row("sw_info_note", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, align: .Center }) { mut v =>
+            v.text("sw_info_note_text", note, note_st)
+        }
+    }
+}
+
+priv fn gx_sw_key_tab(tab: GxSettingsTab) -> str {
+    match tab {
+        .General => "general",
+        .Usage => "usage",
+        .Agent => "agent",
+        .Themes => "themes",
+        .Notifications => "notifications",
+        .Remote => "remote",
+        .Permissions => "permissions",
+        .Keyboard => "keyboard",
+        .Worktrees => "worktrees",
+        .Archive => "archive",
+        .Advanced => "advanced",
+    }
+}
+
 /// Draws the standalone settings window content.
 pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
     let lang: GxLang = gx_lang_for(app.settings.locale)
@@ -355,14 +514,7 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
                     v.spacer("sw_adv_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
                     gx_sw_card(.Advanced, 0u64, 1u64, app.settings, lang, mut v)
                 } else {
-                    v.row("sw_unsup_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
-                        v.text("sw_unsup_lab_text", gx_text(lang, "Not supported yet", "暂未支持"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
-                    }
-                    v.spacer("sw_unsup_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
-                    v.col("sw_unsup_card", ui.Box { style: v.style(ui.Style { bg: .Some(card_bg), radius: 10.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 12.0, specified: true } }), w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                        v.text("sw_unsup_title", gx_text(lang, "Not supported yet", "暂未支持"), v.style(ui.Style { color: .Some(text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
-                        v.text("sw_unsup_body", gx_text(lang, "This settings page is not wired in Gexix yet.", "该设置页在 Gexix 中暂未接入。"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
-                    }
+                    gx_sw_info_page(app, lang, mut v)
                 }
             }
         }
