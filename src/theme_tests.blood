@@ -46,9 +46,9 @@ test "both palettes use hex colors and differ by appearance" {
     assert dark.success == "#22c55e"
     assert dark.warning == "#f59e0b"
     assert dark.danger == "#f87171"
-    assert light.success == "#15803d"
-    assert light.warning == "#b45309"
-    assert light.danger == "#dc2626"
+    assert light.success == "#417638"
+    assert light.warning == "#8b6400"
+    assert light.danger == "#b34a3d"
 }
 
 test "Liquid Glass knobs follow appearance and switch off cleanly" {
@@ -59,7 +59,7 @@ test "Liquid Glass knobs follow appearance and switch off cleanly" {
     let light: ui.GlassKnobs = gx_glass_knobs(true, true)
     assert light.glass_opacity == 1.0
     assert dark.glass_opacity == 1.0
-    assert light.tint_rgb == 0xf6f6f3u32
+    assert light.tint_rgb == 0xfaf6eeu32
     assert dark.tint_rgb == 0x111113u32
     // Light sits near paper, dark near opaque so the desktop does not tint it.
     assert light.tint_alpha > 0.4 && light.tint_alpha < 0.5
@@ -75,10 +75,10 @@ test "theme env carries the four GEXI_THEME entries" {
     for pair in env {
         got.insert(pair.0.clone(), pair.1.clone())
     }
-    assert (got.get("GEXI_THEME_ACCENT") ?? "") == "#0969da"
-    assert (got.get("GEXI_THEME_SUCCESS") ?? "") == "#15803d"
-    assert (got.get("GEXI_THEME_WARNING") ?? "") == "#b45309"
-    assert (got.get("GEXI_THEME_DANGER") ?? "") == "#dc2626"
+    assert (got.get("GEXI_THEME_ACCENT") ?? "") == "#12758a"
+    assert (got.get("GEXI_THEME_SUCCESS") ?? "") == "#417638"
+    assert (got.get("GEXI_THEME_WARNING") ?? "") == "#8b6400"
+    assert (got.get("GEXI_THEME_DANGER") ?? "") == "#b34a3d"
     let dark: Vec<(str, str)> = gx_theme_env(false)
     let got_dark: Map<str, str> = Map.new<str, str>()
     for pair in dark {

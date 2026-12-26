@@ -19,7 +19,7 @@ pub const GX_CHIP_H: f32 = 22.0
 pub const GX_CHIP_RADIUS: f32 = 6.0
 pub const GX_CHIP_PAD_X: f32 = 7.0
 /// Gap between the sidebar and the canvas, and around pane cards.
-pub const GX_GUTTER: f32 = 10.0
+pub const GX_GUTTER: f32 = 6.0
 /// Sidebar header: the traffic-light line, with the icon buttons at its right end.
 pub const GX_SIDE_HEADER_H: f32 = 42.0
 /// Horizontal padding of the sidebar list.
@@ -280,11 +280,13 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
 pub struct GxColors {
     pub bg: ui.Color,
     pub surface: ui.Color,
+    pub sidebar: ui.Color,
     pub border: ui.Color,
     pub text: ui.Color,
     pub muted: ui.Color,
     pub subtle: ui.Color,
     pub selection: ui.Color,
+    pub hover: ui.Color,
     /// Whether this is the light palette: selected capsules then lift with a shadow.
     pub light: bool = false,
     /// Whether the chrome draws with the system's Liquid Glass.
@@ -305,11 +307,13 @@ priv fn gx_colors_with_glass(light: bool, liquid: bool) -> GxColors {
     GxColors {
         bg: c.bg,
         surface: c.surface,
+        sidebar: c.sidebar,
         border: c.border,
         text: c.text,
         muted: c.muted,
         subtle: c.subtle,
         selection: c.selection,
+        hover: c.hover,
         light: c.light,
         liquid: liquid,
     }
@@ -320,27 +324,29 @@ pub fn GxColors.dark() -> GxColors {
     GxColors {
         bg: ui.Color.from_rgb(0x111113u32, 1.0),
         surface: ui.Color.from_rgb(0x18181bu32, 1.0),
-        border: ui.Color.from_rgb(0x27272au32, 1.0),
-        text: ui.Color.from_rgb(0xf4f4f5u32, 1.0),
-        muted: ui.Color.from_rgb(0xa1a1aau32, 1.0),
+        sidebar: ui.Color.from_rgb(0x111113u32, 1.0),
+        border: ui.Color.from_rgb(0x26262au32, 1.0),
+        text: ui.Color.from_rgb(0xededf0u32, 1.0),
+        muted: ui.Color.from_rgb(0x9d9da6u32, 1.0),
         subtle: ui.Color.from_rgb(0x71717au32, 1.0),
-        // 10% white over the dark surface: a quiet capsule, no outline.
-        selection: ui.Color.from_rgb(0x2a2a2eu32, 1.0),
+        selection: ui.Color.from_rgb(0x2d2d32u32, 1.0),
+        hover: ui.Color.from_rgb(0x222226u32, 1.0),
         light: false,
     }
 }
 
-/// Light shell colours: ink on warm paper, the same capsule idea inverted.
+/// Light shell colours: Coastal Linen warm paper, matching Gexi's light theme.
 pub fn GxColors.light() -> GxColors {
     GxColors {
-        bg: ui.Color.from_rgb(0xf6f6f3u32, 1.0),
-        surface: ui.Color.from_rgb(0xffffffu32, 1.0),
-        border: ui.Color.from_rgb(0xe4e4e7u32, 1.0),
-        text: ui.Color.from_rgb(0x17171au32, 1.0),
-        muted: ui.Color.from_rgb(0x5f5f66u32, 1.0),
-        subtle: ui.Color.from_rgb(0x8a8a93u32, 1.0),
-        // The selected row is a white capsule on the warm paper.
+        bg: ui.Color.from_rgb(0xfaf6eeu32, 1.0),
+        surface: ui.Color.from_rgb(0xfbf8f2u32, 1.0),
+        sidebar: ui.Color.from_rgb(0xefece5u32, 1.0),
+        border: ui.Color.from_rgb(0xeae7e1u32, 1.0),
+        text: ui.Color.from_rgb(0x3d4652u32, 1.0),
+        muted: ui.Color.from_rgb(0x656c74u32, 1.0),
+        subtle: ui.Color.from_rgb(0x929599u32, 1.0),
         selection: ui.Color.from_rgb(0xffffffu32, 1.0),
+        hover: ui.Color.from_rgb(0xf1ede6u32, 1.0),
         light: true,
     }
 }
@@ -371,9 +377,9 @@ priv fn gx_draw_side_row<Msg>(
     let selected: bool = row.selected
     let glass: ui.Glass = if selected && c.liquid { ui.Glass.Pill } else { ui.Glass.Flat }
     let fill: ui.Color = if c.liquid { ui.Color { a: 0.30, ..c.selection } } else { c.selection }
-    let bg: Option<ui.Color> = if selected { .Some(fill) } else if hovered { .Some(c.selection) } else { .None }
+    let bg: Option<ui.Color> = if selected { .Some(fill) } else if hovered { .Some(c.hover) } else { .None }
     let ring: Option<ui.Color> = if selected { .Some(c.border) } else { .None }
-    let lift: f32 = if selected && c.light && !c.liquid { 8.0 } else { 0.0 }
+    let lift: f32 = if selected && c.light { 8.0 } else { 0.0 }
     let st: ui.StyleId = v.style(ui.Style {
         bg: bg,
         radius: GX_SIDE_ROW_RADIUS,
@@ -408,8 +414,13 @@ priv fn gx_draw_side_row<Msg>(
         }) { mut v =>
             let mark_key: str = "side_row_mark_${mark}"
             let glyph_key: str = "side_row_glyph_${mark}"
-            v.row(mark_key, ui.Box { w: .Fixed { pt: GX_SIDE_MARK }, h: .Fixed { pt: GX_SIDE_MARK }, align: .Center, justify: .Center }) { mut v =>
-                v.system_symbol(glyph_key, "terminal", 14.0, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: ink })
+            let mark_st: ui.StyleId = v.style(ui.Style {
+                bg: if selected { .Some(c.text) } else { .None },
+                radius: 4.0,
+            })
+            v.row(mark_key, ui.Box { style: mark_st, w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
+                let gc: ui.Color = if selected { c.bg } else { c.muted }
+                v.system_symbol(glyph_key, "terminal", 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: gc })
             }
             // A fixed single-line height (below the wrap threshold) keeps the title
             // on one line; the engine then ellipsizes whatever does not fit.
@@ -438,7 +449,7 @@ priv fn gx_draw_side_group<Msg>(
         _ => false,
     }
     let head_st: ui.StyleId = v.style(ui.Style {
-        bg: if head_hover { .Some(c.selection) } else { .None },
+        bg: if head_hover { .Some(c.hover) } else { .None },
         radius: 8.0,
     })
     let key: str = "side_group_${gi}"
@@ -518,7 +529,7 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
                 let label: str = gx_sidebar_menu_label(item, shell.lang)
                 let key: str = "sidebar_menu_item_${i}"
                 let item_st: ui.StyleId = v.style(ui.Style {
-                    bg: if hovered_index == i.to_i64() { .Some(c.selection) } else { .None },
+                    bg: if hovered_index == i.to_i64() { .Some(c.hover) } else { .None },
                     radius: 6.0,
                 })
                 v.row(key, ui.Box { style: item_st, w: .Fill, h: .Fixed { pt: GX_SIDE_MENU_ROW_H }, align: .Center }) { mut v =>
@@ -533,11 +544,14 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
 /// scrollable list of projects and sessions, and a footer with stats and settings.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
     let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
+    let side_bg: ui.Color = if c.liquid { ui.Color { a: 0.55, ..c.sidebar } } else { c.sidebar }
+    let side_st: ui.StyleId = v.style(ui.Style { bg: .Some(side_bg) })
     let list_pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: GX_SIDE_PAD_L, top: GX_SIDE_LIST_TOP, right: GX_SIDE_PAD_R, bottom: GX_SIDE_PAD_R, specified: true },
     })
     let divider: ui.StyleId = v.style(ui.Style { bg: .Some(c.border) })
     v.col("sidebar", ui.Box {
+        style: side_st,
         w: .Fixed { pt: GX_SIDEBAR_W },
         h: .Fill,
         gap: 0.0,
@@ -724,7 +738,12 @@ priv fn gx_draw_chip<Msg>(
         style: st,
         h: .Fixed { pt: GX_CHIP_H },
         align: .Center,
+        gap: 4.0,
     }) { mut v =>
+        if mark == 2u32 {
+            let ic_key: str = if key_mark == 0u32 { "chip_branch_icon_${mark}" } else { "chip_branch_icon_${mark}_${key_mark}" }
+            v.system_symbol(ic_key, "arrow.triangle.branch", 11.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: c.muted })
+        }
         let label_key: str = if key_mark == 0u32 { "chip_label_${mark}" } else { "chip_label_${mark}_${key_mark}" }
         v.text(label_key, label, ink)
     }
@@ -763,11 +782,11 @@ pub fn gx_truncate_title(title: str, max_chars: u64) -> str {
     "${head}…"
 }
 
-/// Draws the pane card's title bar: title on the left, path and branch chips right.
+/// Draws the pane card's title bar: title + project/branch chips left, actions right.
 priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: GxPaneStyle, mut v: ui.View<Msg>) {
     let suf: str = if key_mark == 0u32 { "" } else { "_${key_mark}" }
     let bar: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
+        pad: ui.Insets { left: 16.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
     })
     let name: ui.StyleId = v.style(ui.Style {
         color: .Some(c.text),
@@ -780,15 +799,29 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: G
         align: .Center,
         justify: .SpaceBetween,
     }) { mut v =>
-        v.row("titlebar_left${suf}", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            v.text("titlebar_name${suf}", gx_truncate_title(pane.title, GX_TITLEBAR_MAX_CHARS), name)
-        }
-        v.row("titlebar_right${suf}", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+        v.row("titlebar_left${suf}", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("titlebar_name${suf}", gx_truncate_title(pane.title, GX_TITLEBAR_MAX_CHARS), .Fill, .Fixed { pt: 18.0 }, name)
             if pane.path.len() > 0u64 {
-                gx_draw_chip(1u32, key_mark, gx_truncate_title(pane.path, 32u64), c, mut v)
+                let base: str = gx_base_name(pane.path)
+                let label: str = if base.len > 0u64 { base } else { pane.path.clone() }
+                gx_draw_chip(1u32, key_mark, label, c, mut v)
             }
             if pane.branch.len() > 0u64 {
                 gx_draw_chip(2u32, key_mark, pane.branch, c, mut v)
+            }
+        }
+        v.row("titlebar_actions${suf}", ui.Box { gap: 2.0, align: .Center }) { mut v =>
+            let a1: str = if key_mark == 0u32 { "titlebar_split_r" } else { "titlebar_split_r_${key_mark}" }
+            let a2: str = if key_mark == 0u32 { "titlebar_split_d" } else { "titlebar_split_d_${key_mark}" }
+            let a3: str = if key_mark == 0u32 { "titlebar_close" } else { "titlebar_close_${key_mark}" }
+            v.row(a1, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol("titlebar_split_r_icon", "rectangle.split.2x1", 14.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
+            }
+            v.row(a2, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol("titlebar_split_d_icon", "rectangle.split.1x2", 14.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
+            }
+            v.row(a3, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.system_symbol("titlebar_close_icon", "xmark", 13.0, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
             }
         }
     }
@@ -806,9 +839,9 @@ pub fn gx_draw_shell<Msg>(
     let pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets.all(GX_GUTTER),
     })
-    let card_bg: ui.Color = if c.liquid { ui.Color { a: 0.55, ..c.surface } } else { c.surface }
+    let card_bg: ui.Color = if c.liquid { ui.Color { a: 0.72, ..c.surface } } else { c.surface }
     let card: ui.StyleId = v.style(ui.Style {
-        radius: 10.0,
+        radius: 16.0,
         bg: .Some(card_bg),
         border_w: 1.0,
         border: .Some(c.border),

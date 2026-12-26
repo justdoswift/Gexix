@@ -50,10 +50,10 @@ pub fn gx_terminal_theme(light: bool) -> ui.terminal.ThemeKind {
 pub fn gx_theme_palette(light: bool) -> GxThemePalette {
     if light {
         return GxThemePalette {
-            accent: "#0969da",
-            success: "#15803d",
-            warning: "#b45309",
-            danger: "#dc2626",
+            accent: "#12758a",
+            success: "#417638",
+            warning: "#8b6400",
+            danger: "#b34a3d",
         }
     }
     GxThemePalette {
@@ -70,7 +70,7 @@ priv fn gx_glass_knobs(light: bool, enabled: bool) -> ui.GlassKnobs {
     if !enabled {
         return ui.GlassKnobs.off()
     }
-    let tint_rgb: u32 = if light { 0xf6f6f3u32 } else { 0x111113u32 }
+    let tint_rgb: u32 = if light { 0xfaf6eeu32 } else { 0x111113u32 }
     let tint_alpha: f32 = if light { 0.427 } else { 0.949 }
     ui.GlassKnobs {
         glass_opacity: 1.0,
