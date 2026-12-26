@@ -26,6 +26,8 @@ pub struct GxPaneNode {
     pub title: str = "",
     /// Session the pane runs; empty means a fresh one.
     pub session_id: str = "",
+    /// Working directory this pane's backend started in ("" = app launch dir).
+    pub cwd: str = "",
     /// Split direction; only read when `!leaf`.
     pub axis: GxPaneAxis = .Row,
     /// Share of the first child along `axis`, clamped when split.
@@ -241,14 +243,45 @@ priv fn gx_layout_toggle_zoom(mut l: GxLayout) -> bool {
     true
 }
 
-/// Renames the pane `id` and points it at `session_id`.
-priv fn gx_layout_set_pane(mut l: GxLayout, id: u64, title: str, session_id: str) -> bool {
+/// Renames the pane `id`, points it at `session_id`, and records its cwd.
+priv fn gx_layout_set_pane_context(mut l: GxLayout, id: u64, title: str, session_id: str, cwd: str) -> bool {
     let at: u64 = gx_layout_node_index(l, id)
     if at == GX_PANE_NO_NODE {
         return false
     }
     l.nodes[at].title = title.clone()
     l.nodes[at].session_id = session_id.clone()
+    l.nodes[at].cwd = cwd.clone()
+    true
+}
+
+/// Renames the pane `id` and points it at `session_id`, keeping its cwd.
+priv fn gx_layout_set_pane(mut l: GxLayout, id: u64, title: str, session_id: str) -> bool {
+    let at: u64 = gx_layout_node_index(l, id)
+    if at == GX_PANE_NO_NODE {
+        return false
+    }
+    let old_cwd: str = l.nodes[at].cwd.clone()
+    gx_layout_set_pane_context(mut l, id, title, session_id, old_cwd)
+}
+
+/// Updates only the backend session id of leaf `id` (keeps title and cwd).
+priv fn gx_layout_set_session_id(mut l: GxLayout, id: u64, session_id: str) -> bool {
+    let at: u64 = gx_layout_node_index(l, id)
+    if at == GX_PANE_NO_NODE {
+        return false
+    }
+    l.nodes[at].session_id = session_id.clone()
+    true
+}
+
+/// Updates only the cwd of leaf `id`.
+priv fn gx_layout_set_cwd(mut l: GxLayout, id: u64, cwd: str) -> bool {
+    let at: u64 = gx_layout_node_index(l, id)
+    if at == GX_PANE_NO_NODE {
+        return false
+    }
+    l.nodes[at].cwd = cwd.clone()
     true
 }
 
@@ -469,7 +502,7 @@ priv fn gx_layout_save_node(l: GxLayout, at: u64, depth: u64, mut table: Vec<GxS
     let mine: u64 = table.len()
     table.push(GxSavedNode {})
     if n.leaf {
-        table[mine] = GxSavedNode { leaf: true, title: n.title.clone(), axis: "row", ratio: 0.5, first: 0, second: 0 }
+        table[mine] = GxSavedNode { leaf: true, title: n.title.clone(), session_id: n.session_id.clone(), cwd: n.cwd.clone(), axis: "row", ratio: 0.5, first: 0, second: 0 }
         if n.id == l.focused {
             walk.focused_at = mine
         }
@@ -534,7 +567,7 @@ priv fn gx_layout_restore_node(saved: GxSavedLayout, at: u64, depth: u64, mut l:
     if n.leaf {
         let id: u64 = l.next_id
         l.next_id += 1u64
-        l.nodes.push(GxPaneNode { leaf: true, id: id, title: n.title.clone(), session_id: "" })
+        l.nodes.push(GxPaneNode { leaf: true, id: id, title: n.title.clone(), session_id: n.session_id.clone(), cwd: n.cwd.clone() })
         if at == saved.focused {
             l.focused = id
         }

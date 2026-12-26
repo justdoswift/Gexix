@@ -128,6 +128,8 @@ struct GxApp {
     view_h: f32 = 0.0,
     /// Right-hand Files/Changes drawer.
     drawer: GxDrawer = GxDrawer {},
+    /// Right-click context menu overlay.
+    context: GxContextMenu = GxContextMenu {},
     /// Pane split layout; starts as a single pane.
     layout: GxLayout = GxLayout {},
     /// State and grid of every pane that is not the focused one.
@@ -532,6 +534,13 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
         if app.search_open {
             gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }
+        if !app.show_settings && !app.show_stats && !app.search_open && !app.drawer.open && !app.context.open {
+            let tip: str = gx_sidebar_tip(app.shell)
+            if tip.len > 0u64 {
+                gx_draw_tooltip(tip, app.shell.hover_x + 14.0, app.shell.hover_y + 18.0, app.colors, app.view_w, app.view_h, mut v)
+            }
+        }
+        gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
     })
 }
 
@@ -1225,6 +1234,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let animations: bool = settings.animations
     let first_title: str = if shell.panes.len() > 0u64 { shell.panes[0u64].title.clone() } else { opts.title.clone() }
     let layout: GxLayout = gx_layout_single(first_title)
+    let _ = gx_layout_set_pane_context(mut layout, 1u64, first_title, startup_resume, startup_cwd)
     let app: GxApp = GxApp {
         pane: move pane,
         shell: move shell,
@@ -1259,7 +1269,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     continue
                 }
                 let leaf_size: vt.GridSize = gx_term_layout_size(restored, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style, id, metrics)
-                let (slots_next, opened) = gx_term_slots_open(move slots, id, app.program, app.base_args.view_of(), app.cwd, leaf_size, app.light)
+                let node_ix: u64 = gx_layout_node_index(restored, id)
+                let leaf_resume: str = if node_ix != GX_PANE_NO_NODE { restored.nodes[node_ix].session_id.clone() } else { "" }
+                let leaf_cwd: str = if node_ix != GX_PANE_NO_NODE && restored.nodes[node_ix].cwd.len > 0u64 { restored.nodes[node_ix].cwd.clone() } else { app.cwd.clone() }
+                let leaf_args: Vec<str> = gx_session_args(app.base_args.clone(), leaf_resume)
+                let (slots_next, opened) = gx_term_slots_open(move slots, id, app.program, leaf_args.view_of(), leaf_cwd, leaf_size, app.light)
                 slots = slots_next
                 if !opened {
                     break false
@@ -1336,6 +1350,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 cursor_x = ev.a.to_f32() / 16.0
                 cursor_y = ev.b.to_f32() / 16.0
+                app.shell.hover_x = cursor_x
+                app.shell.hover_y = cursor_y
+                app.shell.win_h = app.view_h
             }
             if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                 app.shell.menu_open = false
@@ -1347,6 +1364,82 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     app.shell.menu_open = false
                     scene.invalidate()
                 }
+            }
+            // Right-click context menu: consume clicks/keys while open, open on right-click.
+            if app.context.open {
+                if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                    app.context.close()
+                    scene.invalidate()
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    let px_c: f32 = ev.a.to_f32() / 16.0
+                    let py_c: f32 = ev.b.to_f32() / 16.0
+                    match gx_context_item_at(app.context, px_c, py_c, app.view_w, app.view_h) {
+                        .Some(idx) => {
+                            let item: GxContextItem = app.context.items[idx].clone()
+                            app.context.close()
+                            match item.kind {
+                                .CopyText => { let _ = sh.clipboard_write(item.text) }
+                                .OpenSession => {
+                                    let picked_c: str = gx_shell_select(mut app.shell, item.group, item.row)
+                                    app.shell.menu_open = false
+                                    restart_wanted = true
+                                    restart_id = picked_c
+                                    clear_selection = false
+                                }
+                                .OpenDrawerEntry => { gx_drawer_enter(mut app.drawer, item.index, app.shell.lang) }
+                                .RefreshDrawer => {
+                                    let dir_c: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                                    gx_drawer_refresh(mut app.drawer, dir_c, app.shell.lang)
+                                }
+                                _ => {}
+                            }
+                            scene.invalidate()
+                            continue
+                        }
+                        .None => {
+                            app.context.close()
+                            scene.invalidate()
+                            continue
+                        }
+                    }
+                }
+                continue
+            }
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Right {
+                let px_c: f32 = ev.a.to_f32() / 16.0
+                let py_c: f32 = ev.b.to_f32() / 16.0
+                app.context.start(px_c, py_c)
+                if app.shell.sidebar_shown && px_c >= 0.0 && px_c < GX_SIDEBAR_W {
+                    let side_scroll_c: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                    match gx_sidebar_hit_scrolled(px_c, py_c, app.view_h, app.shell, side_scroll_c) {
+                        .Session { group, row } => {
+                            let row_title: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].title.clone() } else { "" }
+                            let row_id: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].id.clone() } else { "" }
+                            app.context.add(gx_text(app.shell.lang, "Open session", "打开会话"), .OpenSession, "", group, row, 0u64)
+                            app.context.add(gx_text(app.shell.lang, "Copy title", "复制标题"), .CopyText, row_title, 0u64, 0u64, 0u64)
+                            app.context.add(gx_text(app.shell.lang, "Copy session ID", "复制会话 ID"), .CopyText, row_id, 0u64, 0u64, 0u64)
+                        }
+                        _ => {}
+                    }
+                }
+                if app.drawer.open {
+                    match gx_drawer_hit(px_c, py_c, app.view_w, app.view_h, app.drawer.cursor, app.drawer.entries.len()) {
+                        .Row { index } => {
+                            let entry: GxDrawerEntry = app.drawer.entries[index].clone()
+                            let dir_c: str = app.drawer.dir.clone()
+                            let path_c: str = if dir_c.len > 0u64 { "${dir_c}/${entry.name}" } else { entry.name.clone() }
+                            app.context.add(gx_text(app.shell.lang, "Open", "打开"), .OpenDrawerEntry, "", 0u64, 0u64, index)
+                            app.context.add(gx_text(app.shell.lang, "Copy path", "复制路径"), .CopyText, path_c, 0u64, 0u64, 0u64)
+                            app.context.add(gx_text(app.shell.lang, "Refresh", "刷新"), .RefreshDrawer, "", 0u64, 0u64, 0u64)
+                        }
+                        _ => {}
+                    }
+                }
+                if app.context.items.len() == 0u64 { app.context.close() }
+                scene.invalidate()
+                continue
             }
             // Keep the live window size; it is written out when the window closes.
             // The declarative scene and the terminal grid both reflow to it.
@@ -1672,6 +1765,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     match ui.engine.HostEvent.input(ev, cursor_x, cursor_y) {
                         .Some(wheel) => {
                             scene.input_with(mut app, wheel, gx_draw, gx_term_on_ignore)
+                            app.shell.sidebar_scroll = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
                             scene.invalidate()
                         }
                         .None => {},
@@ -1879,6 +1973,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             // move focus, Cmd+Shift+Return zooms.
             if ev.kind == ui.engine.EV_KEY && cmd_mod {
                 let shift_key: bool = (ev.mods & 2u32) != 0u32
+                if ev.a == 113i32 {
+                    open = false
+                    break
+                }
                 if ev.a == 100i32 {
                     let was_focused: u64 = app.layout.focused
                     let axis: GxPaneAxis = if shift_key { .Col } else { .Row }
@@ -1928,8 +2026,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         slots = slots_next
                         size = new_focused_size
                         scene.invalidate()
+                        continue
                     }
-                    continue
+                    open = false
+                    break
                 }
                 if ev.a == 91i32 || ev.a == 93i32 {
                     if gx_layout_count(app.layout) >= 2u64 {
@@ -2025,10 +2125,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     app.cwd = spawn_cwd
                     let picked_title: str = gx_selected_title(app.shell)
                     if picked_title.len > 0u64 {
-                        let _ = gx_layout_set_pane(mut app.layout, focused_id, picked_title, restart_id.clone())
+                        let _ = gx_layout_set_pane_context(mut app.layout, focused_id, picked_title, restart_id.clone(), app.cwd.clone())
                     } else if clear_selection {
                         let new_title: str = gx_text(app.shell.lang, "New session", "新会话")
-                        let _ = gx_layout_set_pane(mut app.layout, focused_id, new_title, "")
+                        let _ = gx_layout_set_pane_context(mut app.layout, focused_id, new_title, "", app.cwd.clone())
                     }
                     if app.drawer.open {
                         let draw_dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }

@@ -42,6 +42,19 @@ pub struct GxRpcApp {
     pub search_open: bool = false,
     pub search_query: str = "",
     pub search_cursor: u64 = 0u64,
+    /// Transcript message selection (inclusive message indices; -1 = none).
+    pub sel_anchor: i64 = -1i64,
+    pub sel_focus: i64 = -1i64,
+    pub sel_drag: bool = false,
+    /// Find bar (⌘F): query and highlighted match index.
+    pub find_open: bool = false,
+    pub find_query: str = "",
+    pub find_cursor: u64 = 0u64,
+    /// Right-click context menu overlay (shared shape with the terminal window).
+    pub context: GxContextMenu = GxContextMenu {},
+    /// Last pointer position for hover feedback/tooltip.
+    pub hover_x: f32 = -1.0,
+    pub hover_y: f32 = -1.0,
     /// Right-hand Files/Changes drawer.
     pub drawer: GxDrawer = GxDrawer {},
 }
@@ -143,6 +156,27 @@ priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.S
 }
 
 /// Draws one message: role above its thinking and body.
+pub fn gx_message_matches(m: GxMessage, query: str) -> bool {
+    if query.len == 0u64 {
+        return false
+    }
+    gx_message_body(m).contains(query) || m.thinking.contains(query)
+}
+
+/// Indices of messages whose text or thinking contains `query`.
+pub fn gx_find_matches(t: GxTranscript, query: str) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    if query.len == 0u64 {
+        return out
+    }
+    for i in 0..t.messages.len() {
+        if gx_message_matches(t.messages[i], query) {
+            out.push(i)
+        }
+    }
+    out
+}
+
 priv fn gx_message_block(
     m: GxMessage,
     head_st: ui.StyleId,
@@ -152,6 +186,7 @@ priv fn gx_message_block(
     title_st: ui.StyleId,
     lang: GxLang,
     i: u64,
+    box_st: ui.StyleId,
     mut v: ui.View<u8>,
 ) {
     let head: str = gx_role_label(m.role, lang)
@@ -160,7 +195,7 @@ priv fn gx_message_block(
     let show_think: bool = think.len > 0u64
     let blocks: Vec<GxMdBlock> = if m.role is GxRole.Assistant && !m.failed { gx_md_blocks(m.text) } else { Vec.new<GxMdBlock>() }
     let use_blocks: bool = blocks.len() > 0u64
-    v.col("msg_${i}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+    v.col("msg_${i}", ui.Box { style: box_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.text("msg_head_${i}", head, head_st)
         if show_think {
             v.text("msg_think_${i}", think, dim_st)
@@ -185,6 +220,9 @@ priv fn gx_render_transcript(
     status: str,
     base: u64,
     scale: f32,
+    sel_a: i64,
+    sel_b: i64,
+    find_query: str,
     mut v: ui.View<u8>,
 ) {
     let suf: str = if base == 0u64 { "" } else { "_b${base}" }
@@ -212,6 +250,11 @@ priv fn gx_render_transcript(
             color: .Some(colors.text),
             font: ui.Font.sized(15.0 * sc, ui.FACE_SEMIBOLD),
         })
+        let plain_msg_st: ui.StyleId = v.style(ui.Style { radius: 6.0 })
+        let sel_msg_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.selection), radius: 6.0 })
+        let match_msg_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border), radius: 6.0 })
+        let sel_lo: i64 = if sel_a < 0i64 || sel_b < 0i64 { -1i64 } else if sel_a <= sel_b { sel_a } else { sel_b }
+        let sel_hi: i64 = if sel_a < 0i64 || sel_b < 0i64 { -1i64 } else if sel_a <= sel_b { sel_b } else { sel_a }
         // The conversation scrolls; the prompt line stays pinned below it.
         if transcript.messages.len() == 0u64 {
             v.col("empty_state${suf}", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
@@ -222,7 +265,11 @@ priv fn gx_render_transcript(
             v.scroll("transcript_scroll${suf}", ui.Box { w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
                 let msg_count: u64 = transcript.messages.len()
                 for i in 0..msg_count {
-                    gx_message_block(transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, lang, base + i, mut v)
+                    let mi: i64 = i.to_i64()
+                    let selected: bool = sel_lo >= 0i64 && mi >= sel_lo && mi <= sel_hi
+                    let matched: bool = gx_message_matches(transcript.messages[i], find_query)
+                    let box_st: ui.StyleId = if selected { sel_msg_st } else if matched { match_msg_st } else { plain_msg_st }
+                    gx_message_block(transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, lang, base + i, box_st, mut v)
                     for k in 0..transcript.tools.len() {
                         let tool: GxToolCall = transcript.tools[k].clone()
                         if tool.after == i + 1u64 {
@@ -294,7 +341,7 @@ priv fn gx_render_transcript(
 
 /// The scrolling body of the focused pane: one block per message plus the prompt line.
 priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
-    gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, gx_font_scale(app.settings.font_size), mut v)
+    gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, gx_font_scale(app.settings.font_size), app.sel_anchor, app.sel_focus, app.find_query, mut v)
 }
 
 /// Index of the state entry for pane `id` in the unfocused list, or
@@ -410,12 +457,12 @@ priv fn gx_draw_pane_leaf(
         gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone() }, c, app.shell.pane_style, mut v)
         let scale: f32 = gx_font_scale(app.settings.font_size)
         if focused {
-            gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, mut v)
+            gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, app.sel_anchor, app.sel_focus, app.find_query, mut v)
         } else {
             let j: u64 = gx_behind_index(app, id)
             if j < app.behind.len() {
                 let base: u64 = 5000u64 + id * 1000u64
-                gx_render_transcript(app.colors, app.shell, app.behind[j].transcript, app.behind[j].composer, app.behind[j].status, base, scale, mut v)
+                gx_render_transcript(app.colors, app.shell, app.behind[j].transcript, app.behind[j].composer, app.behind[j].status, base, scale, -1i64, -1i64, "", mut v)
             }
         }
     }
@@ -588,9 +635,20 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
     v.stack("rpc_root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
         gx_draw_rpc_main(app, mut v)
         gx_draw_drawer(app.drawer, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
+        if app.find_open {
+            let hits: Vec<u64> = gx_find_matches(app.transcript, app.find_query)
+            gx_find_palette(app.find_query, hits.len(), app.find_cursor, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
+        }
         if app.search_open {
             gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }
+        if !app.show_settings && !app.show_stats && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open {
+            let tip: str = gx_sidebar_tip(app.shell)
+            if tip.len > 0u64 {
+                gx_draw_tooltip(tip, app.shell.hover_x + 14.0, app.shell.hover_y + 18.0, app.colors, app.view_w, app.view_h, mut v)
+            }
+        }
+        gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
     })
 }
 
@@ -609,4 +667,54 @@ priv fn gx_draw_rpc_main(app: GxRpcApp, mut v: ui.View<u8>) {
         return
     }
     gx_draw_shell_tree(app, mut v)
+}
+
+/// Draws the transcript find bar at the top of the window.
+pub fn gx_find_palette(
+    query: str,
+    count: u64,
+    cursor: u64,
+    colors: GxColors,
+    lang: GxLang,
+    view_w: f32,
+    view_h: f32,
+    mut v: ui.View<u8>,
+) {
+    let _ = view_w
+    let _ = view_h
+    let box_st: ui.StyleId = v.style(ui.Style {
+        radius: 8.0,
+        bg: .Some(colors.surface),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+        shadow_blur: 16.0,
+        shadow_dy: 4.0,
+        shadow_alpha: 0.12,
+    })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR),
+    })
+    let dim: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.muted),
+        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+    })
+    let shown: str = if query.len == 0u64 {
+        gx_text(lang, "Find in conversation… (Enter next, Esc close)", "查找对话内容…（回车下一个，Esc 关闭）")
+    } else {
+        let pos: u64 = if count == 0u64 { 0u64 } else if cursor >= count { count } else { cursor + 1u64 }
+        "${query}   ${pos}/${count}"
+    }
+    let ink_st: ui.StyleId = if query.len == 0u64 { dim } else { ink }
+    v.stack("find_layer", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+        v.col("find_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.spacer("find_top", .Fill, .Fixed { pt: 56.0 })
+            v.row("find_row", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Start, justify: .Center }) { mut v =>
+                v.row("find_box", ui.Box { style: box_st, w: .Fixed { pt: 420.0 }, h: .Fixed { pt: 34.0 }, align: .Center }) { mut v =>
+                    v.text_box("find_text", shown, .Fill, .Fixed { pt: 20.0 }, ink_st)
+                }
+            }
+        }
+    })
 }

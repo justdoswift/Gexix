@@ -161,6 +161,10 @@ pub struct GxSavedNode {
     pub leaf: bool = true,
     /// Leaf title; empty on a split.
     pub title: str = "",
+    /// Backend session id the leaf resumes; empty means fresh.
+    pub session_id: str = "",
+    /// Working directory the leaf's backend started in.
+    pub cwd: str = "",
     /// "row" or "col"; only read on a split.
     pub axis: str = "row",
     /// Share of the first child along the split axis.
@@ -259,7 +263,18 @@ priv fn gx_saved_heal_walk(
     let mine: u64 = table.len()
     map[old] = mine
     if n.leaf {
-        table.push(GxSavedNode { leaf: true, title: gx_saved_title(n.title.clone()), axis: "row", ratio: 0.5, first: 0, second: 0 })
+        let sid: str = if n.session_id.len <= 256u64 { n.session_id.clone() } else { "" }
+        let cwd: str = if n.cwd.len <= 4096u64 { n.cwd.clone() } else { "" }
+        table.push(GxSavedNode {
+            leaf: true,
+            title: gx_saved_title(n.title.clone()),
+            session_id: sid,
+            cwd: cwd,
+            axis: "row",
+            ratio: 0.5,
+            first: 0,
+            second: 0,
+        })
         return true
     }
     table.push(GxSavedNode {

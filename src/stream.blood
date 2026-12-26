@@ -53,6 +53,8 @@ pub struct GxTranscript {
     pub messages: Vec<GxMessage> = Vec.new<GxMessage>(),
     pub tools: Vec<GxToolCall> = Vec.new<GxToolCall>(),
     pub checklist: Vec<GxCheckItem> = Vec.new<GxCheckItem>(),
+    /// Backend session id reported by a get_state response ("" until then).
+    pub session_id: str = "",
 }
 
 /// Appends a user turn.
@@ -349,6 +351,19 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                     }
                     .None => {},
                 }
+            }
+        }
+    } else if kind == "response" {
+        let cmd: str = ev.opt_str("command")? ?? ""
+        if cmd == "get_state" {
+            match ev.opt_field("data")? {
+                .Some(data) => {
+                    let sid: str = data.opt_str("sessionId")? ?? ""
+                    if sid.len > 0u64 {
+                        t.session_id = sid.clone()
+                    }
+                }
+                .None => {},
             }
         }
     } else if kind == "agent_end" || kind == "turn_end" {

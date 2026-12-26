@@ -211,8 +211,32 @@ priv fn gx_slot_open(id: u64, program: str, args: Vec<str>, cwd: str) -> (GxRpcS
         err => .Err(err),
     }
     match move opened {
-        .Ok(r) => (GxRpcSlot { id: id, rpc: .Some(move r), open_ix: NO_INDEX }, true),
+        .Ok(r) => {
+            let live: GxRpc = r
+            let asked: Result<(), std.sys.IoError> = try {
+                GxRpc.send_line(mut live, "{\"type\":\"get_state\",\"id\":\"state\"}")?
+                .Ok(())
+            } catch {
+                err => .Err(err),
+            }
+            let _ = asked
+            (GxRpcSlot { id: id, rpc: .Some(move live), open_ix: NO_INDEX }, true)
+        }
         .Err(_) => (GxRpcSlot { id: id, rpc: .None, open_ix: NO_INDEX }, false),
+    }
+}
+
+/// Copies backend session ids reported by get_state back onto their layout leaves.
+priv fn gx_rpc_sync_sessions(mut app: GxRpcApp) {
+    if app.transcript.session_id.len > 0u64 {
+        let _ = gx_layout_set_session_id(mut app.layout, app.layout.focused, app.transcript.session_id)
+    }
+    for j in 0..app.behind.len() {
+        let id: u64 = app.behind[j].id
+        let sid: str = app.behind[j].transcript.session_id.clone()
+        if sid.len > 0u64 {
+            let _ = gx_layout_set_session_id(mut app.layout, id, sid)
+        }
     }
 }
 
@@ -506,6 +530,96 @@ struct GxRpcSwitch {
     status: str = "",
 }
 
+/// Whether subtree at `at` contains leaf `id`.
+priv fn gx_rpc_node_contains(l: GxLayout, at: u64, id: u64) -> bool {
+    if at >= l.nodes.len() {
+        return false
+    }
+    let n: GxPaneNode = l.nodes[at]
+    if n.leaf {
+        return n.id == id
+    }
+    gx_rpc_node_contains(l, n.first, id) || gx_rpc_node_contains(l, n.second, id)
+}
+
+/// Keys from the canvas down to the focused pane's card, in draw order.
+priv fn gx_rpc_focus_path(l: GxLayout, at: u64, id: u64, mut out: Vec<str>) -> bool {
+    if at >= l.nodes.len() {
+        return false
+    }
+    let n: GxPaneNode = l.nodes[at]
+    if n.leaf {
+        return n.id == id
+    }
+    let key: str = if n.axis is GxPaneAxis.Row {
+        if at == l.root { "pane_split_row" } else { "pane_split_row_${at}" }
+    } else {
+        if at == l.root { "pane_split_col" } else { "pane_split_col_${at}" }
+    }
+    out.push(key)
+    if gx_rpc_node_contains(l, n.first, id) {
+        return gx_rpc_focus_path(l, n.first, id, mut out)
+    }
+    gx_rpc_focus_path(l, n.second, id, mut out)
+}
+
+/// UI id of message `i` in the focused transcript.
+priv fn gx_rpc_msg_id(app: GxRpcApp, i: u64) -> ui.Id {
+    let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
+    let id: ui.Id = ui.key("gexix_root").child("gexix_main").child("canvas")
+    if split {
+        let keys: Vec<str> = Vec.new<str>()
+        let _ = gx_rpc_focus_path(app.layout, app.layout.root, app.layout.focused, mut keys)
+        for k in 0..keys.len() {
+            id = id.child(keys[k].clone())
+        }
+        id = id.child("pane_card_${app.layout.focused}")
+    } else {
+        id = id.child("pane_card")
+    }
+    id.child("transcript").child("transcript_scroll").child("msg_${i}")
+}
+
+/// Index of the focused transcript message under a window point, or -1.
+priv fn gx_rpc_message_at(app: GxRpcApp, scene: ui.Scene<u8>, px: f32, py: f32) -> i64 {
+    if !std.f32.is_finite(px) || !std.f32.is_finite(py) {
+        return -1i64
+    }
+    for i in 0..app.transcript.messages.len() {
+        let id: ui.Id = gx_rpc_msg_id(app, i)
+        match scene.rect_of(id) {
+            .Some(r) => {
+                if px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h {
+                    return i.to_i64()
+                }
+            }
+            .None => {},
+        }
+    }
+    -1i64
+}
+
+/// Concatenated text of the selected messages.
+priv fn gx_rpc_selected_text(app: GxRpcApp) -> str {
+    if app.sel_anchor < 0i64 || app.sel_focus < 0i64 {
+        return ""
+    }
+    let lo: i64 = if app.sel_anchor <= app.sel_focus { app.sel_anchor } else { app.sel_focus }
+    let hi: i64 = if app.sel_anchor <= app.sel_focus { app.sel_focus } else { app.sel_anchor }
+    let out: str = ""
+    let i: u64 = lo.to_u64()
+    let end: u64 = hi.to_u64()
+    while i <= end && i < app.transcript.messages.len() {
+        if out.len > 0u64 {
+            out.push("\n\n")
+        }
+        let m: GxMessage = app.transcript.messages[i]
+        out.push(gx_message_body(m))
+        i += 1u64
+    }
+    out
+}
+
 /// Replaces one pane's RPC channel with a fresh child (or resumed session),
 /// clears its UI state on success, and updates its pane title.
 priv fn gx_rpc_switch_to(
@@ -523,7 +637,7 @@ priv fn gx_rpc_switch_to(
         app.transcript.tools.clear()
         app.transcript.checklist.clear()
         app.composer.clear()
-        let _ = gx_layout_set_pane(mut app.layout, focused, spec.title, spec.resume)
+        let _ = gx_layout_set_pane_context(mut app.layout, focused, spec.title, spec.resume, spec.cwd)
         app.status = spec.status.clone()
         if app.drawer.open {
             gx_drawer_refresh(mut app.drawer, spec.cwd, app.shell.lang)
@@ -644,6 +758,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let canvas_w: f32 = win_w - sidebar_w - GX_GUTTER * 2.0
     let canvas_h: f32 = win_h - GX_GUTTER * 2.0
     let liquid: bool = settings.liquid_glass && !headless
+    let startup_layout: GxLayout = gx_layout_single(first_title)
+    let _ = gx_layout_set_pane_context(mut startup_layout, 1u64, first_title, startup_resume, cwd)
     let app: GxRpcApp = GxRpcApp {
         shell: move shell,
         colors: gx_colors_with_glass(light, liquid),
@@ -656,7 +772,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         stats: if opts.stats { gx_load_stats(gx_stats_path()) } else { GxStats {} },
         app_state: saved_state.clone(),
         state_path: state_path.clone(),
-        layout: gx_layout_single(first_title),
+        layout: startup_layout,
         behind: Vec.new<GxBehindPane>(),
         canvas_w: canvas_w,
         canvas_h: canvas_h,
@@ -679,7 +795,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     if id == 1u64 {
                         continue
                     }
-                    let (slots_next, opened) = gx_slots_open(move slots, id, gx_rpc_program(opts.program), gx_rpc_session_args(opts, ""), cwd)
+                    let node_ix: u64 = gx_layout_node_index(restored, id)
+                    let leaf_resume: str = if node_ix != GX_PANE_NO_NODE { restored.nodes[node_ix].session_id.clone() } else { "" }
+                    let leaf_cwd: str = if node_ix != GX_PANE_NO_NODE && restored.nodes[node_ix].cwd.len > 0u64 { restored.nodes[node_ix].cwd.clone() } else { cwd.clone() }
+                    let (slots_next, opened) = gx_slots_open(move slots, id, gx_rpc_program(opts.program), gx_rpc_session_args(opts, leaf_resume), leaf_cwd)
                     slots = slots_next
                     if !opened {
                         break false
@@ -758,6 +877,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 cursor_x = ev.a.to_f32() / 16.0
                 cursor_y = ev.b.to_f32() / 16.0
+                app.hover_x = cursor_x
+                app.hover_y = cursor_y
+                app.shell.hover_x = cursor_x
+                app.shell.hover_y = cursor_y
+                app.shell.win_h = app.view_h
             }
             if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                 app.shell.menu_open = false
@@ -769,6 +893,96 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     app.shell.menu_open = false
                     dirty = true
                 }
+            }
+            // Right-click context menu: consume clicks/keys while open, open on right-click.
+            if app.context.open {
+                if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                    app.context.close()
+                    dirty = true
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    let px_c: f32 = ev.a.to_f32() / 16.0
+                    let py_c: f32 = ev.b.to_f32() / 16.0
+                    match gx_context_item_at(app.context, px_c, py_c, app.view_w, app.view_h) {
+                        .Some(idx) => {
+                            let item: GxContextItem = app.context.items[idx].clone()
+                            app.context.close()
+                            match item.kind {
+                                .CopyText => { let _ = sh.clipboard_write(item.text) }
+                                .OpenSession => {
+                                    let picked_c: str = gx_shell_select(mut app.shell, item.group, item.row)
+                                    gx_rpc_remember(mut app, picked_c)
+                                    let title_c: str = gx_selected_title(app.shell)
+                                    let resume_c: str = gx_selected_resume(app.shell)
+                                    let sel_dir_c: str = gx_selected_dir(app.shell)
+                                    let sel_cwd_c: str = if sel_dir_c.len > 0u64 { sel_dir_c } else { gx_rpc_cwd(opts) }
+                                    let status_c: str = gx_text(app.shell.lang, "session opened", "会话已打开")
+                                    let (slots_next_c, switched_c) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume_c, cwd: sel_cwd_c, title: title_c, status: status_c })
+                                    slots = slots_next_c
+                                    if !switched_c {
+                                        app.status = gx_text(app.shell.lang, "cannot open session", "无法打开会话")
+                                    }
+                                }
+                                .OpenDrawerEntry => { gx_drawer_enter(mut app.drawer, item.index, app.shell.lang) }
+                                .RefreshDrawer => {
+                                    let dir_c: str = gx_rpc_active_dir(app, opts)
+                                    gx_drawer_refresh(mut app.drawer, dir_c, app.shell.lang)
+                                }
+                                _ => {}
+                            }
+                            dirty = true
+                            continue
+                        }
+                        .None => {
+                            app.context.close()
+                            dirty = true
+                            continue
+                        }
+                    }
+                }
+                continue
+            }
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Right {
+                let px_c: f32 = ev.a.to_f32() / 16.0
+                let py_c: f32 = ev.b.to_f32() / 16.0
+                app.context.start(px_c, py_c)
+                if app.shell.sidebar_shown && px_c >= 0.0 && px_c < GX_SIDEBAR_W {
+                    let side_scroll_c: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                    match gx_sidebar_hit_scrolled(px_c, py_c, app.view_h, app.shell, side_scroll_c) {
+                        .Session { group, row } => {
+                            let row_title: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].title.clone() } else { "" }
+                            let row_id: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].id.clone() } else { "" }
+                            app.context.add(gx_text(app.shell.lang, "Open session", "打开会话"), .OpenSession, "", group, row, 0u64)
+                            app.context.add(gx_text(app.shell.lang, "Copy title", "复制标题"), .CopyText, row_title, 0u64, 0u64, 0u64)
+                            app.context.add(gx_text(app.shell.lang, "Copy session ID", "复制会话 ID"), .CopyText, row_id, 0u64, 0u64, 0u64)
+                        }
+                        _ => {}
+                    }
+                }
+                if app.drawer.open {
+                    match gx_drawer_hit(px_c, py_c, app.view_w, app.view_h, app.drawer.cursor, app.drawer.entries.len()) {
+                        .Row { index } => {
+                            let entry: GxDrawerEntry = app.drawer.entries[index].clone()
+                            let dir_c: str = app.drawer.dir.clone()
+                            let path_c: str = if dir_c.len > 0u64 { "${dir_c}/${entry.name}" } else { entry.name.clone() }
+                            app.context.add(gx_text(app.shell.lang, "Open", "打开"), .OpenDrawerEntry, "", 0u64, 0u64, index)
+                            app.context.add(gx_text(app.shell.lang, "Copy path", "复制路径"), .CopyText, path_c, 0u64, 0u64, 0u64)
+                            app.context.add(gx_text(app.shell.lang, "Refresh", "刷新"), .RefreshDrawer, "", 0u64, 0u64, 0u64)
+                        }
+                        _ => {}
+                    }
+                }
+                if !app.show_settings && !app.show_stats && !app.search_open && !app.find_open && !app.drawer.open {
+                    let msg_ix: i64 = gx_rpc_message_at(app, scene, px_c, py_c)
+                    if msg_ix >= 0i64 && msg_ix.to_u64() < app.transcript.messages.len() {
+                        let msg: GxMessage = app.transcript.messages[msg_ix.to_u64()]
+                        app.context.add(gx_text(app.shell.lang, "Copy message", "复制消息"), .CopyText, gx_message_body(msg), 0u64, 0u64, 0u64)
+                    }
+                }
+                if app.context.items.len() == 0u64 { app.context.close() }
+                dirty = true
+                continue
             }
             // Sidebar clicks drive the title buttons, menu and session rows.
             if ev.kind == ui.engine.EV_DOWN && app.shell.sidebar_shown {
@@ -1003,9 +1217,70 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 match ui.engine.HostEvent.input(ev, cursor_x, cursor_y) {
                     .Some(wheel) => {
                         scene.input_with(mut app, wheel, gx_draw_rpc, gx_rpc_on_ignore)
+                        app.shell.sidebar_scroll = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
                         dirty = true
                     }
                     .None => {},
+                }
+                continue
+            }
+            // Find bar: Cmd+F opens it; while open it takes text and Enter cycles
+            // matching messages and selects them for copying.
+            if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 102i32 {
+                app.find_open = !app.find_open
+                app.find_query = ""
+                app.find_cursor = 0u64
+                app.search_open = false
+                app.context.close()
+                dirty = true
+                continue
+            }
+            if app.find_open {
+                let hits: Vec<u64> = gx_find_matches(app.transcript, app.find_query)
+                let count: u64 = hits.len()
+                if ev.kind == ui.engine.EV_TEXT {
+                    let code: u32 = ev.b.to_u32()
+                    if code >= 32u32 && code != 127u32 {
+                        app.find_query.push(gx_char_text(code))
+                        app.find_cursor = 0u64
+                        dirty = true
+                    }
+                    continue
+                }
+                if ev.kind == ui.engine.EV_KEY {
+                    if ev.a == 27i32 {
+                        app.find_open = false
+                        app.find_query = ""
+                        app.find_cursor = 0u64
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == 127i32 || ev.a == 8i32 {
+                        app.find_query = gx_search_backspace(app.find_query)
+                        app.find_cursor = 0u64
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == 13i32 || ev.a == ui.engine.HOST_KEY_DOWN {
+                        if count > 0u64 {
+                            app.find_cursor = (app.find_cursor + 1u64) % count
+                            let pick: u64 = hits[app.find_cursor]
+                            app.sel_anchor = pick.to_i64()
+                            app.sel_focus = pick.to_i64()
+                        }
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == ui.engine.HOST_KEY_UP {
+                        if count > 0u64 {
+                            app.find_cursor = if app.find_cursor == 0u64 { count - 1u64 } else { app.find_cursor - 1u64 }
+                            let pick: u64 = hits[app.find_cursor]
+                            app.sel_anchor = pick.to_i64()
+                            app.sel_focus = pick.to_i64()
+                        }
+                        dirty = true
+                        continue
+                    }
                 }
                 continue
             }
@@ -1115,6 +1390,52 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                     continue
                 }
+                continue
+            }
+            // Transcript message selection: click/drag across blocks, Cmd+C copies
+            // the selected messages, Cmd+A selects all.
+            if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 97i32 && !app.show_settings && !app.show_stats && !app.search_open && !app.find_open {
+                if app.transcript.messages.len() > 0u64 {
+                    app.sel_anchor = 0i64
+                    app.sel_focus = (app.transcript.messages.len() - 1u64).to_i64()
+                    dirty = true
+                }
+                continue
+            }
+            if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 99i32 {
+                let text: str = gx_rpc_selected_text(app)
+                if text.len > 0u64 {
+                    let _ = sh.clipboard_write(text)
+                    app.status = gx_text(app.shell.lang, "copied", "已复制")
+                }
+                dirty = true
+                continue
+            }
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left && !app.show_settings && !app.show_stats && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open {
+                let px: f32 = ev.a.to_f32() / 16.0
+                let py: f32 = ev.b.to_f32() / 16.0
+                let hit: i64 = gx_rpc_message_at(app, scene, px, py)
+                if hit >= 0i64 {
+                    app.sel_anchor = hit
+                    app.sel_focus = hit
+                    app.sel_drag = true
+                    dirty = true
+                    continue
+                }
+            }
+            if app.sel_drag && ev.kind == ui.engine.EV_MOVE {
+                let px: f32 = ev.a.to_f32() / 16.0
+                let py: f32 = ev.b.to_f32() / 16.0
+                let hit: i64 = gx_rpc_message_at(app, scene, px, py)
+                if hit >= 0i64 {
+                    app.sel_focus = hit
+                }
+                dirty = true
+                continue
+            }
+            if app.sel_drag && ev.kind == ui.engine.EV_UP {
+                app.sel_drag = false
+                dirty = true
                 continue
             }
             // Dragging a divider resizes the two children of whichever split it
@@ -1307,6 +1628,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             // the focused pane, Cmd+[ / Cmd+] move focus, Cmd+Shift+Return zooms.
             if ev.kind == ui.engine.EV_KEY && cmd {
                 let shift_key: bool = (ev.mods & 2u32) != 0u32
+                if ev.a == 113i32 {
+                    open = false
+                    break
+                }
                 if ev.a == 100i32 {
                     // Split the focused pane right, or down with Shift: the new
                     // pane gets a fresh child of its own and focus stays put.
@@ -1330,8 +1655,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     continue
                 }
                 if ev.a == 119i32 {
-                    // Cmd+W closes the focused pane; the layout hands focus to a
-                    // sibling leaf whose state moves into the app's own fields.
+                    // Cmd+W closes the focused pane; with a single pane it closes
+                    // the window (standard macOS semantics).
                     if gx_layout_count(app.layout) >= 2u64 {
                         let closing: u64 = app.layout.focused
                         dragging = false
@@ -1341,8 +1666,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         let _ = gx_layout_close(mut app.layout, closing)
                         gx_rpc_adopt_focus(mut app)
                         dirty = true
+                        continue
                     }
-                    continue
+                    open = false
+                    break
                 }
                 if ev.a == 91i32 || ev.a == 93i32 {
                     if gx_layout_count(app.layout) >= 2u64 {
@@ -1513,6 +1840,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         }
         let (slots_next, polled_changed, any_open) = gx_slots_poll(move slots, mut app)
         slots = slots_next
+        gx_rpc_sync_sessions(mut app)
         if polled_changed {
             dirty = true
             saw_output = true

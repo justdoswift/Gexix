@@ -1,0 +1,186 @@
+/// Shared right-click context menu state and overlay drawing.
+namespace gexix
+
+/// Width of a context menu panel in points.
+pub const GX_CTX_W: f32 = 200.0;
+pub const GX_CTX_ROW_H: f32 = 28.0;
+pub const GX_CTX_PAD: f32 = 4.0;
+pub const GX_CTX_MAX_ITEMS: u64 = 8u64;
+
+/// What picking a context-menu item does.
+@derive(Eq, Copy, Show)
+pub enum GxContextKind {
+    CopyText,
+    OpenSession,
+    OpenDrawerEntry,
+    RefreshDrawer,
+    ClosePane,
+    NewSession,
+    CloseSession,
+}
+
+/// One item in a right-click menu.
+pub struct GxContextItem {
+    pub label: str = "",
+    pub kind: GxContextKind,
+    /// Clipboard text for CopyText.
+    pub text: str = "",
+    /// Sidebar coordinates for OpenSession.
+    pub group: u64 = 0u64,
+    pub row: u64 = 0u64,
+    /// Drawer row index for OpenDrawerEntry.
+    pub index: u64 = 0u64,
+}
+
+/// A right-click menu anchored at the pointer.
+pub struct GxContextMenu {
+    pub open: bool = false,
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+    pub items: Vec<GxContextItem> = Vec.new<GxContextItem>(),
+}
+
+/// Starts an empty menu at a window point (clamped later at draw/hit time).
+pub fn GxContextMenu.start(mut m: GxContextMenu, x: f32, y: f32) {
+    m.open = true
+    m.x = x
+    m.y = y
+    m.items.clear()
+}
+
+pub fn GxContextMenu.add(mut m: GxContextMenu, label: str, kind: GxContextKind, text: str, group: u64, row: u64, index: u64) {
+    if m.items.len() >= GX_CTX_MAX_ITEMS {
+        return
+    }
+    m.items.push(GxContextItem { label: label.clone(), kind: kind, text: text.clone(), group: group, row: row, index: index })
+}
+
+pub fn GxContextMenu.close(mut m: GxContextMenu) {
+    m.open = false
+    m.items.clear()
+}
+
+/// Menu height for its item count.
+pub fn gx_context_height(m: GxContextMenu) -> f32 {
+    GX_CTX_PAD * 2.0 + m.items.len().to_f32() * GX_CTX_ROW_H
+}
+
+/// Menu top-left clamped so the panel stays inside the window.
+pub fn gx_context_origin(m: GxContextMenu, view_w: f32, view_h: f32) -> (f32, f32) {
+    let h: f32 = gx_context_height(m)
+    let x: f32 = if m.x + GX_CTX_W > view_w { view_w - GX_CTX_W - 4.0 } else { m.x }
+    let y: f32 = if m.y + h > view_h { view_h - h - 4.0 } else { m.y }
+    (if x < 4.0 { 4.0 } else { x }, if y < 4.0 { 4.0 } else { y })
+}
+
+/// Index of the menu item under a window point.
+pub fn gx_context_item_at(m: GxContextMenu, px: f32, py: f32, view_w: f32, view_h: f32) -> Option<u64> {
+    if !m.open || m.items.len() == 0u64 {
+        return .None
+    }
+    let (ox, oy) = gx_context_origin(m, view_w, view_h)
+    if px < ox || px >= ox + GX_CTX_W || py < oy || py >= oy + gx_context_height(m) {
+        return .None
+    }
+    let local: f32 = py - oy - GX_CTX_PAD
+    if local < 0.0 {
+        return .None
+    }
+    let idx: u64 = (local / GX_CTX_ROW_H).to_u64()
+    if idx >= m.items.len() {
+        return .None
+    }
+    .Some(idx)
+}
+
+/// Draws the menu overlay in a root stack so callers can layer it over everything.
+pub fn gx_draw_context_menu(m: GxContextMenu, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
+    if !m.open || m.items.len() == 0u64 {
+        return
+    }
+    let (ox, oy) = gx_context_origin(m, view_w, view_h)
+    let h: f32 = gx_context_height(m)
+    let panel_bg: ui.Color = if colors.liquid { ui.Color { a: 0.94, ..colors.surface } } else { colors.surface }
+    let panel: ui.StyleId = v.style(ui.Style {
+        radius: 8.0,
+        bg: .Some(panel_bg),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        pad: ui.Insets.all(GX_CTX_PAD),
+        shadow_blur: 18.0,
+        shadow_dy: 5.0,
+        shadow_alpha: 0.16,
+    })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR),
+    })
+    v.stack("context_layer", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+        v.col("context_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            if oy > 0.0 {
+                v.spacer("context_top", .Fill, .Fixed { pt: oy })
+            }
+            v.row("context_row", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0 }, |mut v| {
+                if ox > 0.0 {
+                    v.spacer("context_left", .Fixed { pt: ox }, .Fill)
+                }
+                v.col("context_panel", ui.Box { style: panel, w: .Fixed { pt: GX_CTX_W }, h: .Fixed { pt: h }, gap: 0.0 }) { mut v =>
+                    for i in 0..m.items.len() {
+                        let item: GxContextItem = m.items[i].clone()
+                        v.row("context_item_${i}", ui.Box {
+                            w: .Fill,
+                            h: .Fixed { pt: GX_CTX_ROW_H },
+                            align: .Center,
+                            pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
+                        }) { mut v =>
+                            v.text("context_label_${i}", item.label.clone(), ink)
+                        }
+                    }
+                }
+            })
+        }
+    })
+}
+
+/// Draws a floating tooltip near the pointer, clamped inside the window.
+pub fn gx_draw_tooltip(text: str, x: f32, y: f32, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
+    if text.len == 0u64 {
+        return
+    }
+    let tip_w: f32 = 36.0 + text.len.to_f32() * 7.0
+    let w: f32 = if tip_w > 260.0 { 260.0 } else if tip_w < 80.0 { 80.0 } else { tip_w }
+    let tx: f32 = if x + w > view_w { view_w - w - 8.0 } else { x }
+    let ty: f32 = if y + 28.0 > view_h { y - 30.0 } else { y }
+    let ox: f32 = if tx < 4.0 { 4.0 } else { tx }
+    let oy: f32 = if ty < 4.0 { 4.0 } else { ty }
+    let st: ui.StyleId = v.style(ui.Style {
+        bg: .Some(colors.surface),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        radius: 6.0,
+        pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+        shadow_blur: 10.0,
+        shadow_dy: 3.0,
+        shadow_alpha: 0.12,
+    })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+    })
+    v.stack("tooltip_layer", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+        v.col("tooltip_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            if oy > 0.0 {
+                v.spacer("tooltip_top", .Fill, .Fixed { pt: oy })
+            }
+            v.row("tooltip_row", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, gap: 0.0 }, |mut v| {
+                if ox > 0.0 {
+                    v.spacer("tooltip_left", .Fixed { pt: ox }, .Fill)
+                }
+                v.row("tooltip_box", ui.Box { style: st, w: .Fixed { pt: w }, h: .Fixed { pt: 22.0 }, align: .Center }) { mut v =>
+                    v.text("tooltip_text", text.clone(), ink)
+                }
+            })
+        }
+    })
+}
