@@ -279,7 +279,10 @@ priv fn gx_render_transcript(
                 .None => {},
             }
             let empty: bool = draft.len == 0u64
-            let shown: str = if empty { gx_text(lang, "Type a message…", "输入消息…") } else { "> ${draft}" }
+            let caret_at: u64 = if composer.cursor <= draft.len { draft.floor_char_boundary(composer.cursor) } else { draft.len }
+            let before: str = draft[0u64..caret_at].clone()
+            let after: str = draft[caret_at..draft.len].clone()
+            let shown: str = if empty { gx_text(lang, "Type a message…", "输入消息…") } else { "> ${before}▏${after}" }
             let ink: ui.StyleId = if empty { dim_st } else { body_st }
             v.text("prompt${suf}", shown, ink)
             if status.len > 0u64 && status != "ready" {
