@@ -42,6 +42,8 @@ pub struct GxRpcApp {
     pub search_open: bool = false,
     pub search_query: str = "",
     pub search_cursor: u64 = 0u64,
+    /// Right-hand Files/Changes drawer.
+    pub drawer: GxDrawer = GxDrawer {},
 }
 
 /// The label a message block starts with, in the interface language `lang`.
@@ -182,31 +184,33 @@ priv fn gx_render_transcript(
     composer: GxComposer,
     status: str,
     base: u64,
+    scale: f32,
     mut v: ui.View<u8>,
 ) {
     let suf: str = if base == 0u64 { "" } else { "_b${base}" }
     let lang: GxLang = shell.lang
+    let sc: f32 = if scale > 0.1 { scale } else { 1.0 }
     let pad: ui.Insets = ui.Insets.all(16.0)
     v.col("transcript${suf}", ui.Box { style: v.style(ui.Style { pad: pad }), w: .Fill, h: .Fill, gap: 10.0 }) { mut v =>
         let head_st: ui.StyleId = v.style(ui.Style {
             color: .Some(colors.muted),
-            font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD),
+            font: ui.Font.sized(11.0 * sc, ui.FACE_SEMIBOLD),
         })
         let body_st: ui.StyleId = v.style(ui.Style {
             color: .Some(colors.text),
-            font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+            font: ui.Font.sized(13.0 * sc, ui.FACE_REGULAR),
         })
         let dim_st: ui.StyleId = v.style(ui.Style {
             color: .Some(colors.subtle),
-            font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+            font: ui.Font.sized(12.0 * sc, ui.FACE_REGULAR),
         })
         let code_st: ui.StyleId = v.style(ui.Style {
             color: .Some(colors.muted),
-            font: ui.Font.sized(12.0, ui.FACE_MONO),
+            font: ui.Font.sized(12.0 * sc, ui.FACE_MONO),
         })
         let title_st: ui.StyleId = v.style(ui.Style {
             color: .Some(colors.text),
-            font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD),
+            font: ui.Font.sized(15.0 * sc, ui.FACE_SEMIBOLD),
         })
         // The conversation scrolls; the prompt line stays pinned below it.
         if transcript.messages.len() == 0u64 {
@@ -287,7 +291,7 @@ priv fn gx_render_transcript(
 
 /// The scrolling body of the focused pane: one block per message plus the prompt line.
 priv fn gx_transcript_body(app: GxRpcApp, mut v: ui.View<u8>) {
-    gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, mut v)
+    gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, gx_font_scale(app.settings.font_size), mut v)
 }
 
 /// Index of the state entry for pane `id` in the unfocused list, or
@@ -400,14 +404,15 @@ priv fn gx_draw_pane_leaf(
         clip_children: true,
     })
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
-        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone() }, c, mut v)
+        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone() }, c, app.shell.pane_style, mut v)
+        let scale: f32 = gx_font_scale(app.settings.font_size)
         if focused {
-            gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, mut v)
+            gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, mut v)
         } else {
             let j: u64 = gx_behind_index(app, id)
             if j < app.behind.len() {
                 let base: u64 = 5000u64 + id * 1000u64
-                gx_render_transcript(app.colors, app.shell, app.behind[j].transcript, app.behind[j].composer, app.behind[j].status, base, mut v)
+                gx_render_transcript(app.colors, app.shell, app.behind[j].transcript, app.behind[j].composer, app.behind[j].status, base, scale, mut v)
             }
         }
     }
@@ -554,6 +559,7 @@ pub fn gx_search_palette(
 pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
     v.stack("rpc_root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
         gx_draw_rpc_main(app, mut v)
+        gx_draw_drawer(app.drawer, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
         if app.search_open {
             gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }

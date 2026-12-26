@@ -1,0 +1,75 @@
+/// Tests for the files/changes drawer model, hit testing and git status parsing.
+namespace gexix
+
+test "git status porcelain parses changes and keeps rename targets" {
+    let raw: str = " M src/main.blood\n?? notes.txt\nA  new.blood\nR  old.blood -> src/moved.blood\n\n"
+    let rows: Vec<GxDrawerEntry> = gx_parse_git_status(raw)
+    assert rows.len() == 4u64
+    assert rows[0u64].status == "M" && rows[0u64].name == "src/main.blood"
+    assert rows[1u64].status == "??" && rows[1u64].name == "notes.txt"
+    assert rows[2u64].status == "A" && rows[2u64].name == "new.blood"
+    assert rows[3u64].status == "R" && rows[3u64].name == "src/moved.blood"
+}
+
+test "git status porcelain ignores blank and malformed lines" {
+    let raw: str = "\n\nxx\n M a\n"
+    let rows: Vec<GxDrawerEntry> = gx_parse_git_status(raw)
+    assert rows.len() == 1u64
+    assert rows[0u64].name == "a"
+}
+
+test "the drawer sits at the right edge at most 320 pt wide" {
+    let wide: GxSearchRect = gx_drawer_rect(1200.0, 800.0)
+    assert wide.w == GX_DRAWER_W
+    assert wide.x == 1200.0 - GX_DRAWER_W
+    assert wide.h == 800.0
+    let narrow: GxSearchRect = gx_drawer_rect(200.0, 500.0)
+    assert narrow.w == 200.0
+    assert narrow.x == 0.0
+}
+
+test "the drawer scrolling window keeps the cursor visible" {
+    assert gx_drawer_window(0u64, 10u64, 5u64) == 0u64
+    assert gx_drawer_window(4u64, 10u64, 5u64) == 0u64
+    assert gx_drawer_window(5u64, 10u64, 5u64) == 1u64
+    assert gx_drawer_window(9u64, 10u64, 5u64) == 5u64
+    assert gx_drawer_window(0u64, 3u64, 5u64) == 0u64
+    assert gx_drawer_window(0u64, 0u64, 5u64) == 0u64
+}
+
+test "drawer cursor moves wrap around the row count" {
+    assert gx_drawer_move(0u64, -1i64, 3u64) == 2u64
+    assert gx_drawer_move(2u64, 1i64, 3u64) == 0u64
+    assert gx_drawer_move(1u64, 1i64, 3u64) == 2u64
+    assert gx_drawer_move(0u64, 1i64, 0u64) == 0u64
+}
+
+test "drawer hit testing distinguishes tabs, rows and outside" {
+    let w: f32 = 1200.0
+    let h: f32 = 800.0
+    let left: f32 = w - GX_DRAWER_W
+    // Header has no hits.
+    assert gx_drawer_hit(left + 20.0, 10.0, w, h, 0u64, 5u64) is GxDrawerHit.None
+    // Left half of the tab strip is Changes, right half Files.
+    match gx_drawer_hit(left + 20.0, GX_DRAWER_HEADER_H + 4.0, w, h, 0u64, 5u64) {
+        .Tab { tab } => assert tab is GxDrawerTab.Changes,
+        _ => assert false,
+    }
+    match gx_drawer_hit(left + GX_DRAWER_W * 0.7, GX_DRAWER_HEADER_H + 4.0, w, h, 0u64, 5u64) {
+        .Tab { tab } => assert tab is GxDrawerTab.Files,
+        _ => assert false,
+    }
+    // First row sits right under the tabs.
+    let row_y: f32 = GX_DRAWER_HEADER_H + GX_DRAWER_TAB_H + 4.0
+    match gx_drawer_hit(left + 30.0, row_y, w, h, 0u64, 5u64) {
+        .Row { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    // A cursor far below the visible page scrolls the first row index.
+    match gx_drawer_hit(left + 30.0, row_y, w, h, 40u64, 50u64) {
+        .Row { index } => assert index == 13u64,
+        _ => assert false,
+    }
+    // Left of the drawer is outside.
+    assert gx_drawer_hit(left - 5.0, row_y, w, h, 0u64, 5u64) is GxDrawerHit.None
+}

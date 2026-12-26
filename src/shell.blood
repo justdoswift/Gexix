@@ -6,6 +6,14 @@ namespace gexix
 pub const GX_SIDEBAR_W: f32 = 240.0
 /// Pane title bar height in points (Compact is 30).
 pub const GX_TITLEBAR_H: f32 = 36.0
+
+/// Pane title bar height for a saved pane style: Compact is 30, Comfortable 36.
+pub fn gx_titlebar_h(style: GxPaneStyle) -> f32 {
+    match style {
+        .Compact => 30.0,
+        .Comfortable => GX_TITLEBAR_H,
+    }
+}
 /// Title-bar chip height, radius and horizontal padding in points.
 pub const GX_CHIP_H: f32 = 22.0
 pub const GX_CHIP_RADIUS: f32 = 6.0
@@ -51,6 +59,11 @@ pub fn gx_pane_origin_y() -> f32 {
     GX_GUTTER + GX_TITLEBAR_H
 }
 
+/// Top of a pane's content for a given pane style, below the compact or comfortable title bar.
+pub fn gx_pane_origin_y_for(style: GxPaneStyle) -> f32 {
+    GX_GUTTER + gx_titlebar_h(style)
+}
+
 /// One row of the sidebar: a session inside a project.
 pub struct GxSideRow {
     pub selected: bool = false
@@ -87,6 +100,8 @@ pub struct GxShell {
     pub menu_settings: bool = false
     /// Interface language the sidebar menu is drawn in.
     pub lang: GxLang = .Zh
+    /// Pane density: how tall the title bar sits.
+    pub pane_style: GxPaneStyle = .Comfortable
 }
 
 /// Actions listed in the sidebar's "⋯" menu.
@@ -661,7 +676,7 @@ pub fn gx_truncate_title(title: str, max_chars: u64) -> str {
 }
 
 /// Draws the pane card's title bar: title on the left, path and branch chips right.
-priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, mut v: ui.View<Msg>) {
+priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: GxPaneStyle, mut v: ui.View<Msg>) {
     let suf: str = if key_mark == 0u32 { "" } else { "_${key_mark}" }
     let bar: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
@@ -673,7 +688,7 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, mut v: u
     v.row("titlebar${suf}", ui.Box {
         style: bar,
         w: .Fill,
-        h: .Fixed { pt: GX_TITLEBAR_H },
+        h: .Fixed { pt: gx_titlebar_h(style) },
         align: .Center,
         justify: .SpaceBetween,
     }) { mut v =>
@@ -720,7 +735,7 @@ pub fn gx_draw_shell<Msg>(
             v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                 v.col("pane_card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                     if shell.panes.len() > 0u64 {
-                        gx_draw_titlebar(0u32, shell.panes[0u64], c, mut v)
+                        gx_draw_titlebar(0u32, shell.panes[0u64], c, shell.pane_style, mut v)
                     }
                     body(mut v)
                 }

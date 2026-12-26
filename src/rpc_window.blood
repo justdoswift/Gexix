@@ -177,7 +177,7 @@ priv fn gx_rpc_send(mut rpc: GxRpc, line: str, mut app: GxRpcApp) -> bool {
     match move res {
         .Ok(_) => true,
         .Err(_) => {
-            app.status = "send failed"
+            app.status = gx_text(app.shell.lang, "send failed", "发送失败")
             false
         }
     }
@@ -226,7 +226,7 @@ priv fn gx_slot_send(move s: GxRpcSlot, line: str, mut app: GxRpcApp) -> (GxRpcS
             (GxRpcSlot { id: id, rpc: .Some(move live), open_ix: ix }, ok)
         }
         .None => {
-            app.status = "send failed"
+            app.status = gx_text(app.shell.lang, "send failed", "发送失败")
             (GxRpcSlot { id: id, rpc: .None, open_ix: ix }, false)
         }
     }
@@ -544,6 +544,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     }
     shell.menu_settings = true
     shell.lang = gx_lang_for(settings.locale)
+    shell.pane_style = gx_parse_pane_style(settings.pane_style)
     if shell.panes.len() == 0u64 {
         let picked: str = gx_selected_title(shell)
         let pane_title: str = if picked.len > 0u64 { picked } else { opts.title.clone() }
@@ -576,6 +577,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         search_open: false,
         search_query: "",
         search_cursor: 0u64,
+        drawer: GxDrawer {},
     }
     // A tree remembered from last launch comes back with a channel for every
     // leaf past the first; if any child cannot be spawned the window falls back
@@ -708,7 +710,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.transcript.checklist.clear()
                             app.composer.clear()
                             app.show_settings = false
-                            app.status = "new session"
+                            app.status = gx_text(app.shell.lang, "new session", "新会话")
                             dirty = true
                         }
                         .Menu { item } => {
@@ -722,7 +724,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     app.transcript.checklist.clear()
                                     app.composer.clear()
                                     app.show_settings = false
-                                    app.status = "new session"
+                                    app.status = gx_text(app.shell.lang, "new session", "新会话")
                                 }
                                 .CloseSession => {
                                     gx_shell_clear_selection(mut app.shell)
@@ -732,7 +734,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     app.transcript.checklist.clear()
                                     app.composer.clear()
                                     app.show_settings = false
-                                    app.status = "session closed"
+                                    app.status = gx_text(app.shell.lang, "session closed", "会话已关闭")
                                 }
                                 .Settings => {
                                     app.show_settings = true
@@ -812,7 +814,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 }
                 if ev.kind == ui.engine.EV_DOWN {
                     let x_pt: f32 = ev.a.to_f32() / 16.0
-                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y()
+                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y_for(app.shell.pane_style)
                     let rows: Vec<GxSettingRow> = gx_settings_rows()
                     let in_page: bool = x_pt >= gx_setting_page_offset_x()
                     let hit: Option<u64> = if in_page { gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) } else { .None }
@@ -835,6 +837,15 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             }
                             if row is GxSettingRow.Language {
                                 app.shell.lang = gx_lang_for(app.settings.locale)
+                            }
+                            if row is GxSettingRow.PaneStyle {
+                                app.shell.pane_style = gx_parse_pane_style(app.settings.pane_style)
+                            }
+                            if row is GxSettingRow.Sidebar {
+                                app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                                app.canvas_w = app.view_w - side_w - GX_GUTTER * 2.0
+                                scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
                             }
                             dirty = true
                         }
@@ -899,7 +910,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.search_open = false
                             app.search_query = ""
                             app.search_cursor = 0u64
-                            app.status = "session opened"
+                            app.status = gx_text(app.shell.lang, "session opened", "会话已打开")
                             dirty = true
                         }
                         continue
@@ -918,7 +929,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 app.search_open = false
                                 app.search_query = ""
                                 app.search_cursor = 0u64
-                                app.status = "session opened"
+                                app.status = gx_text(app.shell.lang, "session opened", "会话已打开")
                                 dirty = true
                             }
                             .None => {},
@@ -988,9 +999,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, app.canvas_w, app.canvas_h)
                 for i in 0..rects.len() {
                     let r: GxPaneRect = rects[i]
-                    if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + GX_TITLEBAR_H {
+                    if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + gx_titlebar_h(app.shell.pane_style) {
                         drag_pane = r.id
-                        app.status = "drag onto the other pane to move it"
+                        app.status = gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动")
                         dirty = true
                     }
                 }
@@ -1008,7 +1019,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     .Some(under) => {
                         if under != drag_pane {
                             match gx_layout_drop_zone(app.layout, app.canvas_w, app.canvas_h, under, mx, my) {
-                                .Some(zone) => app.status = gx_drop_hint(zone),
+                                .Some(zone) => app.status = gx_drop_hint(zone, app.shell.lang),
                                 .None => {},
                             }
                         }
@@ -1038,7 +1049,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                         if before_focus != moved {
                                             let _ = gx_rpc_focus_swap(mut app, before_focus, moved)
                                         }
-                                        app.status = "pane moved"
+                                        app.status = gx_text(app.shell.lang, "pane moved", "窗格已移动")
                                     }
                                 }
                                 .None => {},
@@ -1049,6 +1060,45 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 }
                 dirty = true
                 continue
+            }
+            // The Files/Changes drawer: Cmd+Shift+E toggles it, Esc closes it,
+            // and clicks switch tabs or pick a row.
+            if ev.kind == ui.engine.EV_KEY && cmd && (ev.mods & 2u32) != 0u32 && ev.a == 101i32 {
+                app.drawer.open = !app.drawer.open
+                if app.drawer.open {
+                    gx_drawer_refresh(mut app.drawer, gx_rpc_cwd(opts), app.shell.lang)
+                }
+                dirty = true
+                continue
+            }
+            if app.drawer.open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                app.drawer.open = false
+                dirty = true
+                continue
+            }
+            if app.drawer.open && ev.kind == ui.engine.EV_DOWN {
+                let dx_pt: f32 = ev.a.to_f32() / 16.0
+                let dy_pt: f32 = ev.b.to_f32() / 16.0
+                match gx_drawer_hit(dx_pt, dy_pt, app.view_w, app.view_h, app.drawer.cursor, app.drawer.entries.len()) {
+                    .Tab { tab } => {
+                        if tab != app.drawer.tab {
+                            app.drawer.tab = tab
+                            gx_drawer_refresh(mut app.drawer, gx_rpc_cwd(opts), app.shell.lang)
+                        }
+                        dirty = true
+                        continue
+                    }
+                    .Row { index } => {
+                        app.drawer.cursor = index
+                        dirty = true
+                        continue
+                    }
+                    .None => {
+                        if dx_pt >= app.view_w - GX_DRAWER_W && dy_pt >= 0.0 {
+                            continue
+                        }
+                    }
+                }
             }
             // Pane shortcuts: Cmd+D splits right (Cmd+Shift+D down), Cmd+W closes
             // the focused pane, Cmd+[ / Cmd+] move focus, Cmd+Shift+Return zooms.
@@ -1066,10 +1116,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         if opened_new {
                             app.behind.push(GxBehindPane { id: fresh })
                             let _ = gx_layout_focus(mut app.layout, was_focused)
-                            app.status = "pane split"
+                            app.status = gx_text(app.shell.lang, "pane split", "已拆分窗格")
                         } else {
                             let _ = gx_layout_close(mut app.layout, fresh)
-                            app.status = "cannot open another pane"
+                            app.status = gx_text(app.shell.lang, "cannot open another pane", "无法打开新窗格")
                         }
                     }
                     dirty = true
@@ -1116,7 +1166,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Abort), mut app)
                     slots = slots_next
                     if sent_ok {
-                        app.status = "aborting"
+                        app.status = gx_text(app.shell.lang, "aborting", "正在中止")
                     }
                     dirty = true
                     continue
@@ -1152,7 +1202,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_encode_prompt_images(body, images), mut app)
                                 slots = slots_next
                                 if sent_ok {
-                                    app.status = "sent"
+                                    app.status = gx_text(app.shell.lang, "sent", "已发送")
                                 }
                             }
                             .Steer { message } => {
@@ -1160,7 +1210,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Steer { message: message }), mut app)
                                 slots = slots_next
                                 if sent_ok {
-                                    app.status = "steered"
+                                    app.status = gx_text(app.shell.lang, "steered", "已插入引导")
                                 }
                             }
                             .FollowUp { message } => {
@@ -1168,14 +1218,14 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.FollowUp { message: message }), mut app)
                                 slots = slots_next
                                 if sent_ok {
-                                    app.status = "queued"
+                                    app.status = gx_text(app.shell.lang, "queued", "已排队")
                                 }
                             }
                             .Compact => {
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Compact), mut app)
                                 slots = slots_next
                                 if sent_ok {
-                                    app.status = "compacting"
+                                    app.status = gx_text(app.shell.lang, "compacting", "正在压缩")
                                 }
                             }
                             .NewSession => {
@@ -1186,21 +1236,21 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.NewSession), mut app)
                                 slots = slots_next
                                 if sent_ok {
-                                    app.status = "new session"
+                                    app.status = gx_text(app.shell.lang, "new session", "新会话")
                                 }
                             }
                             .Abort => {
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Abort), mut app)
                                 slots = slots_next
                                 if sent_ok {
-                                    app.status = "aborting"
+                                    app.status = gx_text(app.shell.lang, "aborting", "正在中止")
                                 }
                             }
                             .Think { level } => {
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.Think { level: level.clone() }), mut app)
                                 slots = slots_next
                                 if sent_ok {
-                                    app.status = "thinking: ${level}"
+                                    app.status = "${gx_text(app.shell.lang, "thinking: ", "思考: ")}${level}"
                                 }
                             }
                             .Attach { path } => {
@@ -1210,13 +1260,13 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     std.sys.IoError { .. } => false,
                                 }
                                 if present && app.composer.add_attachment(path.clone()) {
-                                    app.status = "attached: ${gx_path_base_name(path)}"
+                                    app.status = "${gx_text(app.shell.lang, "attached: ", "已附加: ")}${gx_path_base_name(path)}"
                                 } else {
-                                    app.status = "cannot attach: ${path}"
+                                    app.status = "${gx_text(app.shell.lang, "cannot attach: ", "无法附加: ")}${path}"
                                 }
                             }
                             .Unknown { name } => {
-                                app.status = "unknown command: ${name}"
+                                app.status = "${gx_text(app.shell.lang, "unknown command: ", "未知命令: ")}${name}"
                             }
                         }
                     }

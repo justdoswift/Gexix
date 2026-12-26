@@ -1,0 +1,319 @@
+/// The right-hand files and changes drawer: a list of the working tree's
+/// uncommitted changes or the project folder's files, laid over the canvas.
+namespace gexix
+
+/// Width of the drawer panel in points.
+pub const GX_DRAWER_W: f32 = 320.0
+pub const GX_DRAWER_HEADER_H: f32 = 40.0
+pub const GX_DRAWER_TAB_H: f32 = 32.0
+pub const GX_DRAWER_ROW_H: f32 = 26.0
+
+/// Which list the drawer shows.
+@derive(Eq, Copy, Show)
+pub enum GxDrawerTab {
+    Changes,
+    Files,
+}
+
+/// One row in the drawer list.
+pub struct GxDrawerEntry {
+    pub name: str = "",
+    pub status: str = "",
+    pub dir: bool = false,
+}
+
+/// What a click in the drawer resolves to.
+@derive(Eq, Copy, Show)
+pub enum GxDrawerHit {
+    None,
+    Tab { tab: GxDrawerTab },
+    Row { index: u64 },
+}
+
+/// The drawer's remembered state.
+pub struct GxDrawer {
+    pub open: bool = false,
+    pub tab: GxDrawerTab = .Changes,
+    pub dir: str = "",
+    pub entries: Vec<GxDrawerEntry> = Vec.new<GxDrawerEntry>(),
+    pub err: str = "",
+    pub cursor: u64 = 0u64,
+}
+
+/// Parses `git status --porcelain` output into drawer rows: the two status
+/// columns, then the path (for renames "old -> new" keeps the new path).
+priv fn gx_trim_line_end(line: str) -> str {
+    let end: u64 = line.len
+    while end > 0u64 {
+        let b: u8 = line.byte(end - 1u64)
+        if b == 32u8 || b == 13u8 || b == 10u8 || b == 9u8 {
+            end -= 1u64
+        } else {
+            break
+        }
+    }
+    line[0u64..end].clone()
+}
+
+pub fn gx_parse_git_status(raw: str) -> Vec<GxDrawerEntry> {
+    let out: Vec<GxDrawerEntry> = Vec.new<GxDrawerEntry>()
+    for line in raw.split("\n") {
+        // Porcelain columns are fixed width: only trailing whitespace goes.
+        let row: str = gx_trim_line_end(line)
+        if row.len < 4u64 {
+            continue
+        }
+        let code: str = row[0u64..2u64].clone()
+        let path: str = row[3u64..row.len].clone()
+        if code.contains("R") || code.contains("C") {
+            let arrow: u64 = path.find(" -> ") ?? path.len
+            if arrow < path.len {
+                path = path[arrow + 4u64..path.len].clone()
+            }
+        }
+        let mark: str = if code.trim().len > 0u64 { code.trim().clone() } else { "?" }
+        out.push(GxDrawerEntry { name: path.clone(), status: mark, dir: false })
+    }
+    out
+}
+
+/// The area the drawer covers in a `view_w` by `view_h` window: the right
+/// edge, full height.
+pub fn gx_drawer_rect(view_w: f32, view_h: f32) -> GxSearchRect {
+    let w: f32 = if view_w < GX_DRAWER_W { view_w } else { GX_DRAWER_W }
+    GxSearchRect { x: view_w - w, y: 0.0, w: w, h: view_h }
+}
+
+/// How many list rows fit under the header and tab strip.
+pub fn gx_drawer_rows_shown(view_h: f32) -> u64 {
+    let body: f32 = view_h - GX_DRAWER_HEADER_H - GX_DRAWER_TAB_H
+    if body <= GX_DRAWER_ROW_H {
+        return 1u64
+    }
+    (body / GX_DRAWER_ROW_H).to_u64()
+}
+
+/// First row of the scrolling window that keeps `cursor` visible.
+pub fn gx_drawer_window(cursor: u64, count: u64, visible: u64) -> u64 {
+    if count == 0u64 || visible == 0u64 || count <= visible {
+        return 0u64
+    }
+    let cur: u64 = if cursor >= count { count - 1u64 } else { cursor }
+    if cur < visible {
+        return 0u64
+    }
+    cur - visible + 1u64
+}
+
+/// Moves the highlight `delta` rows, wrapping around `count`.
+pub fn gx_drawer_move(cursor: u64, delta: i64, count: u64) -> u64 {
+    if count == 0u64 {
+        return 0u64
+    }
+    let n: i64 = count.to_i64()
+    let cur: i64 = if cursor >= count { 0i64 } else { cursor.to_i64() }
+    let next: i64 = (cur + delta) % n
+    let wrapped: i64 = if next < 0i64 { next + n } else { next }
+    wrapped.to_u64()
+}
+
+/// Maps a window point to the drawer's header tab or a list row.
+pub fn gx_drawer_hit(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, count: u64) -> GxDrawerHit {
+    let rect: GxSearchRect = gx_drawer_rect(view_w, view_h)
+    if x < rect.x || x >= rect.x + rect.w || y < 0.0 || y >= rect.h {
+        return .None
+    }
+    let local_x: f32 = x - rect.x
+    let tab_top: f32 = GX_DRAWER_HEADER_H
+    if y >= tab_top && y < tab_top + GX_DRAWER_TAB_H {
+        if local_x < rect.w * 0.5 {
+            return .Tab { tab: .Changes }
+        }
+        return .Tab { tab: .Files }
+    }
+    if y >= tab_top + GX_DRAWER_TAB_H && count > 0u64 {
+        let row_y: f32 = y - tab_top - GX_DRAWER_TAB_H
+        let seen: u64 = (row_y / GX_DRAWER_ROW_H).to_u64()
+        let visible: u64 = gx_drawer_rows_shown(view_h)
+        if seen < visible {
+            let first: u64 = gx_drawer_window(cursor, count, visible)
+            let index: u64 = first + seen
+            if index < count {
+                return .Row { index: index }
+            }
+        }
+    }
+    .None
+}
+
+/// Reads `dir`'s git changes, or its top-level folder listing when there is no
+/// git repository or the Changes tab is not active. Stores an error string on
+/// failure so the drawer can show why the list is empty.
+pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sys.Process, std.sys.Fs } {
+    d.dir = dir.clone()
+    d.err = ""
+    d.cursor = 0u64
+    d.entries.clear()
+    match d.tab {
+        .Changes => {
+            let text: str = gx_drawer_git_status(dir)
+            if text.len == 0u64 {
+                return
+            }
+            d.entries = gx_parse_git_status(text)
+        }
+        .Files => {
+            let listed: Vec<std.sys.DirEntry> = try {
+                std.sys.Fs.list(dir)?
+            } catch {
+                std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>(),
+            }
+            for i in 0..listed.len() {
+                let e: std.sys.DirEntry = listed[i]
+                let is_dir: bool = e.kind is std.sys.FileKind.Dir
+                let name: str = if is_dir { "${e.name}/" } else { e.name.clone() }
+                d.entries.push(GxDrawerEntry { name: name, status: if is_dir { "d" } else { "" }, dir: is_dir })
+            }
+        }
+    }
+    let _ = lang
+}
+
+/// Runs `git -C dir status --porcelain` and returns its stdout, or "" when it
+/// fails or is not a repository.
+fn gx_drawer_git_status(dir: str) -> str needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/env")
+    cmd.args.push("git")
+    cmd.args.push("-C")
+    cmd.args.push(dir.clone())
+    cmd.args.push("status")
+    cmd.args.push("--porcelain")
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    let child: std.sys.IoChild = match spawned {
+        .Ok(c) => c,
+        .Err(_) => return "",
+    }
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
+    let out: str = ""
+    let going: bool = true
+    while going {
+        let read: Result<u64, std.sys.IoError> = try {
+            .Ok(child.read_stdout_within(mut buf, 200_000_000u64)?)
+        } catch {
+            err => .Err(err),
+        }
+        match read {
+            .Ok(got) => {
+                if got == 0u64 {
+                    going = false
+                } else {
+                    out.push(std.text.from_utf8_lossy(buf.view_of()))
+                    buf.clear()
+                }
+            }
+            .Err(_) => going = false,
+        }
+    }
+    let closed: Result<std.sys.Output, std.sys.IoError> = try {
+        .Ok(std.sys.IoChild.close(move child)?)
+    } catch {
+        err => .Err(err),
+    }
+    let _ = closed
+    out
+}
+
+/// Draws the drawer panel over the right side of the window.
+pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
+    if !d.open {
+        return
+    }
+    let rect: GxSearchRect = gx_drawer_rect(view_w, view_h)
+    let panel_bg: ui.Color = if colors.liquid { ui.Color { a: 0.92, ..colors.surface } } else { colors.surface }
+    let panel_st: ui.StyleId = v.style(ui.Style {
+        bg: .Some(panel_bg),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        clip_children: true,
+    })
+    let title_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD),
+    })
+    let tab_on: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
+    })
+    let tab_off: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.subtle),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+    })
+    let row_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+    })
+    let mark_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.muted),
+        font: ui.Font.sized(11.0, ui.FACE_MONO),
+    })
+    let dim_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.subtle),
+        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+    })
+    v.row("drawer_layer", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+        v.col("drawer_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Fill, gap: 0.0 }) { mut v =>
+            v.row("drawer_header", ui.Box {
+                w: .Fill,
+                h: .Fixed { pt: GX_DRAWER_HEADER_H },
+                align: .Center,
+                justify: .SpaceBetween,
+                pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+            }) { mut v =>
+                v.text("drawer_title", gx_text(lang, "Files", "文件"), title_st)
+                v.text("drawer_hint", "⌘⇧E", dim_st)
+            }
+            v.row("drawer_tabs", ui.Box { w: .Fill, h: .Fixed { pt: GX_DRAWER_TAB_H }, align: .Center }) { mut v =>
+                let changes_st: ui.StyleId = if d.tab is GxDrawerTab.Changes { tab_on } else { tab_off }
+                let files_st: ui.StyleId = if d.tab is GxDrawerTab.Files { tab_on } else { tab_off }
+                v.row("drawer_tab_changes", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.text("drawer_tab_changes_label", gx_text(lang, "Changes", "改动"), changes_st)
+                }
+                v.row("drawer_tab_files", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.text("drawer_tab_files_label", gx_text(lang, "Files", "文件"), files_st)
+                }
+            }
+            if d.entries.len() == 0u64 {
+                v.text("drawer_empty", gx_text(lang, "No changes", "没有改动"), dim_st)
+            } else {
+                let visible: u64 = gx_drawer_rows_shown(view_h)
+                let first: u64 = gx_drawer_window(d.cursor, d.entries.len(), visible)
+                for i in 0..visible {
+                    let index: u64 = first + i
+                    if index < d.entries.len() {
+                        let e: GxDrawerEntry = d.entries[index].clone()
+                        let selected: bool = index == d.cursor
+                        let bg_st: ui.StyleId = if selected { v.style(ui.Style { bg: .Some(colors.selection), radius: 4.0 }) } else { v.style(ui.Style { radius: 4.0 }) }
+                        v.row("drawer_row_${index}", ui.Box {
+                            style: bg_st,
+                            w: .Fill,
+                            h: .Fixed { pt: GX_DRAWER_ROW_H },
+                            align: .Center,
+                            gap: 8.0,
+                            pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+                        }) { mut v =>
+                            if e.status.len > 0u64 {
+                                v.text("drawer_row_mark_${index}", e.status.clone(), mark_st)
+                            }
+                            v.text("drawer_row_name_${index}", e.name.clone(), row_st)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

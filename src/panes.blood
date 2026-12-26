@@ -745,13 +745,13 @@ priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxD
 }
 
 /// The one-line status shown while a dragged title bar hovers a drop zone.
-priv fn gx_drop_hint(zone: GxDropZone) -> str {
+priv fn gx_drop_hint(zone: GxDropZone, lang: GxLang) -> str {
     match zone {
-        .Left => "drop: left",
-        .Right => "drop: right",
-        .Top => "drop: above",
-        .Bottom => "drop: below",
-        .Center => "drop: swap",
+        .Left => gx_text(lang, "drop: left", "拖放: 左侧"),
+        .Right => gx_text(lang, "drop: right", "拖放: 右侧"),
+        .Top => gx_text(lang, "drop: above", "拖放: 上方"),
+        .Bottom => gx_text(lang, "drop: below", "拖放: 下方"),
+        .Center => gx_text(lang, "drop: swap", "拖放: 交换"),
     }
 }
 

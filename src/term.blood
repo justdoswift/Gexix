@@ -113,6 +113,8 @@ struct GxApp {
     /// Window size in points: the search palette centres itself in this frame.
     view_w: f32 = 0.0,
     view_h: f32 = 0.0,
+    /// Right-hand Files/Changes drawer.
+    drawer: GxDrawer = GxDrawer {},
 }
 
 /// Remembers `id` as the session to show next launch and writes it down.
@@ -326,6 +328,12 @@ pub fn gx_term_pane_h(win_h: f32) -> f32 {
     win_h - GX_GUTTER * 2.0 - 2.0
 }
 
+/// Height of the terminal area for a window with `style`'s title bar: Compact
+/// gives back the 6 pt its shorter title bar frees.
+pub fn gx_term_pane_h_for(win_h: f32, style: GxPaneStyle) -> f32 {
+    gx_term_pane_h(win_h) + (GX_TITLEBAR_H - gx_titlebar_h(style))
+}
+
 /// Resolves `program` for `home`: explicit programs pass through, while the bare
 /// default `sweet-bolt` falls back to its per-user install locations when they exist.
 pub fn gx_resolve_program_in(program: str, home: str) -> str needs { std.sys.Fs } {
@@ -422,9 +430,14 @@ priv fn gx_spawn_session(
 /// reads absolute window points for move/down/up and only scroll takes the
 /// explicit pane-local pointer arguments.
 pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
+    gx_pane_local_event_for(ev, .Comfortable)
+}
+
+/// Same as `gx_pane_local_event` but shifts by the current pane style's origin.
+pub fn gx_pane_local_event_for(ev: ui.engine.HostEvent, style: GxPaneStyle) -> ui.engine.HostEvent {
     if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
         let ox: i32 = (gx_pane_origin_x() * 16.0).to_i32()
-        let oy: i32 = (gx_pane_origin_y() * 16.0).to_i32()
+        let oy: i32 = (gx_pane_origin_y_for(style) * 16.0).to_i32()
         return ui.engine.HostEvent {
             kind: ev.kind,
             mods: ev.mods,
@@ -440,6 +453,7 @@ pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
 priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
     v.stack("term_root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
         gx_draw_main(app, mut v)
+        gx_draw_drawer(app.drawer, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
         if app.search_open {
             gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }
@@ -589,7 +603,7 @@ pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64
 
 /// Opens the window, spawns Sweet behind a PTY, and pumps both until the window closes.
 pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process }
 {
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     // The window holds the sidebar and the pane card around the terminal grid.
@@ -658,6 +672,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     shell.sidebar_shown = !settings.sidebar_collapsed
     shell.menu_settings = true
     shell.lang = gx_lang_for(settings.locale)
+    shell.pane_style = gx_parse_pane_style(settings.pane_style)
     let base_args: Vec<str> = opts.args.clone()
     let animations: bool = settings.animations
     let app: GxApp = GxApp {
@@ -719,7 +734,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     app.view_w = rw_pt
                     app.view_h = rh_pt
                     pane_w = gx_term_pane_w(rw_pt, app.shell.sidebar_shown)
-                    pane_h = gx_term_pane_h(rh_pt)
+                    pane_h = gx_term_pane_h_for(rh_pt, app.shell.pane_style)
                     scene.input_with(mut app, ui.Input.Resize { width: rw_pt, height: rh_pt }, gx_draw, gx_term_on_ignore)
                     if pane_w > 1.0 && pane_h > 1.0 {
                         size = metrics.grid_for(pane_w, pane_h)
@@ -788,7 +803,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 }
                 if ev.kind == ui.engine.EV_DOWN {
                     let x_pt: f32 = ev.a.to_f32() / 16.0
-                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y()
+                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y_for(app.shell.pane_style)
                     let rows: Vec<GxSettingRow> = gx_settings_rows()
                     let in_page: bool = x_pt >= gx_setting_page_offset_x()
                     let hit: Option<u64> = if in_page { gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) } else { .None }
@@ -813,15 +828,18 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             if row is GxSettingRow.Sidebar {
                                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                             }
+                            if row is GxSettingRow.PaneStyle {
+                                app.shell.pane_style = gx_parse_pane_style(app.settings.pane_style)
+                            }
                             if row is GxSettingRow.FontSize {
                                 effective_pt = gx_clamp_font_size(app.settings.font_size)
                                 metrics = gx_metrics(sh, fonts.mono, effective_pt, false)
                                 app.pane.set_metrics(metrics, effective_pt)
                                 app.pane.dirty = true
                             }
-                            if row is GxSettingRow.FontSize || row is GxSettingRow.Sidebar {
+                            if row is GxSettingRow.FontSize || row is GxSettingRow.Sidebar || row is GxSettingRow.PaneStyle {
                                 pane_w = gx_term_pane_w(app.view_w, app.shell.sidebar_shown)
-                                pane_h = gx_term_pane_h(app.view_h)
+                                pane_h = gx_term_pane_h_for(app.view_h, app.shell.pane_style)
                                 if pane_w > 1.0 && pane_h > 1.0 {
                                     size = metrics.grid_for(pane_w, pane_h)
                                     app.pane.handle_input(
@@ -842,6 +860,47 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     continue
                 }
                 continue
+            }
+            // The Files/Changes drawer: Cmd+Shift+E toggles it, Esc closes it,
+            // and clicks switch tabs or pick a row.
+            if ev.kind == ui.engine.EV_KEY && cmd_mod && (ev.mods & 2u32) != 0u32 && ev.a == 101i32 {
+                app.drawer.open = !app.drawer.open
+                if app.drawer.open {
+                    let dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                    gx_drawer_refresh(mut app.drawer, dir, app.shell.lang)
+                }
+                scene.invalidate()
+                continue
+            }
+            if app.drawer.open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                app.drawer.open = false
+                scene.invalidate()
+                continue
+            }
+            if app.drawer.open && ev.kind == ui.engine.EV_DOWN {
+                let dx_pt: f32 = ev.a.to_f32() / 16.0
+                let dy_pt: f32 = ev.b.to_f32() / 16.0
+                match gx_drawer_hit(dx_pt, dy_pt, app.view_w, app.view_h, app.drawer.cursor, app.drawer.entries.len()) {
+                    .Tab { tab } => {
+                        if tab != app.drawer.tab {
+                            app.drawer.tab = tab
+                            let dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                            gx_drawer_refresh(mut app.drawer, dir, app.shell.lang)
+                        }
+                        scene.invalidate()
+                        continue
+                    }
+                    .Row { index } => {
+                        app.drawer.cursor = index
+                        scene.invalidate()
+                        continue
+                    }
+                    .None => {
+                        if dx_pt >= app.view_w - GX_DRAWER_W && dy_pt >= 0.0 {
+                            continue
+                        }
+                    }
+                }
             }
             // Session search: Cmd+K toggles the palette; while it is open it keeps
             // the keyboard and the pointer. Choosing a hit resumes that session by
@@ -1028,9 +1087,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             let ime_text: str = gx_ime_text(sh, ev.kind, mut ime_buf)
             if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 pointer_x = ev.a.to_f32() / 16.0 - gx_pane_origin_x()
-                pointer_y = ev.b.to_f32() / 16.0 - gx_pane_origin_y()
+                pointer_y = ev.b.to_f32() / 16.0 - gx_pane_origin_y_for(app.shell.pane_style)
             }
-            let pane_ev: ui.engine.HostEvent = gx_pane_local_event(ev)
+            let pane_ev: ui.engine.HostEvent = gx_pane_local_event_for(ev, app.shell.pane_style)
             if ui.terminal.translate_host_event(
                 pane_ev, app.pane.metrics, size, pointer_x, pointer_y, ctx, ime_text, mut tracker,
             ) is .Some(inp) {

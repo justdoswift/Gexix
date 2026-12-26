@@ -27,6 +27,11 @@ pub fn gx_setting_page_offset_y() -> f32 {
     gx_pane_origin_y()
 }
 
+/// Top of the settings page inside a pane card with `style`'s title bar.
+pub fn gx_setting_page_offset_y_for(style: GxPaneStyle) -> f32 {
+    gx_pane_origin_y_for(style)
+}
+
 /// Left edge of the settings page: the sidebar plus the canvas gutter.
 pub fn gx_setting_page_offset_x() -> f32 {
     gx_pane_origin_x()

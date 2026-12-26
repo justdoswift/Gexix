@@ -454,11 +454,12 @@ test "the drop zone is the nearest edge within 30 percent, else the center" {
 }
 
 test "drop hints name the zone for the status line" {
-    assert gx_drop_hint(.Left) == "drop: left"
-    assert gx_drop_hint(.Right) == "drop: right"
-    assert gx_drop_hint(.Top) == "drop: above"
-    assert gx_drop_hint(.Bottom) == "drop: below"
-    assert gx_drop_hint(.Center) == "drop: swap"
+    assert gx_drop_hint(.Left, .En) == "drop: left"
+    assert gx_drop_hint(.Right, .En) == "drop: right"
+    assert gx_drop_hint(.Top, .En) == "drop: above"
+    assert gx_drop_hint(.Bottom, .En) == "drop: below"
+    assert gx_drop_hint(.Center, .En) == "drop: swap"
+    assert gx_drop_hint(.Center, .Zh) == "拖放: 交换"
 }
 
 /// Three leaves: left column leaf 1 full height; right column split into leaf 2
