@@ -417,6 +417,10 @@ pub fn gx_child_path(home: str, current: str) -> str needs { std.sys.Fs } {
     let dirs: Vec<str> = Vec.new<str>()
     dirs.push("/opt/homebrew/bin")
     dirs.push("/usr/local/bin")
+    dirs.push("/usr/bin")
+    dirs.push("/bin")
+    dirs.push("/usr/sbin")
+    dirs.push("/sbin")
     if home.len > 0u64 {
         dirs.push("${home}/.local/bin")
         dirs.push("${home}/.local/share/sweet-bolt/bin")
