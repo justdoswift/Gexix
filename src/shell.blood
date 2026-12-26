@@ -340,7 +340,7 @@ pub fn GxColors.light() -> GxColors {
     GxColors {
         bg: ui.Color.from_rgb(0xfaf6eeu32, 1.0),
         surface: ui.Color.from_rgb(0xfbf8f2u32, 1.0),
-        sidebar: ui.Color.from_rgb(0xefece5u32, 1.0),
+        sidebar: ui.Color.from_rgb(0xd2c9b9u32, 1.0),
         border: ui.Color.from_rgb(0xeae7e1u32, 1.0),
         text: ui.Color.from_rgb(0x3d4652u32, 1.0),
         muted: ui.Color.from_rgb(0x656c74u32, 1.0),
@@ -544,7 +544,7 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
 /// scrollable list of projects and sessions, and a footer with stats and settings.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
     let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
-    let side_bg: ui.Color = if c.liquid { ui.Color { a: 0.82, ..c.sidebar } } else { c.sidebar }
+    let side_bg: ui.Color = c.sidebar
     let side_st: ui.StyleId = v.style(ui.Style { bg: .Some(side_bg) })
     let list_pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: GX_SIDE_PAD_L, top: GX_SIDE_LIST_TOP, right: GX_SIDE_PAD_R, bottom: GX_SIDE_PAD_R, specified: true },
@@ -844,7 +844,7 @@ pub fn gx_draw_shell<Msg>(
     let pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets.all(GX_GUTTER),
     })
-    let card_bg: ui.Color = if c.liquid { ui.Color { a: 0.72, ..c.surface } } else { c.surface }
+    let card_bg: ui.Color = c.surface
     let card: ui.StyleId = v.style(ui.Style {
         radius: 16.0,
         bg: .Some(card_bg),
@@ -903,11 +903,14 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
 }
 
 /// Current git branch for `dir`, or "" when it is not a repository.
-pub fn gx_git_branch(dir: str) -> str needs { std.sys.Process } {
+pub fn gx_git_branch(dir: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     if dir.len == 0u64 {
         return ""
     }
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    let cur: str = std.sys.Env.var("PATH") ?? ""
     let cmd: std.sys.Command = std.sys.command("/usr/bin/env")
+    cmd.args.push("PATH=${gx_child_path(home, cur)}")
     cmd.args.push("git")
     cmd.args.push("-C")
     cmd.args.push(dir.clone())

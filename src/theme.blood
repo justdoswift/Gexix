@@ -70,7 +70,7 @@ priv fn gx_glass_knobs(light: bool, enabled: bool) -> ui.GlassKnobs {
     if !enabled {
         return ui.GlassKnobs.off()
     }
-    let tint_rgb: u32 = if light { 0xfaf6eeu32 } else { 0x111113u32 }
+    let tint_rgb: u32 = if light { 0xd2c9b9u32 } else { 0x111113u32 }
     let tint_alpha: f32 = if light { 0.427 } else { 0.949 }
     ui.GlassKnobs {
         glass_opacity: 1.0,

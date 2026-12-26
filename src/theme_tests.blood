@@ -59,7 +59,7 @@ test "Liquid Glass knobs follow appearance and switch off cleanly" {
     let light: ui.GlassKnobs = gx_glass_knobs(true, true)
     assert light.glass_opacity == 1.0
     assert dark.glass_opacity == 1.0
-    assert light.tint_rgb == 0xfaf6eeu32
+    assert light.tint_rgb == 0xd2c9b9u32
     assert dark.tint_rgb == 0x111113u32
     // Light sits near paper, dark near opaque so the desktop does not tint it.
     assert light.tint_alpha > 0.4 && light.tint_alpha < 0.5
