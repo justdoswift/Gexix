@@ -156,7 +156,7 @@ pub fn gx_drawer_hit(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, coun
 /// Reads `dir`'s git changes, or its top-level folder listing when there is no
 /// git repository or the Changes tab is not active. Stores an error string on
 /// failure so the drawer can show why the list is empty.
-pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sys.Process, std.sys.Fs } {
     d.dir = dir.clone()
     d.err = ""
     d.cursor = 0u64
@@ -210,7 +210,7 @@ pub fn gx_drawer_trim_dir(path: str) -> str {
 }
 
 /// Enters a subfolder or opens the selected file with the system default app.
-pub fn gx_drawer_enter(mut d: GxDrawer, index: u64, lang: GxLang) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+pub fn gx_drawer_enter(mut d: GxDrawer, index: u64, lang: GxLang) needs { std.sys.Process, std.sys.Fs } {
     if index >= d.entries.len() {
         return
     }
@@ -260,12 +260,8 @@ priv fn gx_drawer_open_path(path: str) needs { std.sys.Process } {
 
 /// Runs `git -C dir status --porcelain` and returns its stdout, or "" when it
 /// fails or is not a repository.
-fn gx_drawer_git_status(dir: str) -> (str, bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
-    let home: str = std.sys.Env.var("HOME") ?? ""
-    let cur: str = std.sys.Env.var("PATH") ?? ""
-    let cmd: std.sys.Command = std.sys.command("/usr/bin/env")
-    cmd.args.push("PATH=${gx_child_path(home, cur)}")
-    cmd.args.push("git")
+fn gx_drawer_git_status(dir: str) -> (str, bool) needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/git")
     cmd.args.push("-C")
     cmd.args.push(dir.clone())
     cmd.args.push("status")

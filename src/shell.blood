@@ -903,15 +903,11 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
 }
 
 /// Current git branch for `dir`, or "" when it is not a repository.
-pub fn gx_git_branch(dir: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+pub fn gx_git_branch(dir: str) -> str needs { std.sys.Process } {
     if dir.len == 0u64 {
         return ""
     }
-    let home: str = std.sys.Env.var("HOME") ?? ""
-    let cur: str = std.sys.Env.var("PATH") ?? ""
-    let cmd: std.sys.Command = std.sys.command("/usr/bin/env")
-    cmd.args.push("PATH=${gx_child_path(home, cur)}")
-    cmd.args.push("git")
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/git")
     cmd.args.push("-C")
     cmd.args.push(dir.clone())
     cmd.args.push("rev-parse")
