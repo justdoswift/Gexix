@@ -20,6 +20,12 @@ pub const GX_CHIP_RADIUS: f32 = 6.0
 pub const GX_CHIP_PAD_X: f32 = 7.0
 /// Gap between the sidebar and the canvas, and around pane cards.
 pub const GX_GUTTER: f32 = 6.0
+/// Gexi insets the pane card more from the top, right and bottom window edges.
+pub const GX_GUTTER_TOP: f32 = 12.0
+pub const GX_GUTTER_RIGHT: f32 = 12.0
+pub const GX_GUTTER_BOTTOM: f32 = 12.0
+pub const GX_CANVAS_INSET_X: f32 = GX_GUTTER + GX_GUTTER_RIGHT
+pub const GX_CANVAS_INSET_Y: f32 = GX_GUTTER_TOP + GX_GUTTER_BOTTOM
 /// Sidebar header: the traffic-light line, with the icon buttons at its right end.
 pub const GX_SIDE_HEADER_H: f32 = 42.0
 /// Horizontal padding of the sidebar list.
@@ -60,12 +66,12 @@ pub fn gx_pane_origin_x() -> f32 {
 }
 
 pub fn gx_pane_origin_y() -> f32 {
-    GX_GUTTER + GX_TITLEBAR_H
+    GX_GUTTER_TOP + GX_TITLEBAR_H
 }
 
 /// Top of a pane's content for a given pane style, below the compact or comfortable title bar.
 pub fn gx_pane_origin_y_for(style: GxPaneStyle) -> f32 {
-    GX_GUTTER + gx_titlebar_h(style)
+    GX_GUTTER_TOP + gx_titlebar_h(style)
 }
 
 /// One row of the sidebar: a session inside a project.
@@ -845,21 +851,21 @@ pub fn gx_draw_shell<Msg>(
     body: |mut ui.View<Msg>| -> (),
     mut v: ui.View<Msg>,
 ) {
-    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
+    let root_bg: Option<ui.Color> = if c.liquid { .Some(c.sidebar) } else { .Some(c.bg) }
     let root: ui.StyleId = v.style(ui.Style { bg: root_bg })
     let pad: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets.all(GX_GUTTER),
+        pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true },
     })
     let card_bg: ui.Color = c.surface
     let card: ui.StyleId = v.style(ui.Style {
         radius: 16.0,
         bg: .Some(card_bg),
         border_w: 1.0,
-        border: .Some(c.border),
+        border: .Some(ui.Color { a: 0.14, ..c.text }),
         glass: ui.Glass.Flat,
-        shadow_blur: 18.0,
-        shadow_dy: 3.0,
-        shadow_alpha: 0.10,
+        shadow_blur: 14.0,
+        shadow_dy: 2.0,
+        shadow_alpha: 0.12,
         clip_children: true,
     })
     v.col("gexix_root", ui.Box { style: root, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>

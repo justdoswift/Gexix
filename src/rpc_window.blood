@@ -772,8 +772,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     slots.push_linear(move first_slot)
     let first_title: str = if shell.panes.len() > 0u64 { shell.panes[0u64].title.clone() } else { opts.title.clone() }
     let sidebar_w: f32 = if shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
-    let canvas_w: f32 = win_w - sidebar_w - GX_GUTTER * 2.0
-    let canvas_h: f32 = win_h - GX_GUTTER * 2.0
+    let canvas_w: f32 = win_w - sidebar_w - GX_CANVAS_INSET_X
+    let canvas_h: f32 = win_h - GX_CANVAS_INSET_Y
     let liquid: bool = settings.liquid_glass && !headless
     let startup_layout: GxLayout = gx_layout_single(first_title)
     let _ = gx_layout_set_pane_context(mut startup_layout, 1u64, first_title, startup_resume, cwd)
@@ -1042,7 +1042,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                             let _ = gx_save_settings(gx_settings_path(), app.settings)
                             let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
-                            app.canvas_w = app.view_w - side_w - GX_GUTTER * 2.0
+                            app.canvas_w = app.view_w - side_w - GX_CANVAS_INSET_X
                             scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
                             dirty = true
                         }
@@ -1135,8 +1135,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 if w_pt > 0.0 && h_pt > 0.0 {
                     scene.input_with(mut app, ui.Input.Resize { width: w_pt, height: h_pt }, gx_draw_rpc, gx_rpc_on_ignore)
                     let now_sidebar: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
-                    app.canvas_w = w_pt - now_sidebar - GX_GUTTER * 2.0
-                    app.canvas_h = h_pt - GX_GUTTER * 2.0
+                    app.canvas_w = w_pt - now_sidebar - GX_CANVAS_INSET_X
+                    app.canvas_h = h_pt - GX_CANVAS_INSET_Y
                     app.view_w = w_pt
                     app.view_h = h_pt
                     if !headless {
@@ -1154,7 +1154,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                 let _ = gx_save_settings(gx_settings_path(), app.settings)
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
-                app.canvas_w = app.view_w - side_w - GX_GUTTER * 2.0
+                app.canvas_w = app.view_w - side_w - GX_CANVAS_INSET_X
                 scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
                 dirty = true
                 continue
@@ -1233,7 +1233,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             if row is GxSettingRow.Sidebar {
                                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
-                                app.canvas_w = app.view_w - side_w - GX_GUTTER * 2.0
+                                app.canvas_w = app.view_w - side_w - GX_CANVAS_INSET_X
                                 scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
                             }
                             dirty = true
@@ -1483,7 +1483,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let dy_pt: f32 = ev.b.to_f32() / 16.0
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                 let cx: f32 = dx_pt - side_w - GX_GUTTER
-                let cy: f32 = dy_pt - GX_GUTTER
+                let cy: f32 = dy_pt - GX_GUTTER_TOP
                 if ui.engine.button_from_mods(ev.mods) is .Left {
                     match gx_layout_divider_at(app.layout, app.canvas_w, app.canvas_h, cx, cy, 4.0) {
                         .Some(node) => {
@@ -1501,7 +1501,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let my_pt: f32 = ev.b.to_f32() / 16.0
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                 let cx: f32 = mx_pt - side_w - GX_GUTTER
-                let cy: f32 = my_pt - GX_GUTTER
+                let cy: f32 = my_pt - GX_GUTTER_TOP
                 match gx_layout_drag_ratio_at(app.layout, app.canvas_w, app.canvas_h, drag_node, cx, cy) {
                     .Some(r) => {
                         let _ = gx_layout_set_ratio_at(mut app.layout, drag_node, r)
@@ -1525,7 +1525,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let ty_pt: f32 = ev.b.to_f32() / 16.0
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                 let tx: f32 = tx_pt - side_w - GX_GUTTER
-                let ty: f32 = ty_pt - GX_GUTTER
+                let ty: f32 = ty_pt - GX_GUTTER_TOP
                 let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, app.canvas_w, app.canvas_h)
                 for i in 0..rects.len() {
                     let r: GxPaneRect = rects[i]
@@ -1544,7 +1544,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let my_pt: f32 = ev.b.to_f32() / 16.0
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                 let mx: f32 = mx_pt - side_w - GX_GUTTER
-                let my: f32 = my_pt - GX_GUTTER
+                let my: f32 = my_pt - GX_GUTTER_TOP
                 match gx_layout_hit(app.layout, app.canvas_w, app.canvas_h, mx, my) {
                     .Some(under) => {
                         if under != drag_pane {
@@ -1564,7 +1564,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let uy_pt: f32 = ev.b.to_f32() / 16.0
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                 let ux: f32 = ux_pt - side_w - GX_GUTTER
-                let uy: f32 = uy_pt - GX_GUTTER
+                let uy: f32 = uy_pt - GX_GUTTER_TOP
                 let moved: u64 = drag_pane
                 drag_pane = 0u64
                 match gx_layout_hit(app.layout, app.canvas_w, app.canvas_h, ux, uy) {

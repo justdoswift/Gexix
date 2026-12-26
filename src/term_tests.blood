@@ -119,9 +119,9 @@ test "bare sweet-bolt resolves to an existing per-user install; explicit program
 }
 
 test "terminal pane size subtracts sidebar and gutters" {
-    assert gx_term_pane_w(1043.0, true) == 1043.0 - GX_SIDEBAR_W - GX_GUTTER * 2.0 - 2.0
-    assert gx_term_pane_w(1043.0, false) == 1043.0 - GX_GUTTER * 2.0 - 2.0
-    assert gx_term_pane_h(511.0) == 511.0 - GX_GUTTER * 2.0 - 2.0
+    assert gx_term_pane_w(1043.0, true) == 1043.0 - GX_SIDEBAR_W - GX_CANVAS_INSET_X - 2.0
+    assert gx_term_pane_w(1043.0, false) == 1043.0 - GX_CANVAS_INSET_X - 2.0
+    assert gx_term_pane_h(511.0) == 511.0 - GX_CANVAS_INSET_Y - 2.0
 }
 
 test "zoom steps the font size within the picker range" {

@@ -120,7 +120,7 @@ test "a fractional point size prints one decimal" {
 
 test "the page offset matches the shell around it" {
     // The page is drawn inside the pane card: gutter + title bar down, sidebar + gutter right.
-    assert gx_setting_page_offset_y() == GX_GUTTER + GX_TITLEBAR_H
+    assert gx_setting_page_offset_y() == GX_GUTTER_TOP + GX_TITLEBAR_H
     assert gx_setting_page_offset_x() == GX_SIDEBAR_W + GX_GUTTER
 }
 
