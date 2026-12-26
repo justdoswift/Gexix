@@ -85,6 +85,19 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
     (opts, shot)
 }
 
+/// One unfocused terminal pane: its state and the grid it was last sized to.
+struct GxTermBehind {
+    id: u64 = 0u64,
+    pane: ui.terminal.PaneState,
+    grid: vt.GridSize,
+}
+
+/// One PTY session slot; linear because a LocalSession must be closed.
+struct GxTermSlot {
+    id: u64 = 0u64,
+    local: Option<ui.terminal.LocalSession> = .None,
+}
+
 struct GxApp {
     pane: ui.terminal.PaneState,
     /// Sidebar and title-bar content drawn around the terminal.
@@ -115,6 +128,20 @@ struct GxApp {
     view_h: f32 = 0.0,
     /// Right-hand Files/Changes drawer.
     drawer: GxDrawer = GxDrawer {},
+    /// Pane split layout; starts as a single pane.
+    layout: GxLayout = GxLayout {},
+    /// State and grid of every pane that is not the focused one.
+    behind: Vec<GxTermBehind> = Vec.new<GxTermBehind>(),
+}
+
+/// Index of the behind entry for pane `id`, or GX_PANE_NO_NODE.
+priv fn gx_term_behind_index(app: GxApp, id: u64) -> u64 {
+    for i in 0..app.behind.len() {
+        if app.behind[i].id == id {
+            return i
+        }
+    }
+    GX_PANE_NO_NODE
 }
 
 /// Remembers `id` as the session to show next launch and writes it down.
@@ -435,9 +462,14 @@ pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
 
 /// Same as `gx_pane_local_event` but shifts by the current pane style's origin.
 pub fn gx_pane_local_event_for(ev: ui.engine.HostEvent, style: GxPaneStyle) -> ui.engine.HostEvent {
+    gx_pane_local_event_at(ev, gx_pane_origin_x(), gx_pane_origin_y_for(style))
+}
+
+/// Shifts pointer events by an arbitrary pane-content origin in points.
+pub fn gx_pane_local_event_at(ev: ui.engine.HostEvent, ox_pt: f32, oy_pt: f32) -> ui.engine.HostEvent {
     if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
-        let ox: i32 = (gx_pane_origin_x() * 16.0).to_i32()
-        let oy: i32 = (gx_pane_origin_y_for(style) * 16.0).to_i32()
+        let ox: i32 = (ox_pt * 16.0).to_i32()
+        let oy: i32 = (oy_pt * 16.0).to_i32()
         return ui.engine.HostEvent {
             kind: ev.kind,
             mods: ev.mods,
@@ -447,6 +479,24 @@ pub fn gx_pane_local_event_for(ev: ui.engine.HostEvent, style: GxPaneStyle) -> u
         }
     }
     ev
+}
+
+/// Window-space origin of pane `id`'s terminal content, below its title bar.
+priv fn gx_term_pane_origin(app: GxApp, id: u64) -> (f32, f32) {
+    let style: GxPaneStyle = app.shell.pane_style
+    if gx_layout_count(app.layout) < 2u64 || app.layout.zoomed {
+        return (gx_pane_origin_x(), gx_pane_origin_y_for(style))
+    }
+    let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+    let canvas_w: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+    let canvas_h: f32 = app.view_h - GX_GUTTER * 2.0
+    let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w, canvas_h)
+    for i in 0..rects.len() {
+        if rects[i].id == id {
+            return (side_w + GX_GUTTER + rects[i].x, GX_GUTTER + rects[i].y + gx_titlebar_h(style))
+        }
+    }
+    (side_w + GX_GUTTER, GX_GUTTER + gx_titlebar_h(style))
 }
 
 /// Draws the terminal window with the search palette layered over it while open.
@@ -469,9 +519,105 @@ priv fn gx_draw_main(app: GxApp, mut v: ui.View<u8>) {
         gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
         return
     }
-    gx_draw_shell<u8>(app.shell, app.colors, |mut v: ui.View<u8>| -> () {
-        ui.terminal.view_pane(app.pane, mut v)
-    }, mut v)
+    let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
+    if !split {
+        gx_draw_shell<u8>(app.shell, app.colors, |mut v: ui.View<u8>| -> () {
+            ui.terminal.view_pane(app.pane, mut v)
+        }, mut v)
+        return
+    }
+    gx_draw_term_tree(app, mut v)
+}
+
+/// The shell around a canvas of terminal pane cards, laid out by the split tree.
+priv fn gx_draw_term_tree(app: GxApp, mut v: ui.View<u8>) {
+    let shell: GxShell = app.shell
+    let c: GxColors = app.colors
+    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
+    let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg })
+    let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets.all(GX_GUTTER) })
+    v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            if shell.sidebar_shown {
+                gx_draw_sidebar(shell, c, mut v)
+            }
+            let side_w: f32 = if shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+            let w: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+            let h: f32 = app.view_h - GX_GUTTER * 2.0
+            v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                gx_draw_term_node(app, app.layout.root, w, h, .Fill, .Fill, 0u64, mut v)
+            }
+        }
+    }
+}
+
+priv fn gx_draw_term_node(
+    app: GxApp,
+    node: u64,
+    w_pt: f32,
+    h_pt: f32,
+    w_sz: ui.Sizing,
+    h_sz: ui.Sizing,
+    depth: u64,
+    mut v: ui.View<u8>,
+) {
+    if depth > 32u64 || node >= app.layout.nodes.len() {
+        return
+    }
+    let n: GxPaneNode = app.layout.nodes[node]
+    if n.leaf {
+        gx_draw_term_leaf(app, n.id, n.title, w_sz, h_sz, mut v)
+        return
+    }
+    let ratio: f32 = gx_pane_clamp_ratio(n.ratio)
+    if n.axis is GxPaneAxis.Row {
+        let usable: f32 = w_pt - GX_PANE_GAP
+        if usable <= 0.0 {
+            return
+        }
+        let first_w: f32 = usable * ratio
+        let rk: str = if node == app.layout.root { "term_split_row" } else { "term_split_row_${node}" }
+        v.row(rk, ui.Box { w: w_sz, h: h_sz, gap: GX_PANE_GAP }) { mut v =>
+            gx_draw_term_node(app, n.first, first_w, h_pt, ui.Sizing.Fixed { pt: first_w }, .Fill, depth + 1u64, mut v)
+            gx_draw_term_node(app, n.second, usable - first_w, h_pt, .Fill, .Fill, depth + 1u64, mut v)
+        }
+    } else {
+        let usable: f32 = h_pt - GX_PANE_GAP
+        if usable <= 0.0 {
+            return
+        }
+        let first_h: f32 = usable * ratio
+        let ck: str = if node == app.layout.root { "term_split_col" } else { "term_split_col_${node}" }
+        v.col(ck, ui.Box { w: w_sz, h: h_sz, gap: GX_PANE_GAP }) { mut v =>
+            gx_draw_term_node(app, n.first, w_pt, first_h, .Fill, ui.Sizing.Fixed { pt: first_h }, depth + 1u64, mut v)
+            gx_draw_term_node(app, n.second, w_pt, usable - first_h, .Fill, .Fill, depth + 1u64, mut v)
+        }
+    }
+}
+
+priv fn gx_draw_term_leaf(app: GxApp, id: u64, title: str, w_sz: ui.Sizing, h_sz: ui.Sizing, mut v: ui.View<u8>) {
+    let c: GxColors = app.colors
+    let focused: bool = id == app.layout.focused
+    let card_bg: ui.Color = if c.liquid { ui.Color { a: 0.55, ..c.surface } } else { c.surface }
+    let card: ui.StyleId = v.style(ui.Style {
+        radius: 10.0,
+        bg: .Some(card_bg),
+        border_w: 1.0,
+        border: .Some(if focused { c.muted } else { c.border }),
+        glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        clip_children: true,
+    })
+    v.col("term_pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
+        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone() }, c, app.shell.pane_style, mut v)
+        if focused {
+            ui.terminal.view_pane(app.pane, mut v)
+        } else {
+            let j: u64 = gx_term_behind_index(app, id)
+            if j < app.behind.len() {
+                ui.terminal.view_pane(app.behind[j].pane, mut v)
+            }
+        }
+    }
 }
 
 /// `App.on` sink for input that carries no message (resize): the command row stays empty.
@@ -584,6 +730,379 @@ priv fn gx_pump_pty(
     total
 }
 
+/// Applies one pane's actions, routing bytes and PTY resizes to its session.
+priv fn gx_term_slot_close(move s: GxTermSlot) needs { pty.PtySys, std.os.Libc } {
+    match move s.local {
+        .Some(live) => {
+            let _ = live.kill_and_close()
+        }
+        .None => {},
+    }
+}
+
+/// Pops one session slot, or an empty slot when the linear list is exhausted.
+priv fn gx_term_slots_pop(mut slots: Vec<GxTermSlot>) -> (GxTermSlot, bool) {
+    let popped: Result<GxTermSlot, std.NotFound> = try {
+        .Ok(slots.pop_linear()?)
+    } catch {
+        err => .Err(err),
+    }
+    match move popped {
+        .Ok(slot) => (slot, true),
+        .Err(_) => (GxTermSlot {}, false),
+    }
+}
+
+/// Consumes a linear slot list by closing every session left in it.
+priv fn gx_term_slots_release(move slots: Vec<GxTermSlot>) needs { pty.PtySys, std.os.Libc } {
+    Vec.drain_with<GxTermSlot>(move slots, |move s: GxTermSlot| { gx_term_slot_close(move s) })
+}
+
+/// Closes the session of pane `id`, keeping every other session.
+priv fn gx_term_slots_close_id(move slots: Vec<GxTermSlot>, id: u64) -> Vec<GxTermSlot> needs { pty.PtySys, std.os.Libc } {
+    let out: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+    let n: u64 = slots.len()
+    for _ in 0..n {
+        let (slot, ok) = gx_term_slots_pop(mut slots)
+        if ok {
+            if slot.id == id {
+                gx_term_slot_close(move slot)
+            } else {
+                out.push_linear(move slot)
+            }
+        } else {
+            gx_term_slot_close(move slot)
+        }
+    }
+    gx_term_slots_release(move slots)
+    out
+}
+
+/// Spawns a PTY session for pane `id` and adds it to the linear list.
+priv fn gx_term_slots_open(
+    move slots: Vec<GxTermSlot>,
+    id: u64,
+    program: str,
+    args: [str],
+    cwd: str,
+    size: vt.GridSize,
+    light: bool,
+) -> (Vec<GxTermSlot>, bool) needs { pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs } {
+    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> = gx_spawn_session(program, args, cwd, size, light)
+    match move spawned {
+        .Ok(session) => {
+            slots.push_linear(GxTermSlot { id: id, local: .Some(move session) })
+            (slots, true)
+        }
+        .Err(_) => (slots, false),
+    }
+}
+
+/// Feeds bytes the session of pane `id` wrote into that pane's terminal state.
+priv fn gx_term_feed_pane(mut app: GxApp, id: u64, bytes: [u8], now_ns: u64) {
+    let acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+    if id == app.layout.focused {
+        app.pane.feed(bytes, now_ns, mut acts)
+        return
+    }
+    let j: u64 = gx_term_behind_index(app, id)
+    if j < app.behind.len() {
+        app.behind[j].pane.feed(bytes, now_ns, mut acts)
+    }
+}
+
+/// Drains every PTY session into its pane, returning the list and bytes fed.
+priv fn gx_term_poll_slots(
+    move slots: Vec<GxTermSlot>,
+    mut app: GxApp,
+    mut rx: std.bytes.Bytes,
+    now_ns: u64,
+) -> (Vec<GxTermSlot>, u64) needs { pty.PtySys, std.os.Libc } {
+    let out: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+    let n: u64 = slots.len()
+    let total: u64 = 0u64
+    for _ in 0..n {
+        let (slot, ok) = gx_term_slots_pop(mut slots)
+        if ok {
+            let sid: u64 = slot.id
+            match move slot.local {
+                .Some(live) => {
+                    let running: bool = true
+                    while running {
+                        let read: Result<ui.terminal.PollRead, std.sys.IoError> = try {
+                            .Ok(live.poll_read(mut rx)?)
+                        } catch {
+                            err => .Err(err),
+                        }
+                        match move read {
+                            .Ok(pr) => {
+                                match pr {
+                                    .Ready(got) => {
+                                        if got > 0u64 {
+                                            gx_term_feed_pane(mut app, sid, rx.view_of(), now_ns)
+                                            total += got
+                                        }
+                                        rx.clear()
+                                    }
+                                    .Pending => running = false,
+                                    .Eof => running = false,
+                                }
+                            }
+                            .Err(_) => running = false,
+                        }
+                    }
+                    out.push_linear(GxTermSlot { id: sid, local: .Some(move live) })
+                }
+                .None => {
+                    out.push_linear(GxTermSlot { id: sid, local: .None })
+                }
+            }
+        } else {
+            gx_term_slot_close(move slot)
+        }
+    }
+    gx_term_slots_release(move slots)
+    (out, total)
+}
+
+/// Applies pane actions, routing bytes/resizes to the session of pane `pane_id`.
+priv fn gx_term_dispatch_slots(
+    sh: ui.Window,
+    move slots: Vec<GxTermSlot>,
+    pane_id: u64,
+    mut app: GxApp,
+    mut acts: Vec<ui.terminal.PaneAction>,
+    now_ns: u64,
+) -> Vec<GxTermSlot> needs { pty.PtySys, std.os.Libc, ui.WindowHost } {
+    if acts.len() == 0u64 {
+        return slots
+    }
+    let drained: Vec<ui.terminal.PaneAction> = std.mem.replace(mut acts, Vec.new<ui.terminal.PaneAction>())
+    for act in move drained {
+        match move act {
+            .SendBytes(bytes) => {
+                let out: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+                let n: u64 = slots.len()
+                for _ in 0..n {
+                    let (slot, ok) = gx_term_slots_pop(mut slots)
+                    if ok {
+                        if slot.id == pane_id {
+                            let sid: u64 = slot.id
+                            match move slot.local {
+                                .Some(live) => {
+                                    let sent: Result<u64, std.sys.IoError> = try {
+                                        .Ok(live.send(bytes.view_of())?)
+                                    } catch {
+                                        err => .Err(err),
+                                    }
+                                    match move sent {
+                                        .Ok(_wrote) => {}
+                                        .Err(err) => {
+                                            match err.kind {
+                                                std.sys.IoKind.BrokenPipe => {}
+                                                std.sys.IoKind.WouldBlock => {}
+                                                _ => gx_log("gexix: pty write failed\n"),
+                                            }
+                                        }
+                                    }
+                                    out.push_linear(GxTermSlot { id: sid, local: .Some(move live) })
+                                }
+                                .None => {
+                                    out.push_linear(GxTermSlot { id: sid, local: .None })
+                                }
+                            }
+                        } else {
+                            out.push_linear(move slot)
+                        }
+                    } else {
+                        gx_term_slot_close(move slot)
+                    }
+                }
+                gx_term_slots_release(move slots)
+                slots = out
+            }
+            .ResizePty { size, pixels } => {
+                let out: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+                let n: u64 = slots.len()
+                for _ in 0..n {
+                    let (slot, ok) = gx_term_slots_pop(mut slots)
+                    if ok {
+                        if slot.id == pane_id {
+                            let sid: u64 = slot.id
+                            match move slot.local {
+                                .Some(live) => {
+                                    let resized: Result<(), std.sys.IoError> = try {
+                                        live.resize(size, pixels)?
+                                        .Ok(())
+                                    } catch {
+                                        err => .Err(err),
+                                    }
+                                    match move resized {
+                                        .Ok(_) => {}
+                                        .Err(_) => gx_log("gexix: pty resize failed\n"),
+                                    }
+                                    out.push_linear(GxTermSlot { id: sid, local: .Some(move live) })
+                                }
+                                .None => {
+                                    out.push_linear(GxTermSlot { id: sid, local: .None })
+                                }
+                            }
+                        } else {
+                            out.push_linear(move slot)
+                        }
+                    } else {
+                        gx_term_slot_close(move slot)
+                    }
+                }
+                gx_term_slots_release(move slots)
+                slots = out
+            }
+            .CopyText(text) => { let _ = sh.clipboard_write(text) }
+            .Bell => { let _ = sh.haptic(ui.HAPTIC_GENERIC) }
+            .TitleChanged(raw) => { let _ = sh.set_title(raw) }
+            .RequestPaste => {
+                match sh.clipboard_read() {
+                    .Some(clip) => {
+                        if clip.len() > 0u64 {
+                            let follow: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+                            if pane_id == app.layout.focused {
+                                app.pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
+                            } else {
+                                let j: u64 = gx_term_behind_index(app, pane_id)
+                                if j < app.behind.len() {
+                                    app.behind[j].pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
+                                }
+                            }
+                            slots = gx_term_dispatch_slots(sh, move slots, pane_id, mut app, mut follow, now_ns)
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            .OpenLink(_) | .CwdChanged(_) | .OscExt(_) | .TmuxControl(_) => {}
+        }
+    }
+    slots
+}
+
+/// Makes pane `want` focused: swaps its state with the focused one and parks
+/// the old focused pane in the behind list under `old_id`.
+priv fn gx_term_focus_swap(mut app: GxApp, old_id: u64, want: u64, mut size: vt.GridSize) -> bool {
+    if gx_term_behind_index(app, want) == GX_PANE_NO_NODE {
+        return false
+    }
+    let kept: Vec<GxTermBehind> = Vec.new<GxTermBehind>()
+    let n: u64 = app.behind.len()
+    for _ in 0..n {
+        let popped: Result<GxTermBehind, std.NotFound> = try {
+            .Ok(app.behind.pop()?)
+        } catch {
+            err => .Err(err),
+        }
+        match move popped {
+            .Ok(e) => {
+                let eid: u64 = e.id
+                if eid == want {
+                    let egrid: vt.GridSize = e.grid
+                    let old_grid: vt.GridSize = size
+                    let old_pane: ui.terminal.PaneState = std.mem.replace(mut app.pane, move e.pane)
+                    kept.push(GxTermBehind { id: old_id, pane: move old_pane, grid: old_grid })
+                    size = egrid
+                } else {
+                    kept.push(move e)
+                }
+            }
+            .Err(_) => {}
+        }
+    }
+    app.behind = kept
+    app.layout.focused = want
+    true
+}
+
+/// Loads the layout's focused pane into the app after the old focused pane closed.
+priv fn gx_term_adopt_focus(mut app: GxApp, mut size: vt.GridSize) {
+    let want: u64 = app.layout.focused
+    let kept: Vec<GxTermBehind> = Vec.new<GxTermBehind>()
+    let n: u64 = app.behind.len()
+    for _ in 0..n {
+        let popped: Result<GxTermBehind, std.NotFound> = try {
+            .Ok(app.behind.pop()?)
+        } catch {
+            err => .Err(err),
+        }
+        match move popped {
+            .Ok(e) => {
+                let eid: u64 = e.id
+                if eid == want {
+                    let egrid: vt.GridSize = e.grid
+                    app.pane = move e.pane
+                    size = egrid
+                } else {
+                    kept.push(move e)
+                }
+            }
+            .Err(_) => {}
+        }
+    }
+    app.behind = kept
+}
+
+/// Resizes every pane (and its PTY) to its rectangle in the layout tree and
+/// returns the focused pane's grid size.
+priv fn gx_term_reflow(
+    sh: ui.Window,
+    move slots: Vec<GxTermSlot>,
+    mut app: GxApp,
+    metrics: ui.terminal.CellMetrics,
+    effective_pt: f32,
+    now_ns: u64,
+) -> (Vec<GxTermSlot>, vt.GridSize) needs { pty.PtySys, std.os.Libc, ui.WindowHost } {
+    let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+    let canvas_w: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+    let canvas_h: f32 = app.view_h - GX_GUTTER * 2.0
+    let titlebar_h: f32 = gx_titlebar_h(app.shell.pane_style)
+    let focused_size: vt.GridSize = metrics.grid_for(1.0, 1.0)
+    if gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed {
+        let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w, canvas_h)
+        for i in 0..rects.len() {
+            let r: GxPaneRect = rects[i]
+            let w_pt: f32 = r.w - 2.0
+            let h_pt: f32 = r.h - titlebar_h - 2.0
+            if w_pt <= 1.0 || h_pt <= 1.0 {
+                continue
+            }
+            let sz: vt.GridSize = metrics.grid_for(w_pt, h_pt)
+            let acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+            if r.id == app.layout.focused {
+                app.pane.handle_input(ui.terminal.PaneInput.Resize { width_pt: w_pt, height_pt: h_pt }, now_ns, mut acts)
+                app.pane.dirty = true
+                focused_size = sz
+            } else {
+                let j: u64 = gx_term_behind_index(app, r.id)
+                if j < app.behind.len() {
+                    app.behind[j].pane.handle_input(ui.terminal.PaneInput.Resize { width_pt: w_pt, height_pt: h_pt }, now_ns, mut acts)
+                    app.behind[j].pane.dirty = true
+                    app.behind[j].grid = sz
+                }
+            }
+            slots = gx_term_dispatch_slots(sh, move slots, r.id, mut app, mut acts, now_ns)
+        }
+    } else {
+        let w_pt: f32 = gx_term_pane_w(app.view_w, app.shell.sidebar_shown)
+        let h_pt: f32 = gx_term_pane_h_for(app.view_h, app.shell.pane_style)
+        if w_pt > 1.0 && h_pt > 1.0 {
+            let sz: vt.GridSize = metrics.grid_for(w_pt, h_pt)
+            let acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+            app.pane.handle_input(ui.terminal.PaneInput.Resize { width_pt: w_pt, height_pt: h_pt }, now_ns, mut acts)
+            app.pane.dirty = true
+            focused_size = sz
+            slots = gx_term_dispatch_slots(sh, move slots, app.layout.focused, mut app, mut acts, now_ns)
+        }
+    }
+    (slots, focused_size)
+}
+
 /// Entry: dispatches to the offscreen capture or the live window.
 pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64) -> u8
     needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Env }
@@ -675,6 +1194,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     shell.pane_style = gx_parse_pane_style(settings.pane_style)
     let base_args: Vec<str> = opts.args.clone()
     let animations: bool = settings.animations
+    let first_title: str = if shell.panes.len() > 0u64 { shell.panes[0u64].title.clone() } else { opts.title.clone() }
+    let layout: GxLayout = gx_layout_single(first_title)
     let app: GxApp = GxApp {
         pane: move pane,
         shell: move shell,
@@ -692,8 +1213,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         search_cursor: 0u64,
         view_w: win_w,
         view_h: win_h,
+        layout: layout,
+        behind: Vec.new<GxTermBehind>(),
     }
-    let tr: GxTransport = GxTransport { local: move session }
+    let slots: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+    slots.push_linear(GxTermSlot { id: 1u64, local: .Some(move session) })
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(gx_motion_for(animations))
     let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
@@ -717,7 +1241,6 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         let now_ns: u64 = std.sys.Clock.now()
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
         let count: u64 = sh.poll(16u64, mut into)
-        let acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
         for i in 0..count {
             let ev: ui.engine.HostEvent = ev_buf.get(i)
             if ev.kind == ui.engine.EV_QUIT {
@@ -733,16 +1256,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     app.app_state = gx_state_with_size(app.app_state.clone(), rw_pt.to_u64(), rh_pt.to_u64())
                     app.view_w = rw_pt
                     app.view_h = rh_pt
-                    pane_w = gx_term_pane_w(rw_pt, app.shell.sidebar_shown)
-                    pane_h = gx_term_pane_h_for(rh_pt, app.shell.pane_style)
                     scene.input_with(mut app, ui.Input.Resize { width: rw_pt, height: rh_pt }, gx_draw, gx_term_on_ignore)
-                    if pane_w > 1.0 && pane_h > 1.0 {
-                        size = metrics.grid_for(pane_w, pane_h)
-                        app.pane.handle_input(
-                            ui.terminal.PaneInput.Resize { width_pt: pane_w, height_pt: pane_h }, now_ns, mut acts,
-                        )
-                    }
-                    app.pane.dirty = true
+                    let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                    slots = slots_next
+                    size = new_size
                     scene.invalidate()
                 }
                 continue
@@ -765,15 +1282,13 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     effective_pt = next_pt
                     metrics = gx_metrics(sh, fonts.mono, effective_pt, false)
                     app.pane.set_metrics(metrics, effective_pt)
-                    pane_w = gx_term_pane_w(app.view_w, app.shell.sidebar_shown)
-                    pane_h = gx_term_pane_h(app.view_h)
-                    if pane_w > 1.0 && pane_h > 1.0 {
-                        size = metrics.grid_for(pane_w, pane_h)
-                        app.pane.handle_input(
-                            ui.terminal.PaneInput.Resize { width_pt: pane_w, height_pt: pane_h }, now_ns, mut acts,
-                        )
+                    let bn: u64 = app.behind.len()
+                    for j in 0..bn {
+                        app.behind[j].pane.set_metrics(metrics, effective_pt)
                     }
-                    app.pane.dirty = true
+                    let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                    slots = slots_next
+                    size = new_size
                     scene.invalidate()
                 }
                 continue
@@ -820,6 +1335,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass))
                                 app.pane.set_theme(gx_terminal_theme(now_light))
                                 app.pane.dirty = true
+                                let bn: u64 = app.behind.len()
+                                for j in 0..bn {
+                                    app.behind[j].pane.set_theme(gx_terminal_theme(now_light))
+                                    app.behind[j].pane.dirty = true
+                                }
                             }
                             if row is GxSettingRow.LiquidGlass {
                                 app.colors = gx_colors_with_glass(app.light, app.settings.liquid_glass)
@@ -836,19 +1356,19 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 metrics = gx_metrics(sh, fonts.mono, effective_pt, false)
                                 app.pane.set_metrics(metrics, effective_pt)
                                 app.pane.dirty = true
+                                let bn: u64 = app.behind.len()
+                                for j in 0..bn {
+                                    app.behind[j].pane.set_metrics(metrics, effective_pt)
+                                    app.behind[j].pane.dirty = true
+                                }
                             }
                             if row is GxSettingRow.FontSize || row is GxSettingRow.Sidebar || row is GxSettingRow.PaneStyle {
-                                pane_w = gx_term_pane_w(app.view_w, app.shell.sidebar_shown)
-                                pane_h = gx_term_pane_h_for(app.view_h, app.shell.pane_style)
-                                if pane_w > 1.0 && pane_h > 1.0 {
-                                    size = metrics.grid_for(pane_w, pane_h)
-                                    app.pane.handle_input(
-                                        ui.terminal.PaneInput.Resize { width_pt: pane_w, height_pt: pane_h }, now_ns, mut acts,
-                                    )
-                                }
                                 scene.input_with(
                                     mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw, gx_term_on_ignore,
                                 )
+                                let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                                slots = slots_next
+                                size = new_size
                             }
                             if row is GxSettingRow.Language {
                                 app.shell.lang = gx_lang_for(app.settings.locale)
@@ -1084,16 +1604,117 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     continue
                 }
             }
-            let ime_text: str = gx_ime_text(sh, ev.kind, mut ime_buf)
-            if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
-                pointer_x = ev.a.to_f32() / 16.0 - gx_pane_origin_x()
-                pointer_y = ev.b.to_f32() / 16.0 - gx_pane_origin_y_for(app.shell.pane_style)
+            // Pane shortcuts in the terminal window, matching the RPC window:
+            // Cmd+D splits right (Cmd+Shift+D down), Cmd+W closes, Cmd+[ / ]
+            // move focus, Cmd+Shift+Return zooms.
+            if ev.kind == ui.engine.EV_KEY && cmd_mod {
+                let shift_key: bool = (ev.mods & 2u32) != 0u32
+                if ev.a == 100i32 {
+                    let was_focused: u64 = app.layout.focused
+                    let axis: GxPaneAxis = if shift_key { .Col } else { .Row }
+                    let fresh: u64 = gx_layout_split(mut app.layout, axis)
+                    if fresh != 0u64 {
+                        let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                        let canvas_w: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+                        let canvas_h: f32 = app.view_h - GX_GUTTER * 2.0
+                        let titlebar_h: f32 = gx_titlebar_h(app.shell.pane_style)
+                        let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w, canvas_h)
+                        let new_size: vt.GridSize = metrics.grid_for(10.0, 10.0)
+                        for ri in 0..rects.len() {
+                            if rects[ri].id == fresh {
+                                let w_pt: f32 = rects[ri].w - 2.0
+                                let h_pt: f32 = rects[ri].h - titlebar_h - 2.0
+                                new_size = metrics.grid_for(w_pt, h_pt)
+                            }
+                        }
+                        let (slots_next, opened) = gx_term_slots_open(move slots, fresh, app.program, app.base_args.view_of(), app.cwd, new_size, app.light)
+                        slots = slots_next
+                        if opened {
+                            let new_pane: ui.terminal.PaneState = ui.terminal.PaneState.new(new_size.rows, new_size.cols, gx_terminal_theme(app.light))
+                            new_pane.set_metrics(metrics, effective_pt)
+                            gx_apply_fonts(mut new_pane, fonts)
+                            new_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
+                            new_pane.dirty = true
+                            app.behind.push(GxTermBehind { id: fresh, pane: move new_pane, grid: new_size })
+                            let _ = gx_layout_focus(mut app.layout, was_focused)
+                            let (slots_next2, new_focused_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                            slots = slots_next2
+                            size = new_focused_size
+                        } else {
+                            let _ = gx_layout_close(mut app.layout, fresh)
+                            let _ = gx_layout_focus(mut app.layout, was_focused)
+                        }
+                    }
+                    scene.invalidate()
+                    continue
+                }
+                if ev.a == 119i32 {
+                    if gx_layout_count(app.layout) >= 2u64 {
+                        let closing: u64 = app.layout.focused
+                        slots = gx_term_slots_close_id(move slots, closing)
+                        let _ = gx_layout_close(mut app.layout, closing)
+                        gx_term_adopt_focus(mut app, mut size)
+                        let (slots_next, new_focused_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                        slots = slots_next
+                        size = new_focused_size
+                        scene.invalidate()
+                    }
+                    continue
+                }
+                if ev.a == 91i32 || ev.a == 93i32 {
+                    if gx_layout_count(app.layout) >= 2u64 {
+                        let delta: i64 = if ev.a == 91i32 { -1i64 } else { 1i64 }
+                        let before_id: u64 = app.layout.focused
+                        let after_id: u64 = gx_layout_focus_by(mut app.layout, delta)
+                        if after_id != before_id {
+                            let swapped: bool = gx_term_focus_swap(mut app, before_id, after_id, mut size)
+                            let _ = swapped
+                            scene.invalidate()
+                        }
+                    }
+                    continue
+                }
+                if ev.a == 13i32 && shift_key {
+                    if gx_layout_toggle_zoom(mut app.layout) {
+                        let (slots_next, new_focused_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                        slots = slots_next
+                        size = new_focused_size
+                        scene.invalidate()
+                    }
+                    continue
+                }
             }
-            let pane_ev: ui.engine.HostEvent = gx_pane_local_event_for(ev, app.shell.pane_style)
+            let ime_text: str = gx_ime_text(sh, ev.kind, mut ime_buf)
+            let split_now: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
+            if split_now && ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let cx: f32 = ev.a.to_f32() / 16.0 - side_w - GX_GUTTER
+                let cy: f32 = ev.b.to_f32() / 16.0 - GX_GUTTER
+                match gx_layout_hit(app.layout, app.view_w - side_w - GX_GUTTER * 2.0, app.view_h - GX_GUTTER * 2.0, cx, cy) {
+                    .Some(hit_id) => {
+                        if hit_id != app.layout.focused {
+                            let before_id: u64 = app.layout.focused
+                            let swapped: bool = gx_term_focus_swap(mut app, before_id, hit_id, mut size)
+                            if swapped {
+                                scene.invalidate()
+                            }
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            let (ox_pt, oy_pt) = gx_term_pane_origin(app, app.layout.focused)
+            if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
+                pointer_x = ev.a.to_f32() / 16.0 - ox_pt
+                pointer_y = ev.b.to_f32() / 16.0 - oy_pt
+            }
+            let pane_ev: ui.engine.HostEvent = gx_pane_local_event_at(ev, ox_pt, oy_pt)
             if ui.terminal.translate_host_event(
-                pane_ev, app.pane.metrics, size, pointer_x, pointer_y, ctx, ime_text, mut tracker,
+                pane_ev, metrics, size, pointer_x, pointer_y, ctx, ime_text, mut tracker,
             ) is .Some(inp) {
-                app.pane.handle_input(inp, now_ns, mut acts)
+                let ev_acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+                app.pane.handle_input(inp, now_ns, mut ev_acts)
+                slots = gx_term_dispatch_slots(sh, move slots, app.layout.focused, mut app, mut ev_acts, now_ns)
             }
         }
         if !open {
@@ -1108,13 +1729,13 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             // Gexi workspace session UUID (Sweet does not know that one).
             let resume: str = gx_selected_resume(app.shell)
             let next_args: Vec<str> = gx_session_args(app.base_args, resume)
+            let focused_id: u64 = app.layout.focused
             let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
                 gx_spawn_session(app.program, next_args.view_of(), app.cwd, size, app.light)
             match move next_spawned {
                 .Ok(session) => {
-                    let old_status = tr.local.kill_and_close()
-                    let _ = old_status
-                    tr.local = move session
+                    slots = gx_term_slots_close_id(move slots, focused_id)
+                    slots.push_linear(GxTermSlot { id: focused_id, local: .Some(move session) })
                     let next_pane: ui.terminal.PaneState =
                         ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(app.light))
                     next_pane.set_metrics(metrics, effective_pt)
@@ -1134,16 +1755,38 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             restart_id = ""
             clear_selection = false
         }
-        gx_pump_pty(mut tr, mut app, mut rx, now_ns)
-        app.pane.tick(now_ns, mut acts)
-        gx_dispatch(sh, mut tr, mut app, mut acts, now_ns)
+        let (slots_next, _got) = gx_term_poll_slots(move slots, mut app, mut rx, now_ns)
+        slots = slots_next
+        let focused_now: u64 = app.layout.focused
+        let tick_acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+        app.pane.tick(now_ns, mut tick_acts)
+        slots = gx_term_dispatch_slots(sh, move slots, focused_now, mut app, mut tick_acts, now_ns)
+        let bn: u64 = app.behind.len()
+        for j in 0..bn {
+            let bid: u64 = app.behind[j].id
+            let bacts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+            app.behind[j].pane.tick(now_ns, mut bacts)
+            slots = gx_term_dispatch_slots(sh, move slots, bid, mut app, mut bacts, now_ns)
+        }
 
         let want: bool = app.pane.dirty || app.pane.has_pending_snapshot()
+        let bn2: u64 = app.behind.len()
+        for j in 0..bn2 {
+            if app.behind[j].pane.dirty || app.behind[j].pane.has_pending_snapshot() {
+                want = true
+            }
+        }
         if want {
             if app.pane.has_pending_snapshot() {
                 app.pane.flush_snapshot()
             }
             app.pane.dirty = false
+            for j in 0..bn2 {
+                if app.behind[j].pane.has_pending_snapshot() {
+                    app.behind[j].pane.flush_snapshot()
+                }
+                app.behind[j].pane.dirty = false
+            }
             scene.invalidate()
             let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw)
             if !(kind is ui.engine.FrameKind.Idle) {
@@ -1153,7 +1796,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
 
     let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
-    let _ = tr.local.kill_and_close()
+    gx_term_slots_release(move slots)
     scene.close()
     0u8
 }

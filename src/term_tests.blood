@@ -172,3 +172,25 @@ test "child PATH keeps the inherited one and adds node plus user bins" {
         let _ = closed
     }
 }
+
+test "pointer events shift by an explicit pane content origin" {
+    let ev: ui.engine.HostEvent = ui.engine.HostEvent {
+        kind: ui.engine.EV_DOWN,
+        mods: 0u32,
+        a: (100i32 * 16i32) + 5i32,
+        b: (50i32 * 16i32) + 7i32,
+        t_ns: 1u64,
+    }
+    let local: ui.engine.HostEvent = gx_pane_local_event_at(ev, 100.0, 50.0)
+    assert local.a == 5i32
+    assert local.b == 7i32
+    let key: ui.engine.HostEvent = ui.engine.HostEvent {
+        kind: ui.engine.EV_KEY,
+        mods: 0u32,
+        a: 97i32,
+        b: 0i32,
+        t_ns: 2u64,
+    }
+    let same: ui.engine.HostEvent = gx_pane_local_event_at(key, 100.0, 50.0)
+    assert same.a == 97i32
+}

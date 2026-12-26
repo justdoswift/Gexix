@@ -88,23 +88,22 @@
 | 终端窗口设置页与快捷键联动 | `e5670f1` | `⌘,` 打开、Esc 关闭、点击行生效并落盘；外观/侧栏/动效/字号即时联动 |
 | 附件与 @ 提及 | `5d3f3a5` | `/attach <path>`、图片识别 MIME 并 base64 进 `images`、非图片拼进 prompt、`@query` 候选与 Tab 补全 |
 | 统计页 | `501a8d1` | 解析 `summary.jsonl`（按 `trace_file` 取最新快照、跳过已关闭空会话），聚合任务/耗时/成本；侧栏菜单「统计」打开 |
-| 分屏 | `2e9fa65`、`7b7d0d1` | `⌘D`/`⌘⇧D` 拆分（各自独立 `sweet-go --mode rpc` 子进程）、`⌘W` 关闭、`⌘[`/`⌘]` 切焦点、`⌘⇧↩` 缩放；支持 3 个以上 pane，任意嵌套布局树递归绘制 |
+| 分屏 | `2e9fa65`、`7b7d0d1`、本迭代 | `⌘D`/`⌘⇧D` 拆分（RPC 窗口独立 `sweet-go --mode rpc` 子进程，终端 PTY 窗口独立 PTY 会话）、`⌘W` 关闭、`⌘[`/`⌘]` 切焦点、`⌘⇧↩` 缩放；支持 3 个以上 pane，任意嵌套布局树递归绘制；终端窗口按 pane 路由输入与重排 PTY |
 | 分隔条拖动 | `892bcc8`、`57f4a58` | 按住间隙调整比例（0.15–0.85 夹取），任意层分割节点均可拖 |
 | 标题栏拖动换位/吸附 | `f2c391b`、`57f4a58` | 拖到另一 pane 的左右上下边缘重新吸附（对半分割），拖到中部交换位置保槽位尺寸；任意树可拖 |
 | 状态持久化 | `4295285` | Gexix 自己的 `~/Library/Application Support/Gexix/state.json`：窗口尺寸、选中会话 |
 | 分屏布局持久化 | `3e4f089`、本迭代 | 同目录 `layout.json` 节点表存档：支持任意嵌套树（3+ pane）的方向、比例、焦点、缩放、标题；校验环/越界/深度/节点上限，损坏回退单 pane；兼容旧两 pane 格式 |
 | 中英界面切换 | `9ebbd8c` | 设置页新增「语言」行（跟随系统/中文/English），设置、统计、侧栏菜单、对话标签即时切换 |
 | 会话搜索浮层 | `1fac28d`、`cd52b47` | `⌘K` 打开，实时过滤会话标题/项目/id，`↑↓` 选择、回车或点击打开、Esc 或点面板外关闭；RPC 与终端窗口共用 |
+| 右侧 Files/Changes drawer | `abac5cb` | `⌘⇧E` 开关，右侧 320pt 面板：Changes 读 `git status --porcelain`，Files 读项目目录列表，点击切换标签/选行，Esc 关闭；RPC 与终端窗口共用 |
+| 设置项即时重排 | `abac5cb` | Pane style（Compact 30pt / Comfortable 36pt 标题栏）与终端字号点击后立即重排窗口/窗格，并作用于所有分屏 pane |
+| 动态文案 i18n | `abac5cb` | 状态栏（已发送、正在中止、窗格已移动/已拆分等）与拖动提示按当前语言中英文切换 |
 
 模块落点：`panes.blood`（分屏树）、`state.blood`（窗口/会话/布局存档）、`i18n.blood`（语言）、`search.blood`（搜索过滤与面板几何）、`transcript_ui.blood`（绘制）、`rpc_window.blood`（多通道事件循环）、`term.blood`（PTY 窗口）。
 
 ## 剩余缺口
 
-- **终端 PTY 窗口接入分屏**：分屏只在 RPC 窗口。
-- **drawer**（右侧文件/改动面板）：未做。
-- **设置项实时重排**：Pane style、字号目前下次启动才生效。
-- **剩余动态文案 i18n**：`sent`/`aborting`/`pane split`/拖动提示等仍是英文。
-
+- 暂无（A/B 档清单已全部落地）。
 ## Liquid Glass（已支持）
 
 - **设置项「Liquid Glass／液态玻璃」**：设置页第七行，默认开启，开关即时生效并写入 `settings.json`（`liquid_glass`）。
