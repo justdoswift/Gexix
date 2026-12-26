@@ -166,6 +166,12 @@ pub fn gx_sidebar_menu_height(count: u64) -> f32 {
 /// Maps a window point to a sidebar target. `win_h` is the window's height in
 /// points: the footer icons are pinned to its bottom edge.
 pub fn gx_sidebar_hit(x: f32, y: f32, win_h: f32, shell: GxShell) -> GxSideHit {
+    gx_sidebar_hit_scrolled(x, y, win_h, shell, 0.0)
+}
+
+/// Maps a window point to a sidebar target, accounting for the list's scroll
+/// offset in points (positive when the list has been scrolled down).
+pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scroll_y: f32) -> GxSideHit {
     if !shell.sidebar_shown || !std.f32.is_finite(x) || !std.f32.is_finite(y) {
         return .None
     }
@@ -226,10 +232,20 @@ pub fn gx_sidebar_hit(x: f32, y: f32, win_h: f32, shell: GxShell) -> GxSideHit {
     } else {
         top + GX_SIDE_LIST_TOP
     }
-    let cursor: f32 = list_top
+    let list_bottom: f32 = if std.f32.is_finite(win_h) && win_h > 0.0 {
+        win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H - 1.0
+    } else {
+        y + 1.0
+    }
+    if y < list_top || y >= list_bottom {
+        return .None
+    }
+    let scroll: f32 = if std.f32.is_finite(scroll_y) { scroll_y } else { 0.0 }
+    let list_y: f32 = (y - list_top) + scroll
+    let cursor: f32 = 0.0
     for gi in 0..shell.groups.len() {
         // Group heading: 32 pt row inside a 38 pt pitch.
-        if y >= cursor + GX_SIDE_ROW_MARGIN_Y && y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
+        if list_y >= cursor + GX_SIDE_ROW_MARGIN_Y && list_y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
             if x >= content_left && x < content_right {
                 return .Group { index: gi }
             }
@@ -239,7 +255,7 @@ pub fn gx_sidebar_hit(x: f32, y: f32, win_h: f32, shell: GxShell) -> GxSideHit {
         if !shell.groups[gi].collapsed {
             let rows_len: u64 = shell.groups[gi].rows.len()
             for ri in 0..rows_len {
-                if y >= cursor + GX_SIDE_ROW_MARGIN_Y && y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
+                if list_y >= cursor + GX_SIDE_ROW_MARGIN_Y && list_y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
                     if x >= content_left && x < content_right {
                         return .Session { group: gi, row: ri }
                     }
@@ -768,4 +784,16 @@ pub fn gx_draw_shell<Msg>(
             }
         }
     }
+}
+
+test "sidebar hit test follows the list scroll offset" {
+    let shell: GxShell = gx_demo_shell()
+    let win_h: f32 = 700.0
+    let list_top: f32 = GX_SIDE_HEADER_H + GX_SIDE_LIST_TOP
+    // Row 0 sits at list_top + pitch + margin; after scrolling by one pitch the
+    // same window point should no longer select it.
+    let row0_y: f32 = list_top + GX_SIDE_ROW_PITCH + GX_SIDE_ROW_MARGIN_Y + 10.0
+    assert gx_sidebar_hit_scrolled(100.0, row0_y, win_h, shell, 0.0) is GxSideHit.Session { group: 0u64, row: 0u64 }
+    let moved: GxSideHit = gx_sidebar_hit_scrolled(100.0, row0_y, win_h, shell, 10000.0)
+    assert moved is GxSideHit.None
 }

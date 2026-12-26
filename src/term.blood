@@ -136,6 +136,29 @@ struct GxApp {
     base_cwd: str = "",
 }
 
+/// Grid size of pane `id` inside a layout tree for the current window/sidebar/style.
+priv fn gx_term_layout_size(
+    layout: GxLayout,
+    view_w: f32,
+    view_h: f32,
+    sidebar: bool,
+    style: GxPaneStyle,
+    id: u64,
+    metrics: ui.terminal.CellMetrics,
+) -> vt.GridSize {
+    let side_w: f32 = if sidebar { GX_SIDEBAR_W } else { 0.0 }
+    let canvas_w: f32 = view_w - side_w - GX_GUTTER * 2.0
+    let canvas_h: f32 = view_h - GX_GUTTER * 2.0
+    let titlebar_h: f32 = gx_titlebar_h(style)
+    let rects: Vec<GxPaneRect> = gx_layout_rects(layout, canvas_w, canvas_h)
+    for i in 0..rects.len() {
+        if rects[i].id == id {
+            return metrics.grid_for(rects[i].w - 2.0, rects[i].h - titlebar_h - 2.0)
+        }
+    }
+    metrics.grid_for(10.0, 10.0)
+}
+
 /// Index of the behind entry for pane `id`, or GX_PANE_NO_NODE.
 priv fn gx_term_behind_index(app: GxApp, id: u64) -> u64 {
     for i in 0..app.behind.len() {
@@ -514,11 +537,11 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
 
 priv fn gx_draw_main(app: GxApp, mut v: ui.View<u8>) {
     if app.show_stats {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), app.shell.pane_style, mut v) }, mut v)
         return
     }
     if app.show_settings {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, app.shell.pane_style, mut v) }, mut v)
         return
     }
     let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
@@ -1137,6 +1160,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let effective_pt: f32 = gx_clamp_font_size(settings.font_size)
     let state_path: str = gx_state_path()
     let saved_state: GxAppState = gx_load_state(state_path)
+    let saved_layout: GxSavedLayout = gx_load_layout(gx_layout_path())
     let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Standard { start_hidden: true })
     if !sh.is_open() {
         return 2u8
@@ -1176,16 +1200,6 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     gx_apply_fonts(mut pane, fonts)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
-    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
-        gx_spawn_session(opts.program, opts.args.view_of(), opts.cwd, size, light)
-    let session: ui.terminal.LocalSession = match move spawned {
-        .Ok(session) => session,
-        .Err(_) => {
-            gx_log("gexix: spawn failed\n")
-            return 1u8
-        }
-    }
-
     let shell: GxShell = gx_sidebar_for(opts)
     if saved_state.selected_session.len > 0u64 {
         let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
@@ -1194,6 +1208,19 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     shell.menu_settings = true
     shell.lang = gx_lang_for(settings.locale)
     shell.pane_style = gx_parse_pane_style(settings.pane_style)
+    let startup_resume: str = gx_selected_resume(shell)
+    let startup_args: Vec<str> = gx_session_args(opts.args, startup_resume)
+    let startup_dir: str = gx_selected_dir(shell)
+    let startup_cwd: str = if startup_dir.len > 0u64 { startup_dir } else { opts.cwd.clone() }
+    let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
+        gx_spawn_session(opts.program, startup_args.view_of(), startup_cwd, size, light)
+    let session: ui.terminal.LocalSession = match move spawned {
+        .Ok(session) => session,
+        .Err(_) => {
+            gx_log("gexix: spawn failed\n")
+            return 1u8
+        }
+    }
     let base_args: Vec<str> = opts.args.clone()
     let animations: bool = settings.animations
     let first_title: str = if shell.panes.len() > 0u64 { shell.panes[0u64].title.clone() } else { opts.title.clone() }
@@ -1204,10 +1231,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         colors: gx_colors_with_glass(light, settings.liquid_glass),
         light: light,
         program: opts.program.clone(),
-        cwd: opts.cwd.clone(),
+        cwd: startup_cwd.clone(),
         base_args: move base_args,
         settings: move settings,
-        show_settings: false,
+        show_settings: opts.open_settings,
+        show_stats: opts.stats,
+        stats: if opts.stats { gx_load_stats(gx_stats_path()) } else { GxStats {} },
         app_state: saved_state.clone(),
         state_path: state_path.clone(),
         search_open: false,
@@ -1221,6 +1250,55 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
     let slots: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
     slots.push_linear(GxTermSlot { id: 1u64, local: .Some(move session) })
+    match gx_layout_restore(saved_layout) {
+        .Some(restored) => {
+            let ids: Vec<u64> = gx_layout_leaves(restored)
+            let all_ok: bool = for i in 0..ids.len() {
+                let id: u64 = ids[i]
+                if id == 1u64 {
+                    continue
+                }
+                let leaf_size: vt.GridSize = gx_term_layout_size(restored, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style, id, metrics)
+                let (slots_next, opened) = gx_term_slots_open(move slots, id, app.program, app.base_args.view_of(), app.cwd, leaf_size, app.light)
+                slots = slots_next
+                if !opened {
+                    break false
+                }
+            } else {
+                true
+            }
+            if all_ok {
+                app.layout = restored
+                for i in 0..ids.len() {
+                    let id: u64 = ids[i]
+                    if id == 1u64 {
+                        continue
+                    }
+                    let leaf_size: vt.GridSize = gx_term_layout_size(app.layout, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style, id, metrics)
+                    let p: ui.terminal.PaneState = ui.terminal.PaneState.new(leaf_size.rows, leaf_size.cols, gx_terminal_theme(app.light))
+                    p.set_metrics(metrics, effective_pt)
+                    gx_apply_fonts(mut p, fonts)
+                    p.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
+                    app.behind.push(GxTermBehind { id: id, pane: move p, grid: leaf_size })
+                }
+                if app.layout.focused != 1u64 {
+                    let _ = gx_term_focus_swap(mut app, 1u64, app.layout.focused, mut size)
+                }
+                let restore_now: u64 = std.sys.Clock.now()
+                let (slots_next2, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, restore_now)
+                slots = slots_next2
+                size = new_size
+            } else {
+                for i in 0..ids.len() {
+                    let id: u64 = ids[i]
+                    if id != 1u64 {
+                        slots = gx_term_slots_close_id(move slots, id)
+                    }
+                }
+            }
+        }
+        .None => {},
+    }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(gx_motion_for(animations))
     let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
@@ -1236,6 +1314,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let open: bool = true
     let pointer_x: f32 = 0.0
     let pointer_y: f32 = 0.0
+    let cursor_x: f32 = 0.0
+    let cursor_y: f32 = 0.0
+    let dragging: bool = false
+    let drag_node: u64 = 0u64
+    let drag_pane: u64 = 0u64
     let restart_wanted: bool = false
     let restart_id: str = ""
     let clear_selection: bool = false
@@ -1249,6 +1332,21 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if ev.kind == ui.engine.EV_QUIT {
                 open = false
                 break
+            }
+            if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
+                cursor_x = ev.a.to_f32() / 16.0
+                cursor_y = ev.b.to_f32() / 16.0
+            }
+            if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                app.shell.menu_open = false
+                scene.invalidate()
+                continue
+            }
+            if app.shell.menu_open && ev.kind == ui.engine.EV_DOWN {
+                if cursor_x >= GX_SIDEBAR_W || !app.shell.sidebar_shown {
+                    app.shell.menu_open = false
+                    scene.invalidate()
+                }
             }
             // Keep the live window size; it is written out when the window closes.
             // The declarative scene and the terminal grid both reflow to it.
@@ -1303,6 +1401,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 app.search_open = false
                 app.search_query = ""
                 app.search_cursor = 0u64
+                app.drawer.open = false
                 scene.invalidate()
                 continue
             }
@@ -1310,6 +1409,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                     app.show_stats = false
                     scene.invalidate()
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    app.show_stats = false
+                    scene.invalidate()
+                    continue
                 }
                 continue
             }
@@ -1321,12 +1426,15 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 }
                 if ev.kind == ui.engine.EV_DOWN {
                     let x_pt: f32 = ev.a.to_f32() / 16.0
-                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y_for(app.shell.pane_style)
+                    let y_pt: f32 = ev.b.to_f32() / 16.0
                     let rows: Vec<GxSettingRow> = gx_settings_rows()
-                    let in_page: bool = x_pt >= gx_setting_page_offset_x()
-                    let hit: Option<u64> = if in_page { gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) } else { .None }
-                    match hit {
-                        .Some(index) => {
+                    match gx_settings_hit(x_pt, y_pt, app.shell.pane_style, rows.len()) {
+                        .Back => {
+                            app.show_settings = false
+                            scene.invalidate()
+                            continue
+                        }
+                        .Row { index } => {
                             let row: GxSettingRow = rows[index]
                             app.settings = gx_setting_apply(app.settings, row)
                             let _ = gx_save_settings(gx_settings_path(), app.settings)
@@ -1343,6 +1451,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                     app.behind[j].pane.set_theme(gx_terminal_theme(now_light))
                                     app.behind[j].pane.dirty = true
                                 }
+                            }
+                            if row is GxSettingRow.Animations {
+                                scene.prefer(gx_motion_for(app.settings.animations))
                             }
                             if row is GxSettingRow.LiquidGlass {
                                 app.colors = gx_colors_with_glass(app.light, app.settings.liquid_glass)
@@ -1378,7 +1489,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             }
                             scene.invalidate()
                         }
-                        .None => {},
+                        .None => {
+                            app.show_settings = false
+                            scene.invalidate()
+                            continue
+                        }
                     }
                     continue
                 }
@@ -1400,6 +1515,29 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 scene.invalidate()
                 continue
             }
+            if app.drawer.open && ev.kind == ui.engine.EV_KEY {
+                if ev.a == ui.engine.HOST_KEY_UP {
+                    app.drawer.cursor = gx_drawer_move(app.drawer.cursor, -1i64, app.drawer.entries.len())
+                    scene.invalidate()
+                    continue
+                }
+                if ev.a == ui.engine.HOST_KEY_DOWN {
+                    app.drawer.cursor = gx_drawer_move(app.drawer.cursor, 1i64, app.drawer.entries.len())
+                    scene.invalidate()
+                    continue
+                }
+                if ev.a == 13i32 {
+                    gx_drawer_enter(mut app.drawer, app.drawer.cursor, app.shell.lang)
+                    scene.invalidate()
+                    continue
+                }
+                if ev.a == 114i32 {
+                    let dir_r: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                    gx_drawer_refresh(mut app.drawer, dir_r, app.shell.lang)
+                    scene.invalidate()
+                    continue
+                }
+            }
             if app.drawer.open && ev.kind == ui.engine.EV_DOWN {
                 let dx_pt: f32 = ev.a.to_f32() / 16.0
                 let dy_pt: f32 = ev.b.to_f32() / 16.0
@@ -1418,10 +1556,18 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         scene.invalidate()
                         continue
                     }
+                    .Close => {
+                        app.drawer.open = false
+                        scene.invalidate()
+                        continue
+                    }
                     .None => {
-                        if dx_pt >= app.view_w - GX_DRAWER_W && dy_pt >= 0.0 {
-                            continue
+                        let inside: bool = dx_pt >= app.view_w - GX_DRAWER_W && dx_pt < app.view_w && dy_pt >= 0.0 && dy_pt < app.view_h
+                        if !inside {
+                            app.drawer.open = false
+                            scene.invalidate()
                         }
+                        continue
                     }
                 }
             }
@@ -1519,13 +1665,28 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 }
                 continue
             }
+            // The wheel over the sidebar scrolls its list through the Scene; over
+            // the pane the terminal library keeps its own scrollback handling.
+            if ev.kind == ui.engine.EV_SCROLL {
+                if app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W {
+                    match ui.engine.HostEvent.input(ev, cursor_x, cursor_y) {
+                        .Some(wheel) => {
+                            scene.input_with(mut app, wheel, gx_draw, gx_term_on_ignore)
+                            scene.invalidate()
+                        }
+                        .None => {},
+                    }
+                    continue
+                }
+            }
             // Sidebar clicks never reach the PTY: they drive the title buttons, the
             // menu and session rows instead.
             if ev.kind == ui.engine.EV_DOWN && app.shell.sidebar_shown {
                 let sx: f32 = ev.a.to_f32() / 16.0
                 let sy: f32 = ev.b.to_f32() / 16.0
                 if sx >= 0.0 && sx < GX_SIDEBAR_W {
-                    let hit: GxSideHit = gx_sidebar_hit(sx, sy, app.view_h, app.shell)
+                    let side_scroll: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                    let hit: GxSideHit = gx_sidebar_hit_scrolled(sx, sy, app.view_h, app.shell, side_scroll)
                     match hit {
                         .Search => {
                             app.shell.menu_open = false
@@ -1606,6 +1767,112 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     }
                     continue
                 }
+            }
+            // Drag a divider to change the split ratio; drag a pane title bar
+            // onto another pane to re-snap or swap it, mirroring the RPC window.
+            if ev.kind == ui.engine.EV_DOWN && gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed {
+                let dx_pt: f32 = ev.a.to_f32() / 16.0
+                let dy_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let cw: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+                let ch: f32 = app.view_h - GX_GUTTER * 2.0
+                let cx: f32 = dx_pt - side_w - GX_GUTTER
+                let cy: f32 = dy_pt - GX_GUTTER
+                if ui.engine.button_from_mods(ev.mods) is .Left {
+                    match gx_layout_divider_at(app.layout, cw, ch, cx, cy, 4.0) {
+                        .Some(node) => {
+                            dragging = true
+                            drag_node = node
+                            scene.invalidate()
+                            continue
+                        }
+                        .None => {},
+                    }
+                }
+            }
+            if dragging && ev.kind == ui.engine.EV_MOVE {
+                let mx_pt: f32 = ev.a.to_f32() / 16.0
+                let my_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let cw: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+                let ch: f32 = app.view_h - GX_GUTTER * 2.0
+                let cx: f32 = mx_pt - side_w - GX_GUTTER
+                let cy: f32 = my_pt - GX_GUTTER
+                match gx_layout_drag_ratio_at(app.layout, cw, ch, drag_node, cx, cy) {
+                    .Some(r) => {
+                        let _ = gx_layout_set_ratio_at(mut app.layout, drag_node, r)
+                        let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                        slots = slots_next
+                        size = new_size
+                        scene.invalidate()
+                    }
+                    .None => {},
+                }
+                continue
+            }
+            if ev.kind == ui.engine.EV_UP && dragging {
+                dragging = false
+                drag_node = 0u64
+                scene.invalidate()
+                continue
+            }
+            if ev.kind == ui.engine.EV_DOWN && drag_pane == 0u64 && gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed && ui.engine.button_from_mods(ev.mods) is .Left {
+                let tx_pt: f32 = ev.a.to_f32() / 16.0
+                let ty_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let cw: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+                let ch: f32 = app.view_h - GX_GUTTER * 2.0
+                let tx: f32 = tx_pt - side_w - GX_GUTTER
+                let ty: f32 = ty_pt - GX_GUTTER
+                let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, cw, ch)
+                for i in 0..rects.len() {
+                    let r: GxPaneRect = rects[i]
+                    if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + gx_titlebar_h(app.shell.pane_style) {
+                        drag_pane = r.id
+                        scene.invalidate()
+                    }
+                }
+                if drag_pane != 0u64 {
+                    continue
+                }
+            }
+            if drag_pane != 0u64 && ev.kind == ui.engine.EV_MOVE {
+                scene.invalidate()
+                continue
+            }
+            if ev.kind == ui.engine.EV_UP && drag_pane != 0u64 {
+                let ux_pt: f32 = ev.a.to_f32() / 16.0
+                let uy_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let cw: f32 = app.view_w - side_w - GX_GUTTER * 2.0
+                let ch: f32 = app.view_h - GX_GUTTER * 2.0
+                let ux: f32 = ux_pt - side_w - GX_GUTTER
+                let uy: f32 = uy_pt - GX_GUTTER
+                let moved: u64 = drag_pane
+                drag_pane = 0u64
+                match gx_layout_hit(app.layout, cw, ch, ux, uy) {
+                    .Some(under) => {
+                        if under != moved {
+                            match gx_layout_drop_zone(app.layout, cw, ch, under, ux, uy) {
+                                .Some(zone) => {
+                                    let before_focus: u64 = app.layout.focused
+                                    if gx_layout_drop(mut app.layout, moved, under, zone) {
+                                        if before_focus != moved {
+                                            let _ = gx_term_focus_swap(mut app, before_focus, moved, mut size)
+                                        }
+                                        let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                                        slots = slots_next
+                                        size = new_size
+                                    }
+                                }
+                                .None => {},
+                            }
+                        }
+                    }
+                    .None => {},
+                }
+                scene.invalidate()
+                continue
             }
             // Pane shortcuts in the terminal window, matching the RPC window:
             // Cmd+D splits right (Cmd+Shift+D down), Cmd+W closes, Cmd+[ / ]
@@ -1756,6 +2023,17 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
                     app.pane = move next_pane
                     app.cwd = spawn_cwd
+                    let picked_title: str = gx_selected_title(app.shell)
+                    if picked_title.len > 0u64 {
+                        let _ = gx_layout_set_pane(mut app.layout, focused_id, picked_title, restart_id.clone())
+                    } else if clear_selection {
+                        let new_title: str = gx_text(app.shell.lang, "New session", "新会话")
+                        let _ = gx_layout_set_pane(mut app.layout, focused_id, new_title, "")
+                    }
+                    if app.drawer.open {
+                        let draw_dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                        gx_drawer_refresh(mut app.drawer, draw_dir, app.shell.lang)
+                    }
                     app.session_id = restart_id.clone()
                     app.pane.dirty = true
                     scene.invalidate()
@@ -1810,6 +2088,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
 
     let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
+    let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout));
     gx_term_slots_release(move slots)
     scene.close()
     0u8

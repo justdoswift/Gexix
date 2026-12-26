@@ -142,3 +142,52 @@ pub fn gx_setting_hit(y: f32, top: f32, row_h: f32, count: u64) -> Option<u64> {
     }
     .Some(index)
 }
+
+/// Width and height of the back button drawn in a page header.
+pub const GX_PAGE_BACK_W: f32 = 64.0;
+pub const GX_PAGE_BACK_H: f32 = 24.0;
+
+/// Window rectangle of the settings/stats page back button (header left).
+pub fn gx_page_back_rect(style: GxPaneStyle) -> GxSearchRect {
+    GxSearchRect {
+        x: gx_setting_page_offset_x() + 20.0,
+        y: gx_setting_page_offset_y_for(style) + 18.0,
+        w: GX_PAGE_BACK_W,
+        h: GX_PAGE_BACK_H,
+    }
+}
+
+/// Whether a window point lands on the page back button.
+pub fn gx_page_back_hit(x: f32, y: f32, style: GxPaneStyle) -> bool {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return false
+    }
+    let r: GxSearchRect = gx_page_back_rect(style)
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
+/// What a click on the settings page means.
+@derive(Eq, Copy, Show)
+pub enum GxSettingsHit {
+    None,
+    Back,
+    Row { index: u64 },
+}
+
+/// Maps a window point for the settings page: back button, row, or outside.
+pub fn gx_settings_hit(x: f32, y: f32, style: GxPaneStyle, count: u64) -> GxSettingsHit {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    if gx_page_back_hit(x, y, style) {
+        return .Back
+    }
+    if x < gx_setting_page_offset_x() {
+        return .None
+    }
+    let local_y: f32 = y - gx_setting_page_offset_y_for(style)
+    match gx_setting_hit(local_y, GX_SETTING_TOP, GX_SETTING_ROW_H, count) {
+        .Some(index) => .Row { index: index },
+        .None => .None,
+    }
+}

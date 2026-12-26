@@ -225,7 +225,7 @@ priv fn gx_stats_row(label: str, value: str, label_st: ui.StyleId, value_st: ui.
 }
 
 /// The stats page: totals on top, the most recent sessions below, in `lang`.
-pub fn gx_stats_page(stats: GxStats, colors: GxColors, lang: GxLang, mut v: ui.View<u8>) {
+pub fn gx_stats_page(stats: GxStats, colors: GxColors, lang: GxLang, style: GxPaneStyle, mut v: ui.View<u8>) {
     let page_pad: ui.Insets = ui.Insets { left: 20.0, top: 16.0, right: 20.0, bottom: 16.0, specified: true }
     v.col("stats_page", ui.Box {
         style: v.style(ui.Style { pad: page_pad }),
@@ -245,7 +245,32 @@ pub fn gx_stats_page(stats: GxStats, colors: GxColors, lang: GxLang, mut v: ui.V
             color: .Some(colors.muted),
             font: ui.Font.sized(13.0, ui.FACE_REGULAR),
         })
-        v.text_box("stats_title", gx_text(lang, "Stats", "统计"), .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
+        let back_st: ui.StyleId = v.style(ui.Style {
+            bg: .Some(colors.selection),
+            radius: 6.0,
+            pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+        })
+        let back_text: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(12.5, ui.FACE_REGULAR),
+        })
+        v.row("stats_header", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: GX_SETTING_TITLE_H },
+            align: .Center,
+            gap: 10.0,
+        }) { mut v =>
+            v.row("stats_back", ui.Box {
+                style: back_st,
+                w: .Fixed { pt: GX_PAGE_BACK_W },
+                h: .Fixed { pt: GX_PAGE_BACK_H },
+                align: .Center,
+                justify: .Center,
+            }) { mut v =>
+                v.text("stats_back_label", gx_text(lang, "‹ Back", "‹ 返回"), back_text)
+            }
+            v.text_box("stats_title", gx_text(lang, "Stats", "统计"), .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
+        }
         gx_stats_row(gx_text(lang, "Sessions", "会话"), "${stats.sessions}", label_st, value_st, mut v)
         let task_value: str = gx_text(lang, "${stats.tasks_ok} ok · ${stats.tasks_failed} failed · ${stats.tasks_unfinished} unfinished", "${stats.tasks_ok} 成功 · ${stats.tasks_failed} 失败 · ${stats.tasks_unfinished} 未完成")
         gx_stats_row(gx_text(lang, "Tasks", "任务"), task_value, label_st, value_st, mut v)

@@ -363,6 +363,25 @@ priv fn gx_slots_close_id(move slots: Vec<GxRpcSlot>, id: u64) -> Vec<GxRpcSlot>
     out
 }
 
+/// Replaces the channel of pane `id` with a freshly opened one, keeping the old
+/// channel if the new child cannot be spawned.
+priv fn gx_slots_swap(
+    move slots: Vec<GxRpcSlot>,
+    id: u64,
+    program: str,
+    args: Vec<str>,
+    cwd: str,
+) -> (Vec<GxRpcSlot>, bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let (fresh, ok) = gx_slot_open(id, program, args, cwd)
+    if !ok {
+        gx_slot_close(move fresh)
+        return (slots, false)
+    }
+    let out: Vec<GxRpcSlot> = gx_slots_close_id(move slots, id)
+    out.push_linear(move fresh)
+    (out, true)
+}
+
 /// Whether any channel in the list has an open assistant turn.
 priv fn gx_slots_busy(slots: Vec<GxRpcSlot>) -> bool {
     for i in 0..slots.len() {
@@ -445,6 +464,74 @@ priv fn gx_rpc_cwd(opts: GxOptions) -> str {
     if opts.cwd.len > 0u64 { opts.cwd.clone() } else { "." }
 }
 
+/// Working directory of the current sidebar selection, falling back to opts.cwd.
+priv fn gx_rpc_active_dir(app: GxRpcApp, opts: GxOptions) -> str {
+    let d: str = gx_selected_dir(app.shell)
+    if d.len > 0u64 {
+        return d
+    }
+    gx_rpc_cwd(opts)
+}
+
+/// Launch args for an RPC child, replacing any inherited --session with
+/// resume (empty means a fresh session).
+priv fn gx_rpc_session_args(opts: GxOptions, resume: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let base: Vec<str> = gx_rpc_launch_args(opts)
+    let out: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < base.len() {
+        let a: str = base[i].clone()
+        if a == "--session" {
+            i += 2u64
+        } else if a.starts_with("--session=") {
+            i += 1u64
+        } else {
+            out.push(a)
+            i += 1u64
+        }
+    }
+    if resume.len > 0u64 {
+        out.push("--session")
+        out.push(resume.clone())
+    }
+    out
+}
+
+/// Everything a pane switch needs: which session to resume (empty = fresh),
+/// its working directory, pane title, and the status line on success.
+struct GxRpcSwitch {
+    resume: str = "",
+    cwd: str = "",
+    title: str = "",
+    status: str = "",
+}
+
+/// Replaces one pane's RPC channel with a fresh child (or resumed session),
+/// clears its UI state on success, and updates its pane title.
+priv fn gx_rpc_switch_to(
+    move slots: Vec<GxRpcSlot>,
+    mut app: GxRpcApp,
+    opts: GxOptions,
+    spec: GxRpcSwitch,
+) -> (Vec<GxRpcSlot>, bool) needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let focused: u64 = app.layout.focused
+    let program: str = gx_rpc_program(opts.program)
+    let args: Vec<str> = gx_rpc_session_args(opts, spec.resume)
+    let (next, ok) = gx_slots_swap(move slots, focused, program, args, spec.cwd)
+    if ok {
+        app.transcript.messages.clear()
+        app.transcript.tools.clear()
+        app.transcript.checklist.clear()
+        app.composer.clear()
+        let _ = gx_layout_set_pane(mut app.layout, focused, spec.title, spec.resume)
+        app.status = spec.status.clone()
+        if app.drawer.open {
+            gx_drawer_refresh(mut app.drawer, spec.cwd, app.shell.lang)
+        }
+    }
+    (next, ok)
+}
+
 /// Feeds every complete line the RPC channel has ready into `t`.
 priv fn gx_pump_rpc(mut rpc: GxRpc, mut t: GxTranscript, ix: u64) -> u64
     needs { std.os.Libc }
@@ -525,17 +612,6 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         sh.set_visible(true)
     }
 
-    let program: str = gx_rpc_program(opts.program)
-    let cwd: str = gx_rpc_cwd(opts)
-    let (first_slot, rpc_ok) = gx_slot_open(1u64, program, gx_rpc_launch_args(opts), cwd)
-    if !rpc_ok {
-        gx_slot_close(move first_slot)
-        gx_log("gexix: cannot spawn the RPC channel\n")
-        return 1u8
-    }
-    let slots: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
-    slots.push_linear(move first_slot)
-
     // Read the motion switch before the settings move into the app.
     let animations: bool = settings.animations
     let shell: GxShell = gx_sidebar_for(opts)
@@ -551,6 +627,18 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         let pane: GxPane = GxPane { title: pane_title }
         shell.panes.push(pane)
     }
+    let program: str = gx_rpc_program(opts.program)
+    let startup_resume: str = gx_selected_resume(shell)
+    let startup_dir: str = gx_selected_dir(shell)
+    let cwd: str = if startup_dir.len > 0u64 { startup_dir } else { gx_rpc_cwd(opts) }
+    let (first_slot, rpc_ok) = gx_slot_open(1u64, program, gx_rpc_session_args(opts, startup_resume), cwd)
+    if !rpc_ok {
+        gx_slot_close(move first_slot)
+        gx_log("gexix: cannot spawn the RPC channel\n")
+        return 1u8
+    }
+    let slots: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+    slots.push_linear(move first_slot)
     let first_title: str = if shell.panes.len() > 0u64 { shell.panes[0u64].title.clone() } else { opts.title.clone() }
     let sidebar_w: f32 = if shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
     let canvas_w: f32 = win_w - sidebar_w - GX_GUTTER * 2.0
@@ -591,7 +679,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     if id == 1u64 {
                         continue
                     }
-                    let (slots_next, opened) = gx_slots_open(move slots, id, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
+                    let (slots_next, opened) = gx_slots_open(move slots, id, gx_rpc_program(opts.program), gx_rpc_session_args(opts, ""), cwd)
                     slots = slots_next
                     if !opened {
                         break false
@@ -627,12 +715,15 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         event_cap,
         ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 },
     )
+    let ime_buf: buf<u8> = std.buf.filled<u8>(gx_IME_BUF_CAP, 0u8)
     let open: bool = true
     // True while the pointer holds a divider; `drag_node` is the split it moves.
     let dragging: bool = false
     let drag_node: u64 = 0u64
     // Leaf id of the pane whose title bar is being dragged; 0 when none.
     let drag_pane: u64 = 0u64
+    let cursor_x: f32 = 0.0
+    let cursor_y: f32 = 0.0
 
     if opts.prompt.len > 0u64 {
         app.transcript.push_user(opts.prompt.clone())
@@ -664,12 +755,28 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 open = false
                 break
             }
+            if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
+                cursor_x = ev.a.to_f32() / 16.0
+                cursor_y = ev.b.to_f32() / 16.0
+            }
+            if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                app.shell.menu_open = false
+                dirty = true
+                continue
+            }
+            if app.shell.menu_open && ev.kind == ui.engine.EV_DOWN {
+                if cursor_x >= GX_SIDEBAR_W || !app.shell.sidebar_shown {
+                    app.shell.menu_open = false
+                    dirty = true
+                }
+            }
             // Sidebar clicks drive the title buttons, menu and session rows.
             if ev.kind == ui.engine.EV_DOWN && app.shell.sidebar_shown {
                 let sx: f32 = ev.a.to_f32() / 16.0
                 let sy: f32 = ev.b.to_f32() / 16.0
                 if sx >= 0.0 && sx < GX_SIDEBAR_W {
-                    let hit: GxSideHit = gx_sidebar_hit(sx, sy, app.view_h, app.shell)
+                    let side_scroll: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                    let hit: GxSideHit = gx_sidebar_hit_scrolled(sx, sy, app.view_h, app.shell, side_scroll)
                     match hit {
                         .Search => {
                             app.shell.menu_open = false
@@ -686,6 +793,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         }
                         .Stats => {
                             app.shell.menu_open = false
+                            app.drawer.open = false
                             app.stats = gx_load_stats(gx_stats_path())
                             app.show_stats = true
                             app.show_settings = false
@@ -693,6 +801,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         }
                         .Settings => {
                             app.shell.menu_open = false
+                            app.drawer.open = false
                             app.show_settings = true
                             app.show_stats = false
                             dirty = true
@@ -705,12 +814,13 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.shell.menu_open = false
                             gx_shell_clear_selection(mut app.shell)
                             gx_rpc_remember(mut app, "")
-                            app.transcript.messages.clear()
-                            app.transcript.tools.clear()
-                            app.transcript.checklist.clear()
-                            app.composer.clear()
                             app.show_settings = false
-                            app.status = gx_text(app.shell.lang, "new session", "新会话")
+                            let active_dir: str = gx_rpc_active_dir(app, opts)
+                            let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                            let status: str = gx_text(app.shell.lang, "new session", "新会话")
+                            let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: active_dir, title: title, status: status })
+                            slots = slots_next
+                            let _ = switched
                             dirty = true
                         }
                         .Menu { item } => {
@@ -719,28 +829,32 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 .NewSession => {
                                     gx_shell_clear_selection(mut app.shell)
                                     gx_rpc_remember(mut app, "")
-                                    app.transcript.messages.clear()
-                                    app.transcript.tools.clear()
-                                    app.transcript.checklist.clear()
-                                    app.composer.clear()
                                     app.show_settings = false
-                                    app.status = gx_text(app.shell.lang, "new session", "新会话")
+                                    let active_dir: str = gx_rpc_active_dir(app, opts)
+                                    let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                                    let status: str = gx_text(app.shell.lang, "new session", "新会话")
+                                    let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: active_dir, title: title, status: status })
+                                    slots = slots_next
+                                    let _ = switched
                                 }
                                 .CloseSession => {
                                     gx_shell_clear_selection(mut app.shell)
                                     gx_rpc_remember(mut app, "")
-                                    app.transcript.messages.clear()
-                                    app.transcript.tools.clear()
-                                    app.transcript.checklist.clear()
-                                    app.composer.clear()
                                     app.show_settings = false
-                                    app.status = gx_text(app.shell.lang, "session closed", "会话已关闭")
+                                    let active_dir: str = gx_rpc_active_dir(app, opts)
+                                    let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                                    let status: str = gx_text(app.shell.lang, "session closed", "会话已关闭")
+                                    let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: active_dir, title: title, status: status })
+                                    slots = slots_next
+                                    let _ = switched
                                 }
                                 .Settings => {
+                                    app.drawer.open = false
                                     app.show_settings = true
                                     app.show_stats = false
                                 }
                                 .Stats => {
+                                    app.drawer.open = false
                                     app.stats = gx_load_stats(gx_stats_path())
                                     app.show_stats = true
                                     app.show_settings = false
@@ -752,6 +866,16 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             let picked: str = gx_shell_select(mut app.shell, group, row)
                             app.shell.menu_open = false
                             gx_rpc_remember(mut app, picked)
+                            let title: str = gx_selected_title(app.shell)
+                            let resume: str = gx_selected_resume(app.shell)
+                            let sel_dir: str = gx_selected_dir(app.shell)
+                            let sel_cwd: str = if sel_dir.len > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
+                            let status: str = gx_text(app.shell.lang, "session opened", "会话已打开")
+                            let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume, cwd: sel_cwd, title: title, status: status })
+                            slots = slots_next
+                            if !switched {
+                                app.status = gx_text(app.shell.lang, "cannot open session", "无法打开会话")
+                            }
                             dirty = true
                         }
                         .None => {
@@ -790,6 +914,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 app.search_open = false
                 app.search_query = ""
                 app.search_cursor = 0u64
+                app.drawer.open = false
                 dirty = true
                 continue_after_settings = true
             }
@@ -802,10 +927,17 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                     app.show_stats = false
                     dirty = true
+                    continue
+                }
+                if ev.kind == ui.engine.EV_DOWN {
+                    app.show_stats = false
+                    dirty = true
+                    continue
                 }
                 continue
             }
-            // Inside settings, Esc closes and a click cycles the row it lands on.
+            // Inside settings, Esc or the Back button/outside click closes, and a
+            // click on a row cycles its setting immediately.
             if app.show_settings {
                 if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                     app.show_settings = false
@@ -814,12 +946,15 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 }
                 if ev.kind == ui.engine.EV_DOWN {
                     let x_pt: f32 = ev.a.to_f32() / 16.0
-                    let y_pt: f32 = ev.b.to_f32() / 16.0 - gx_setting_page_offset_y_for(app.shell.pane_style)
+                    let y_pt: f32 = ev.b.to_f32() / 16.0
                     let rows: Vec<GxSettingRow> = gx_settings_rows()
-                    let in_page: bool = x_pt >= gx_setting_page_offset_x()
-                    let hit: Option<u64> = if in_page { gx_setting_hit(y_pt, GX_SETTING_TOP, GX_SETTING_ROW_H, rows.len()) } else { .None }
-                    match hit {
-                        .Some(index) => {
+                    match gx_settings_hit(x_pt, y_pt, app.shell.pane_style, rows.len()) {
+                        .Back => {
+                            app.show_settings = false
+                            dirty = true
+                            continue
+                        }
+                        .Row { index } => {
                             let row: GxSettingRow = rows[index]
                             app.settings = gx_setting_apply(app.settings, row)
                             let _ = gx_save_settings(gx_settings_path(), app.settings)
@@ -828,6 +963,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let _ = sh.set_theme(gx_tokens_theme(now_light))
                                 app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass && !headless)
                                 let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass && !headless))
+                            }
+                            if row is GxSettingRow.Animations {
+                                scene.prefer(gx_motion_for(app.settings.animations))
                             }
                             if row is GxSettingRow.LiquidGlass {
                                 let liquid: bool = app.settings.liquid_glass && !headless
@@ -849,9 +987,25 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             }
                             dirty = true
                         }
-                        .None => {},
+                        .None => {
+                            app.show_settings = false
+                            dirty = true
+                            continue
+                        }
                     }
                     continue
+                }
+                continue
+            }
+            // Mouse wheel: the Scene scrolls whichever scroll container is under
+            // the pointer (sidebar list or the transcript).
+            if ev.kind == ui.engine.EV_SCROLL {
+                match ui.engine.HostEvent.input(ev, cursor_x, cursor_y) {
+                    .Some(wheel) => {
+                        scene.input_with(mut app, wheel, gx_draw_rpc, gx_rpc_on_ignore)
+                        dirty = true
+                    }
+                    .None => {},
                 }
                 continue
             }
@@ -910,7 +1064,16 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.search_open = false
                             app.search_query = ""
                             app.search_cursor = 0u64
-                            app.status = gx_text(app.shell.lang, "session opened", "会话已打开")
+                            let title: str = gx_selected_title(app.shell)
+                            let resume: str = gx_selected_resume(app.shell)
+                            let sel_dir: str = gx_selected_dir(app.shell)
+                            let sel_cwd: str = if sel_dir.len > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
+                            let status: str = gx_text(app.shell.lang, "session opened", "会话已打开")
+                            let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume, cwd: sel_cwd, title: title, status: status })
+                            slots = slots_next
+                            if !switched {
+                                app.status = gx_text(app.shell.lang, "cannot open session", "无法打开会话")
+                            }
                             dirty = true
                         }
                         continue
@@ -929,7 +1092,16 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 app.search_open = false
                                 app.search_query = ""
                                 app.search_cursor = 0u64
-                                app.status = gx_text(app.shell.lang, "session opened", "会话已打开")
+                                let title: str = gx_selected_title(app.shell)
+                                let resume: str = gx_selected_resume(app.shell)
+                                let sel_dir: str = gx_selected_dir(app.shell)
+                                let sel_cwd: str = if sel_dir.len > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
+                                let status: str = gx_text(app.shell.lang, "session opened", "会话已打开")
+                                let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume, cwd: sel_cwd, title: title, status: status })
+                                slots = slots_next
+                                if !switched {
+                                    app.status = gx_text(app.shell.lang, "cannot open session", "无法打开会话")
+                                }
                                 dirty = true
                             }
                             .None => {},
@@ -1066,7 +1238,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if ev.kind == ui.engine.EV_KEY && cmd && (ev.mods & 2u32) != 0u32 && ev.a == 101i32 {
                 app.drawer.open = !app.drawer.open
                 if app.drawer.open {
-                    gx_drawer_refresh(mut app.drawer, gx_rpc_cwd(opts), app.shell.lang)
+                    gx_drawer_refresh(mut app.drawer, gx_rpc_active_dir(app, opts), app.shell.lang)
                 }
                 dirty = true
                 continue
@@ -1076,6 +1248,29 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 dirty = true
                 continue
             }
+            if app.drawer.open && ev.kind == ui.engine.EV_KEY {
+                if ev.a == ui.engine.HOST_KEY_UP {
+                    app.drawer.cursor = gx_drawer_move(app.drawer.cursor, -1i64, app.drawer.entries.len())
+                    dirty = true
+                    continue
+                }
+                if ev.a == ui.engine.HOST_KEY_DOWN {
+                    app.drawer.cursor = gx_drawer_move(app.drawer.cursor, 1i64, app.drawer.entries.len())
+                    dirty = true
+                    continue
+                }
+                if ev.a == 13i32 {
+                    gx_drawer_enter(mut app.drawer, app.drawer.cursor, app.shell.lang)
+                    dirty = true
+                    continue
+                }
+                if ev.a == 114i32 {
+                    let dir_r: str = gx_rpc_active_dir(app, opts)
+                    gx_drawer_refresh(mut app.drawer, dir_r, app.shell.lang)
+                    dirty = true
+                    continue
+                }
+            }
             if app.drawer.open && ev.kind == ui.engine.EV_DOWN {
                 let dx_pt: f32 = ev.a.to_f32() / 16.0
                 let dy_pt: f32 = ev.b.to_f32() / 16.0
@@ -1083,7 +1278,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     .Tab { tab } => {
                         if tab != app.drawer.tab {
                             app.drawer.tab = tab
-                            gx_drawer_refresh(mut app.drawer, gx_rpc_cwd(opts), app.shell.lang)
+                            gx_drawer_refresh(mut app.drawer, gx_rpc_active_dir(app, opts), app.shell.lang)
                         }
                         dirty = true
                         continue
@@ -1093,10 +1288,18 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         dirty = true
                         continue
                     }
+                    .Close => {
+                        app.drawer.open = false
+                        dirty = true
+                        continue
+                    }
                     .None => {
-                        if dx_pt >= app.view_w - GX_DRAWER_W && dy_pt >= 0.0 {
-                            continue
+                        let inside: bool = dx_pt >= app.view_w - GX_DRAWER_W && dx_pt < app.view_w && dy_pt >= 0.0 && dy_pt < app.view_h
+                        if !inside {
+                            app.drawer.open = false
+                            dirty = true
                         }
+                        continue
                     }
                 }
             }
@@ -1111,7 +1314,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     let axis: GxPaneAxis = if shift_key { .Col } else { .Row }
                     let fresh: u64 = gx_layout_split(mut app.layout, axis)
                     if fresh != 0u64 {
-                        let (slots_next, opened_new) = gx_slots_open(move slots, fresh, gx_rpc_program(opts.program), gx_rpc_launch_args(opts), gx_rpc_cwd(opts))
+                        let active_dir: str = gx_rpc_active_dir(app, opts)
+                        let (slots_next, opened_new) = gx_slots_open(move slots, fresh, gx_rpc_program(opts.program), gx_rpc_session_args(opts, ""), active_dir)
                         slots = slots_next
                         if opened_new {
                             app.behind.push(GxBehindPane { id: fresh })
@@ -1158,6 +1362,36 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                     continue
                 }
+            }
+            // IME composition commits its text into the draft; preedit is drained
+            // so the host's composition buffer does not pile up.
+            if ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT {
+                let ime: str = gx_ime_text(sh, ev.kind, mut ime_buf)
+                if ev.kind == ui.engine.EV_COMMIT && ime.len > 0u64 {
+                    app.composer.insert(ime)
+                    dirty = true
+                }
+                continue
+            }
+            if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 118i32 {
+                match sh.clipboard_read() {
+                    .Some(clip) => {
+                        app.composer.insert(clip)
+                        dirty = true
+                    }
+                    .None => {},
+                }
+                continue
+            }
+            if ev.kind == ui.engine.EV_KEY && ev.a == ui.engine.HOST_KEY_UP {
+                app.composer.history_prev()
+                dirty = true
+                continue
+            }
+            if ev.kind == ui.engine.EV_KEY && ev.a == ui.engine.HOST_KEY_DOWN {
+                app.composer.history_next()
+                dirty = true
+                continue
             }
             if ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_KEY {
                 // Escape stops a running turn instead of discarding the draft.

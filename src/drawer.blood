@@ -26,6 +26,7 @@ pub struct GxDrawerEntry {
 @derive(Eq, Copy, Show)
 pub enum GxDrawerHit {
     None,
+    Close,
     Tab { tab: GxDrawerTab },
     Row { index: u64 },
 }
@@ -124,6 +125,12 @@ pub fn gx_drawer_hit(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, coun
         return .None
     }
     let local_x: f32 = x - rect.x
+    if y < GX_DRAWER_HEADER_H {
+        if local_x >= rect.w - 32.0 {
+            return .Close
+        }
+        return .None
+    }
     let tab_top: f32 = GX_DRAWER_HEADER_H
     if y >= tab_top && y < tab_top + GX_DRAWER_TAB_H {
         if local_x < rect.w * 0.5 {
@@ -156,32 +163,104 @@ pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sy
     d.entries.clear()
     match d.tab {
         .Changes => {
-            let text: str = gx_drawer_git_status(dir)
+            let checked: (str, bool) = gx_drawer_git_status(dir)
+            let text: str = checked.0
+            if !checked.1 {
+                d.err = gx_text(lang, "Could not read git changes", "无法读取改动")
+                return
+            }
             if text.len == 0u64 {
                 return
             }
             d.entries = gx_parse_git_status(text)
         }
         .Files => {
-            let listed: Vec<std.sys.DirEntry> = try {
-                std.sys.Fs.list(dir)?
+            let listed: Result<Vec<std.sys.DirEntry>, std.sys.IoError> = try {
+                .Ok(std.sys.Fs.list(dir)?)
             } catch {
-                std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>(),
+                err => .Err(err),
             }
-            for i in 0..listed.len() {
-                let e: std.sys.DirEntry = listed[i]
-                let is_dir: bool = e.kind is std.sys.FileKind.Dir
-                let name: str = if is_dir { "${e.name}/" } else { e.name.clone() }
-                d.entries.push(GxDrawerEntry { name: name, status: if is_dir { "d" } else { "" }, dir: is_dir })
+            match move listed {
+                .Ok(found) => {
+                    if dir.len > 1u64 {
+                        d.entries.push(GxDrawerEntry { name: "../", status: "", dir: true })
+                    }
+                    for i in 0..found.len() {
+                        let e: std.sys.DirEntry = found[i]
+                        let is_dir: bool = e.kind is std.sys.FileKind.Dir
+                        let name: str = if is_dir { "${e.name}/" } else { e.name.clone() }
+                        d.entries.push(GxDrawerEntry { name: name, status: if is_dir { "d" } else { "" }, dir: is_dir })
+                    }
+                }
+                .Err(_) => {
+                    d.err = gx_text(lang, "Could not read folder", "无法读取目录")
+                }
             }
         }
     }
-    let _ = lang
+}
+
+/// Strips trailing slashes from a directory path, keeping "/" itself.
+pub fn gx_drawer_trim_dir(path: str) -> str {
+    let end: u64 = path.len
+    while end > 1u64 && path.byte(end - 1u64) == 47u8 {
+        end -= 1u64
+    }
+    path[0u64..end].clone()
+}
+
+/// Enters a subfolder or opens the selected file with the system default app.
+pub fn gx_drawer_enter(mut d: GxDrawer, index: u64, lang: GxLang) needs { std.sys.Process, std.sys.Fs } {
+    if index >= d.entries.len() {
+        return
+    }
+    let e: GxDrawerEntry = d.entries[index].clone()
+    if d.tab is GxDrawerTab.Files && e.dir {
+        let base: str = gx_drawer_trim_dir(d.dir)
+        if e.name == "../" {
+            let cut: u64 = base.rfind("/") ?? 0u64
+            d.dir = if cut == 0u64 { "/" } else { base[0u64..cut].clone() }
+        } else {
+            let clean: str = gx_drawer_trim_dir(e.name)
+            if base == "/" {
+                d.dir = "/${clean}"
+            } else {
+                d.dir = "${base}/${clean}"
+            }
+        }
+        let dir_now: str = d.dir.clone()
+        gx_drawer_refresh(mut d, dir_now, lang)
+        return
+    }
+    let path: str = if d.dir.len > 0u64 { "${d.dir}/${e.name}" } else { e.name.clone() }
+    gx_drawer_open_path(path)
+}
+
+/// Opens a file/diff path with macOS's default handler.
+priv fn gx_drawer_open_path(path: str) needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/open")
+    cmd.args.push(path.clone())
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    match move spawned {
+        .Ok(child) => {
+            let closed: Result<std.sys.Output, std.sys.IoError> = try {
+                .Ok(std.sys.IoChild.close(move child)?)
+            } catch {
+                err => .Err(err),
+            }
+            let _ = closed
+        }
+        .Err(_) => {},
+    }
 }
 
 /// Runs `git -C dir status --porcelain` and returns its stdout, or "" when it
 /// fails or is not a repository.
-fn gx_drawer_git_status(dir: str) -> str needs { std.sys.Process } {
+fn gx_drawer_git_status(dir: str) -> (str, bool) needs { std.sys.Process } {
     let cmd: std.sys.Command = std.sys.command("/usr/bin/env")
     cmd.args.push("git")
     cmd.args.push("-C")
@@ -195,7 +274,7 @@ fn gx_drawer_git_status(dir: str) -> str needs { std.sys.Process } {
     }
     let child: std.sys.IoChild = match spawned {
         .Ok(c) => c,
-        .Err(_) => return "",
+        .Err(_) => return ("", false),
     }
     let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
     let out: str = ""
@@ -223,8 +302,11 @@ fn gx_drawer_git_status(dir: str) -> str needs { std.sys.Process } {
     } catch {
         err => .Err(err),
     }
-    let _ = closed
-    out
+    match move closed {
+        .Ok(_) => {},
+        .Err(_) => return (out, false),
+    }
+    (out, true)
 }
 
 /// Draws the drawer panel over the right side of the window.
@@ -275,7 +357,10 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
                 pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
             }) { mut v =>
                 v.text("drawer_title", gx_text(lang, "Files", "文件"), title_st)
-                v.text("drawer_hint", "⌘⇧E", dim_st)
+                v.row("drawer_header_right", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    v.text("drawer_hint", "r  ⌘⇧E", dim_st)
+                    v.text("drawer_close", "×", title_st)
+                }
             }
             v.row("drawer_tabs", ui.Box { w: .Fill, h: .Fixed { pt: GX_DRAWER_TAB_H }, align: .Center }) { mut v =>
                 let changes_st: ui.StyleId = if d.tab is GxDrawerTab.Changes { tab_on } else { tab_off }
@@ -287,8 +372,14 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
                     v.text("drawer_tab_files_label", gx_text(lang, "Files", "文件"), files_st)
                 }
             }
-            if d.entries.len() == 0u64 {
-                v.text("drawer_empty", gx_text(lang, "No changes", "没有改动"), dim_st)
+            if d.err.len > 0u64 {
+                v.text("drawer_error", d.err.clone(), dim_st)
+            } else if d.entries.len() == 0u64 {
+                let empty: str = match d.tab {
+                    .Changes => gx_text(lang, "No changes", "没有改动"),
+                    .Files => gx_text(lang, "Empty folder", "空文件夹"),
+                }
+                v.text("drawer_empty", empty, dim_st)
             } else {
                 let visible: u64 = gx_drawer_rows_shown(view_h)
                 let first: u64 = gx_drawer_window(d.cursor, d.entries.len(), visible)

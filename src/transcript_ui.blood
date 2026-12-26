@@ -418,8 +418,8 @@ priv fn gx_draw_pane_leaf(
     }
 }
 
-/// The settings page: one clickable row per setting, label left, value right.
-pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
+/// The settings page: a Back button in the header, then one clickable row per setting.
+pub fn gx_settings_page(s: GxSettings, colors: GxColors, style: GxPaneStyle, mut v: ui.View<u8>) {
     let rows: Vec<GxSettingRow> = gx_settings_rows()
     let page_pad: ui.Insets = ui.Insets { left: 20.0, top: 16.0, right: 20.0, bottom: 16.0, specified: true }
     v.col("settings_page", ui.Box {
@@ -440,8 +440,33 @@ pub fn gx_settings_page(s: GxSettings, colors: GxColors, mut v: ui.View<u8>) {
             color: .Some(colors.muted),
             font: ui.Font.sized(13.0, ui.FACE_REGULAR),
         })
+        let back_st: ui.StyleId = v.style(ui.Style {
+            bg: .Some(colors.selection),
+            radius: 6.0,
+            pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+        })
+        let back_text: ui.StyleId = v.style(ui.Style {
+            color: .Some(colors.text),
+            font: ui.Font.sized(12.5, ui.FACE_REGULAR),
+        })
         let lang: GxLang = gx_lang_for(s.locale)
-        v.text_box("settings_title", gx_text(lang, "Settings", "设置"), .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
+        v.row("settings_header", ui.Box {
+            w: .Fill,
+            h: .Fixed { pt: GX_SETTING_TITLE_H },
+            align: .Center,
+            gap: 10.0,
+        }) { mut v =>
+            v.row("settings_back", ui.Box {
+                style: back_st,
+                w: .Fixed { pt: GX_PAGE_BACK_W },
+                h: .Fixed { pt: GX_PAGE_BACK_H },
+                align: .Center,
+                justify: .Center,
+            }) { mut v =>
+                v.text("settings_back_label", gx_text(lang, "‹ Back", "‹ 返回"), back_text)
+            }
+            v.text_box("settings_title", gx_text(lang, "Settings", "设置"), .Fill, .Fixed { pt: GX_SETTING_TITLE_H }, title_st)
+        }
         for i in 0..rows.len() {
             let row: GxSettingRow = rows[i]
             let label: str = gx_setting_label(row, lang)
@@ -568,11 +593,11 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
 
 priv fn gx_draw_rpc_main(app: GxRpcApp, mut v: ui.View<u8>) {
     if app.show_stats {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), app.shell.pane_style, mut v) }, mut v)
         return
     }
     if app.show_settings {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, app.shell.pane_style, mut v) }, mut v)
         return
     }
     let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed

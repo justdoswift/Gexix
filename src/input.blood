@@ -6,6 +6,13 @@ pub enum GxEdit {
     /// Insert printable text (a character, an IME commit, or a paste).
     Insert { text: str },
     Backspace,
+    /// Delete the character after the cursor.
+    Delete,
+    /// Move the insertion cursor within the draft.
+    Left,
+    Right,
+    Home,
+    End,
     /// Enter: hand the draft to the caller and clear it.
     Submit,
     /// Escape: drop the draft.
@@ -284,6 +291,12 @@ pub fn gx_parse_command(text: str) -> GxCommand {
 /// A single-line prompt buffer.
 pub struct GxComposer {
     pub draft: str = "",
+    /// Byte offset of the insertion cursor (always on a UTF-8 boundary).
+    pub cursor: u64 = 0u64,
+    /// Submitted prompts, oldest first, for Up/Down history recall.
+    pub history: Vec<str> = Vec.new<str>(),
+    /// 0 = editing current draft, N = recalling the Nth previous prompt.
+    pub history_cursor: u64 = 0u64,
     /// Files picked for the next prompt, drained when it is sent.
     pub attachments: Vec<GxAttachment> = Vec.new<GxAttachment>(),
 }
@@ -317,6 +330,7 @@ pub fn GxComposer.ready(c: GxComposer) -> str {
 /// paste cannot inject newlines, and whole UTF-8 sequences are appended so no
 /// partial scalar ever lands in the draft.
 pub fn GxComposer.insert(mut c: GxComposer, text: str) {
+    let clean: str = ""
     let i: u64 = 0u64
     while i < text.len {
         // Step forward to the next character boundary; the first byte of a
@@ -328,41 +342,145 @@ pub fn GxComposer.insert(mut c: GxComposer, text: str) {
         let b: u8 = text.byte(i)
         let ascii: bool = b < 128u8
         if !ascii || (b >= 32u8 && b != 127u8) {
-            c.draft.push(text[i..next].clone())
+            clean.push(text[i..next].clone())
         }
         i = next
     }
+    if clean.len == 0u64 {
+        return
+    }
+    let at: u64 = if c.cursor <= c.draft.len { c.draft.floor_char_boundary(c.cursor) } else { c.draft.len }
+    let left: str = c.draft[0..at].clone()
+    let right: str = c.draft[at..c.draft.len].clone()
+    c.draft = "${left}${clean}${right}"
+    c.cursor = at + clean.len
 }
 
 /// Removes the last character, respecting UTF-8 boundaries.
 pub fn GxComposer.backspace(mut c: GxComposer) {
     let n: u64 = c.draft.len
-    if n == 0u64 {
+    if n == 0u64 || c.cursor == 0u64 {
         return
     }
-    let at: u64 = c.draft.floor_char_boundary(n - 1u64)
-    let kept: str = c.draft[0..at].clone()
-    c.draft = kept
+    let cur: u64 = if c.cursor > n { n } else { c.cursor }
+    let at: u64 = c.draft.floor_char_boundary(cur - 1u64)
+    let left: str = c.draft[0..at].clone()
+    let right: str = c.draft[cur..n].clone()
+    c.draft = "${left}${right}"
+    c.cursor = at
+}
+
+/// Deletes the character after the cursor.
+pub fn GxComposer.delete_forward(mut c: GxComposer) {
+    let n: u64 = c.draft.len
+    if c.cursor >= n {
+        return
+    }
+    let at: u64 = c.cursor
+    let k: u64 = at + 1u64
+    while k < n && !c.draft.is_char_boundary(k) {
+        k += 1u64
+    }
+    let left: str = c.draft[0..at].clone()
+    let right: str = c.draft[k..n].clone()
+    c.draft = "${left}${right}"
+}
+
+/// Moves the cursor one character left.
+pub fn GxComposer.move_left(mut c: GxComposer) {
+    if c.cursor == 0u64 {
+        return
+    }
+    let cur: u64 = if c.cursor > c.draft.len { c.draft.len } else { c.cursor }
+    c.cursor = c.draft.floor_char_boundary(cur - 1u64)
+}
+
+/// Moves the cursor one character right.
+pub fn GxComposer.move_right(mut c: GxComposer) {
+    let n: u64 = c.draft.len
+    if c.cursor >= n {
+        return
+    }
+    let k: u64 = c.cursor + 1u64
+    while k < n && !c.draft.is_char_boundary(k) {
+        k += 1u64
+    }
+    c.cursor = k
 }
 
 /// Clears the draft.
 pub fn GxComposer.clear(mut c: GxComposer) {
     c.draft = ""
+    c.cursor = 0u64
+    c.history_cursor = 0u64
+}
+
+/// Recalls the previous submitted prompt into the draft.
+pub fn GxComposer.history_prev(mut c: GxComposer) {
+    if c.history.len() == 0u64 || c.history_cursor >= c.history.len() {
+        return
+    }
+    c.history_cursor += 1u64
+    let idx: u64 = c.history.len() - c.history_cursor
+    c.draft = c.history[idx].clone()
+    c.cursor = c.draft.len
+}
+
+/// Moves back toward the draft after history recall; past the newest entry the
+/// draft becomes empty again.
+pub fn GxComposer.history_next(mut c: GxComposer) {
+    if c.history_cursor == 0u64 {
+        return
+    }
+    c.history_cursor -= 1u64
+    if c.history_cursor == 0u64 {
+        c.draft = ""
+        c.cursor = 0u64
+    } else {
+        let idx: u64 = c.history.len() - c.history_cursor
+        c.draft = c.history[idx].clone()
+        c.cursor = c.draft.len
+    }
 }
 
 /// Applies one edit, returning the text to send when the edit submits.
 pub fn GxComposer.apply(mut c: GxComposer, edit: GxEdit) -> Option<str> {
     match edit {
         .Insert { text } => {
+            c.history_cursor = 0u64
             c.insert(text)
             .None
         }
         .Backspace => {
+            c.history_cursor = 0u64
             c.backspace()
+            .None
+        }
+        .Delete => {
+            c.delete_forward()
+            .None
+        }
+        .Left => {
+            c.move_left()
+            .None
+        }
+        .Right => {
+            c.move_right()
+            .None
+        }
+        .Home => {
+            c.cursor = 0u64
+            .None
+        }
+        .End => {
+            c.cursor = c.draft.len
             .None
         }
         .Submit => {
             let text: str = c.ready()
+            if text.len > 0u64 {
+                c.history.push(text.clone())
+            }
             c.clear()
             if text.len == 0u64 {
                 .None
@@ -375,7 +493,11 @@ pub fn GxComposer.apply(mut c: GxComposer, edit: GxEdit) -> Option<str> {
             .None
         }
         .Newline => {
-            c.draft.push("\n")
+            let at: u64 = if c.cursor <= c.draft.len { c.draft.floor_char_boundary(c.cursor) } else { c.draft.len }
+            let left: str = c.draft[0..at].clone()
+            let right: str = c.draft[at..c.draft.len].clone()
+            c.draft = "${left}\n${right}"
+            c.cursor = at + 1u64
             .None
         }
         .Ignore => .None,
@@ -392,6 +514,21 @@ pub fn gx_edit_for_key(code: i32) -> GxEdit {
     }
     if code == 127i32 {
         return .Backspace
+    }
+    if code == ui.engine.HOST_KEY_DELETE {
+        return .Delete
+    }
+    if code == ui.engine.HOST_KEY_LEFT {
+        return .Left
+    }
+    if code == ui.engine.HOST_KEY_RIGHT {
+        return .Right
+    }
+    if code == ui.engine.HOST_KEY_HOME {
+        return .Home
+    }
+    if code == ui.engine.HOST_KEY_END {
+        return .End
     }
     .Ignore
 }

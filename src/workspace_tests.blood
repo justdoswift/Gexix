@@ -19,14 +19,17 @@ test "base names come from the last path component" {
     assert gx_base_name("") == ""
 }
 
-test "projects become groups, collapsed ones are dropped" {
+test "projects become groups, keeping collapsed ones collapsed" {
     provide { std.sys.SystemFs } {
         let shell: GxShell = gx_test_read_fixture() ?? GxShell {}
-        // Three projects in the fixture; the middle one is collapsed.
-        assert shell.groups.len() == 2u64
+        // Three projects in the fixture; the collapsed one stays visible as a
+        // heading so it can be expanded again.
+        assert shell.groups.len() == 3u64
         assert shell.groups[0u64].title == "Gexi"
         assert shell.groups[0u64].dir == "/Users/someone/coolweb/Gexi"
-        assert shell.groups[1u64].title == "empty"
+        assert shell.groups[1u64].title == "Gexix"
+        assert shell.groups[1u64].collapsed
+        assert shell.groups[2u64].title == "empty"
     }
 }
 
