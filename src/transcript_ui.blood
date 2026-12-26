@@ -651,6 +651,9 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
             }
         }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
+        if app.shell.notice.len > 0u64 {
+            gx_draw_notice(app.shell.notice.clone(), app.colors, app.view_w, app.view_h, mut v)
+        }
     })
 }
 

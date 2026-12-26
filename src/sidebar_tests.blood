@@ -20,13 +20,28 @@ test "header icons map to sidebar toggle, gauge, search and new session" {
     assert gx_sidebar_hit(GX_SIDEBAR_W, btn_y, win_h, shell) is GxSideHit.None
 }
 
-test "footer icons map to stats on the left and settings on the right" {
+test "titlebar geometry maps chips and action buttons" {
+    let card_x: f32 = GX_SIDEBAR_W + GX_GUTTER
+    let card_w: f32 = 1512.0 - GX_SIDEBAR_W - GX_CANVAS_INSET_X
+    let card_y: f32 = GX_GUTTER_TOP
+    let y: f32 = card_y + 21.0
+    let right: f32 = card_x + card_w - 10.0
+    assert gx_titlebar_hit(right - 11.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.Close
+    assert gx_titlebar_hit(right - 35.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.SplitCol
+    assert gx_titlebar_hit(right - 59.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.SplitRow
+    let left_end: f32 = right - 70.0
+    assert gx_titlebar_hit(left_end - 26.5, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.Branch
+    assert gx_titlebar_hit(left_end - 53.0 - 8.0 - 18.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.Path
+    assert gx_titlebar_hit(card_x + 5.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.None
+}
+
+test "footer icons map to remote on the left and settings on the right" {
     let shell: GxShell = gx_demo_shell()
     let win_h: f32 = 700.0
     let footer_y: f32 = win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H * 0.5
     let stats_x: f32 = GX_SIDE_BTN_RIGHT + GX_SIDE_BTN_W * 0.5
     let gear_x: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W * 0.5
-    assert gx_sidebar_hit(stats_x, footer_y, win_h, shell) is GxSideHit.Stats
+    assert gx_sidebar_hit(stats_x, footer_y, win_h, shell) is GxSideHit.Remote
     assert gx_sidebar_hit(gear_x, footer_y, win_h, shell) is GxSideHit.Settings
     // The empty middle of the footer is a miss, and so is the list above it.
     assert gx_sidebar_hit(120.0, footer_y, win_h, shell) is GxSideHit.None

@@ -556,6 +556,9 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
             }
         }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
+        if app.shell.notice.len > 0u64 {
+            gx_draw_notice(app.shell.notice.clone(), app.colors, app.view_w, app.view_h, mut v)
+        }
     })
 }
 
@@ -1369,6 +1372,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
+        if gx_notice_tick(mut app.shell, now_ns) {
+            scene.invalidate()
+        }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
         let count: u64 = sh.poll(16u64, mut into)
         for i in 0..count {
@@ -1423,7 +1429,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                     let dir_c: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
                                     gx_drawer_refresh(mut app.drawer, dir_c, app.shell.lang)
                                 }
-                                _ => {}
+                                _ => { gx_notice_unsupported(mut app.shell, app.shell.lang, now_ns) }
                             }
                             scene.invalidate()
                             continue
@@ -1522,6 +1528,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 app.settings.sidebar_collapsed = !app.settings.sidebar_collapsed
                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                 let _ = gx_save_settings(gx_settings_path(), app.settings)
+                if !app.shell.sidebar_shown {
+                    gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Sidebar hidden · ⌘B to show", "侧栏已隐藏 · 按 ⌘B 显示"), now_ns)
+                }
                 let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
                 slots = slots_next
                 size = new_size
@@ -1689,6 +1698,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     }
                     .Row { index } => {
                         app.drawer.cursor = index
+                        gx_drawer_enter(mut app.drawer, index, app.shell.lang)
+                        if app.drawer.tab is GxDrawerTab.Changes {
+                            gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Opened in default app", "已用系统应用打开"), now_ns)
+                        }
                         scene.invalidate()
                         continue
                     }
@@ -1845,6 +1858,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             app.show_settings = false
                             scene.invalidate()
                         }
+                        .Remote => {
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Remote control", "远程控制"), now_ns)
+                            scene.invalidate()
+                        }
                         .Settings => {
                             app.shell.menu_open = false
                             app.show_settings = true
@@ -1855,6 +1872,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             app.settings.sidebar_collapsed = !app.settings.sidebar_collapsed
                             app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                             let _ = gx_save_settings(gx_settings_path(), app.settings)
+                            if !app.shell.sidebar_shown {
+                                gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Sidebar hidden · ⌘B to show", "侧栏已隐藏 · 按 ⌘B 显示"), now_ns)
+                            }
                             scene.invalidate()
                         }
                         .ToggleMenu => {
@@ -1908,6 +1928,103 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             }
                         }
                     }
+                    continue
+                }
+            }
+            // Title bar buttons and chips route like Gexi's pane header.
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
+                let tx_pt: f32 = ev.a.to_f32() / 16.0
+                let ty_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w_t: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let canvas_w_t: f32 = app.view_w - side_w_t - GX_CANVAS_INSET_X
+                let canvas_h_t: f32 = app.view_h - GX_CANVAS_INSET_Y
+                let title_hit: GxTitleHit = .None
+                let title_target: u64 = app.layout.focused
+                if gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed {
+                    let rects_t: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w_t, canvas_h_t)
+                    for ri in 0..rects_t.len() {
+                        let cx_t: f32 = side_w_t + GX_GUTTER + rects_t[ri].x
+                        let cy_t: f32 = GX_GUTTER_TOP + rects_t[ri].y
+                        let hit_t: GxTitleHit = gx_titlebar_hit(tx_pt, ty_pt, cx_t, cy_t, rects_t[ri].w, app.shell.pane_style)
+                        if !(hit_t is GxTitleHit.None) {
+                            title_hit = hit_t
+                            title_target = rects_t[ri].id
+                        }
+                    }
+                } else {
+                    title_hit = gx_titlebar_hit(tx_pt, ty_pt, side_w_t + GX_GUTTER, GX_GUTTER_TOP, canvas_w_t, app.shell.pane_style)
+                }
+                if title_hit is GxTitleHit.SplitRow || title_hit is GxTitleHit.SplitCol {
+                    let axis: GxPaneAxis = match title_hit {
+                        .SplitCol => .Col,
+                        _ => .Row,
+                    }
+                    if title_target != app.layout.focused {
+                        let before_t: u64 = app.layout.focused
+                        let swapped_t: bool = gx_term_focus_swap(mut app, before_t, title_target, mut size)
+                        let _ = swapped_t
+                    }
+                    let was_focused: u64 = app.layout.focused
+                    let fresh: u64 = gx_layout_split(mut app.layout, axis)
+                    if fresh != 0u64 {
+                        let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                        let canvas_w: f32 = app.view_w - side_w - GX_CANVAS_INSET_X
+                        let canvas_h: f32 = app.view_h - GX_CANVAS_INSET_Y
+                        let titlebar_h: f32 = gx_titlebar_h(app.shell.pane_style)
+                        let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w, canvas_h)
+                        let new_size: vt.GridSize = metrics.grid_for(10.0, 10.0)
+                        for ri in 0..rects.len() {
+                            if rects[ri].id == fresh {
+                                let w_pt: f32 = rects[ri].w - 2.0
+                                let h_pt: f32 = rects[ri].h - titlebar_h - 2.0
+                                new_size = metrics.grid_for(w_pt, h_pt)
+                            }
+                        }
+                        let (slots_next, opened) = gx_term_slots_open(move slots, fresh, app.program, app.base_args.view_of(), app.cwd, new_size, app.light)
+                        slots = slots_next
+                        if opened {
+                            let new_pane: ui.terminal.PaneState = gx_pane_new(new_size.rows, new_size.cols, app.light)
+                            new_pane.set_metrics(metrics, effective_pt)
+                            gx_apply_fonts(mut new_pane, fonts)
+                            new_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
+                            new_pane.dirty = true
+                            app.behind.push(GxTermBehind { id: fresh, pane: move new_pane, grid: new_size })
+                            let _ = gx_layout_focus(mut app.layout, was_focused)
+                            let (slots_next2, new_focused_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                            slots = slots_next2
+                            size = new_focused_size
+                        } else {
+                            let _ = gx_layout_close(mut app.layout, fresh)
+                            let _ = gx_layout_focus(mut app.layout, was_focused)
+                        }
+                    }
+                    scene.invalidate()
+                    continue
+                }
+                if title_hit is GxTitleHit.Close {
+                    if gx_layout_count(app.layout) >= 2u64 {
+                        let closing: u64 = title_target
+                        let was_focused_close: bool = closing == app.layout.focused
+                        slots = gx_term_slots_close_id(move slots, closing)
+                        let _ = gx_layout_close(mut app.layout, closing)
+                        if was_focused_close {
+                            gx_term_adopt_focus(mut app, mut size)
+                        }
+                        let (slots_next, new_focused_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                        slots = slots_next
+                        size = new_focused_size
+                        scene.invalidate()
+                        continue
+                    }
+                    open = false
+                    break
+                }
+                if title_hit is GxTitleHit.Path || title_hit is GxTitleHit.Branch {
+                    app.drawer.open = true
+                    app.drawer.tab = if title_hit is GxTitleHit.Branch { GxDrawerTab.Changes } else { GxDrawerTab.Files }
+                    let dir_t: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                    gx_drawer_refresh(mut app.drawer, dir_t, app.shell.lang)
+                    scene.invalidate()
                     continue
                 }
             }

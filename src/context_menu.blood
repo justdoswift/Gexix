@@ -144,6 +144,47 @@ pub fn gx_draw_context_menu(m: GxContextMenu, colors: GxColors, view_w: f32, vie
 }
 
 /// Draws a floating tooltip near the pointer, clamped inside the window.
+/// Draws a transient toast near the bottom center of the window.
+pub fn gx_draw_notice(text: str, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
+    let _ = view_w;
+    let _ = view_h;
+    if text.len == 0u64 {
+        return
+    }
+    let st: ui.StyleId = v.style(ui.Style {
+        bg: .Some(colors.text),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        radius: 10.0,
+        pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 0.0, specified: true },
+        shadow_blur: 18.0,
+        shadow_dy: 4.0,
+        shadow_alpha: 0.18,
+    })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.bg),
+        font: ui.Font.sized(12.5, ui.FACE_MEDIUM),
+    })
+    v.col("notice_layer", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        align: .Center,
+        justify: .End,
+        gap: 0.0,
+        pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 126.0, specified: true },
+    }) { mut v =>
+        v.row("notice_toast", ui.Box {
+            style: st,
+            w: .Hug,
+            h: .Fixed { pt: 32.0 },
+            align: .Center,
+            justify: .Center,
+        }) { mut v =>
+            v.text("notice_text", text.clone(), ink)
+        }
+    }
+}
+
 pub fn gx_draw_tooltip(text: str, x: f32, y: f32, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
     if text.len == 0u64 {
         return

@@ -875,6 +875,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let continue_after_settings: bool = false
     while open {
         let now_ns: u64 = std.sys.Clock.now()
+        if gx_notice_tick(mut app.shell, now_ns) {
+            dirty = true
+        }
         let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
         // Offscreen capture waits for the first output and a settled turn, or the budget.
         if headless && presented && !dirty && elapsed >= gx_RPC_SHOT_BUDGET_NS {
@@ -946,7 +949,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     let dir_c: str = gx_rpc_active_dir(app, opts)
                                     gx_drawer_refresh(mut app.drawer, dir_c, app.shell.lang)
                                 }
-                                _ => {}
+                                _ => { gx_notice_unsupported(mut app.shell, app.shell.lang, now_ns) }
                             }
                             dirty = true
                             continue
@@ -1030,6 +1033,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.show_settings = false
                             dirty = true
                         }
+                        .Remote => {
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Remote control", "远程控制"), now_ns)
+                            dirty = true
+                        }
                         .Settings => {
                             app.shell.menu_open = false
                             app.drawer.open = false
@@ -1041,6 +1048,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.settings.sidebar_collapsed = !app.settings.sidebar_collapsed
                             app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                             let _ = gx_save_settings(gx_settings_path(), app.settings)
+                            if !app.shell.sidebar_shown {
+                                gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Sidebar hidden · ⌘B to show", "侧栏已隐藏 · 按 ⌘B 显示"), now_ns)
+                            }
                             let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                             app.canvas_w = app.view_w - side_w - GX_CANVAS_INSET_X
                             scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
@@ -1153,6 +1163,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 app.settings.sidebar_collapsed = !app.settings.sidebar_collapsed
                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
                 let _ = gx_save_settings(gx_settings_path(), app.settings)
+                if !app.shell.sidebar_shown {
+                    gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Sidebar hidden · ⌘B to show", "侧栏已隐藏 · 按 ⌘B 显示"), now_ns)
+                }
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                 app.canvas_w = app.view_w - side_w - GX_CANVAS_INSET_X
                 scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
@@ -1229,6 +1242,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             }
                             if row is GxSettingRow.PaneStyle {
                                 app.shell.pane_style = gx_parse_pane_style(app.settings.pane_style)
+                            }
+                            if row is GxSettingRow.FontSize {
+                                gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "RPC font size preview", "RPC 字号实时预览"), now_ns)
                             }
                             if row is GxSettingRow.Sidebar {
                                 app.shell.sidebar_shown = !app.settings.sidebar_collapsed
@@ -1428,6 +1444,82 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     continue
                 }
                 continue
+            }
+            // Title bar buttons and chips route like Gexi's pane header.
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left && !app.show_settings && !app.show_stats && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open {
+                let tx_pt: f32 = ev.a.to_f32() / 16.0
+                let ty_pt: f32 = ev.b.to_f32() / 16.0
+                let side_w_t: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                let canvas_w_t: f32 = app.view_w - side_w_t - GX_CANVAS_INSET_X
+                let canvas_h_t: f32 = app.view_h - GX_CANVAS_INSET_Y
+                let title_hit: GxTitleHit = .None
+                let title_target: u64 = app.layout.focused
+                if gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed {
+                    let rects_t: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w_t, canvas_h_t)
+                    for ri in 0..rects_t.len() {
+                        let cx_t: f32 = side_w_t + GX_GUTTER + rects_t[ri].x
+                        let cy_t: f32 = GX_GUTTER_TOP + rects_t[ri].y
+                        let hit_t: GxTitleHit = gx_titlebar_hit(tx_pt, ty_pt, cx_t, cy_t, rects_t[ri].w, app.shell.pane_style)
+                        if !(hit_t is GxTitleHit.None) {
+                            title_hit = hit_t
+                            title_target = rects_t[ri].id
+                        }
+                    }
+                } else {
+                    title_hit = gx_titlebar_hit(tx_pt, ty_pt, side_w_t + GX_GUTTER, GX_GUTTER_TOP, canvas_w_t, app.shell.pane_style)
+                }
+                if title_hit is GxTitleHit.SplitRow || title_hit is GxTitleHit.SplitCol {
+                    let axis: GxPaneAxis = match title_hit {
+                        .SplitCol => .Col,
+                        _ => .Row,
+                    }
+                    if title_target != app.layout.focused {
+                        let before_t: u64 = app.layout.focused
+                        let _ = gx_rpc_focus_swap(mut app, before_t, title_target)
+                    }
+                    let was_focused: u64 = app.layout.focused
+                    let fresh: u64 = gx_layout_split(mut app.layout, axis)
+                    if fresh != 0u64 {
+                        let active_dir: str = gx_rpc_active_dir(app, opts)
+                        let (slots_next, opened_new) = gx_slots_open(move slots, fresh, gx_rpc_program(opts.program), gx_rpc_session_args(opts, ""), active_dir)
+                        slots = slots_next
+                        if opened_new {
+                            app.behind.push(GxBehindPane { id: fresh })
+                            let _ = gx_layout_focus(mut app.layout, was_focused)
+                            app.status = gx_text(app.shell.lang, "pane split", "已拆分窗格")
+                        } else {
+                            let _ = gx_layout_close(mut app.layout, fresh)
+                            app.status = gx_text(app.shell.lang, "cannot open another pane", "无法打开新窗格")
+                        }
+                    }
+                    dirty = true
+                    continue
+                }
+                if title_hit is GxTitleHit.Close {
+                    if gx_layout_count(app.layout) >= 2u64 {
+                        let closing: u64 = title_target
+                        let was_focused_close: bool = closing == app.layout.focused
+                        dragging = false
+                        drag_node = 0u64
+                        drag_pane = 0u64
+                        slots = gx_slots_close_id(move slots, closing)
+                        let _ = gx_layout_close(mut app.layout, closing)
+                        if was_focused_close {
+                            gx_rpc_adopt_focus(mut app)
+                        }
+                        dirty = true
+                        continue
+                    }
+                    open = false
+                    break
+                }
+                if title_hit is GxTitleHit.Path || title_hit is GxTitleHit.Branch {
+                    app.drawer.open = true
+                    app.drawer.tab = if title_hit is GxTitleHit.Branch { GxDrawerTab.Changes } else { GxDrawerTab.Files }
+                    gx_drawer_refresh(mut app.drawer, gx_rpc_active_dir(app, opts), app.shell.lang)
+                    dirty = true
+                    continue
+                }
             }
             // Transcript message selection: click/drag across blocks, Cmd+C copies
             // the selected messages, Cmd+A selects all.
@@ -1643,6 +1735,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                     .Row { index } => {
                         app.drawer.cursor = index
+                        gx_drawer_enter(mut app.drawer, index, app.shell.lang)
+                        if app.drawer.tab is GxDrawerTab.Changes {
+                            gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Opened in default app", "已用系统应用打开"), now_ns)
+                        }
                         dirty = true
                         continue
                     }

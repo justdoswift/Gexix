@@ -124,6 +124,9 @@ pub struct GxShell {
     pub win_h: f32 = 0.0,
     /// Current scroll offset of the sidebar list in points.
     pub sidebar_scroll: f32 = 0.0
+    /// Transient toast text and its expiry timestamp in nanoseconds.
+    pub notice: str = ""
+    pub notice_until_ns: u64 = 0u64
 }
 
 /// Actions listed in the sidebar's "⋯" menu.
@@ -148,8 +151,9 @@ pub enum GxSideHit {
     /// A project heading: folds or unfolds its sessions.
     Group { index: u64 },
     Session { group: u64, row: u64 },
-    /// Footer icons: stats at the left, settings at the right.
+    /// Footer icons: remote control at the left, settings at the right.
     Stats,
+    Remote,
     Settings,
 }
 
@@ -229,7 +233,7 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
                 return .Settings
             }
             if x >= GX_SIDE_BTN_RIGHT && x < GX_SIDE_BTN_RIGHT + GX_SIDE_BTN_W {
-                return .Stats
+                return .Remote
             }
             return .None
         }
@@ -908,6 +912,7 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         .NewSession => gx_text(shell.lang, "New session", "新建会话"),
         .ToggleMenu => gx_text(shell.lang, "Menu", "菜单"),
         .Stats => gx_text(shell.lang, "Stats", "统计"),
+        .Remote => gx_text(shell.lang, "Remote control", "远程控制"),
         .Settings => gx_text(shell.lang, "Settings (⌘,)", "设置 (⌘,)"),
         .Menu { item } => gx_sidebar_menu_label(item, shell.lang),
         .Group { index } => if index < shell.groups.len() { shell.groups[index].title.clone() } else { "" },
@@ -916,6 +921,74 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         } else { "" },
         .None => "",
     }
+}
+
+/// Shows a transient toast for the given duration and expiry time.
+pub fn gx_notice_show(mut shell: GxShell, text: str, now_ns: u64) {
+    shell.notice = text.clone()
+    shell.notice_until_ns = now_ns + 2_600_000_000u64
+}
+
+/// Shows the shared "not supported yet" toast.
+pub fn gx_notice_unsupported(mut shell: GxShell, lang: GxLang, now_ns: u64) {
+    gx_notice_show(mut shell, gx_text(lang, "Not supported yet", "暂未支持"), now_ns)
+}
+
+/// Shows the shared "not supported yet" toast naming the feature.
+pub fn gx_notice_unsupported_feature(mut shell: GxShell, lang: GxLang, feature: str, now_ns: u64) {
+    let text: str = match lang {
+        .Zh => "暂未支持：${feature}",
+        .En => "Not supported yet: ${feature}",
+    }
+    gx_notice_show(mut shell, text, now_ns)
+}
+
+/// Clears an expired toast; returns true when it changed.
+pub fn gx_notice_tick(mut shell: GxShell, now_ns: u64) -> bool {
+    if shell.notice.len > 0u64 && now_ns >= shell.notice_until_ns {
+        shell.notice = ""
+        shell.notice_until_ns = 0u64
+        return true
+    }
+    false
+}
+
+/// What a click on a pane title bar resolves to.
+@derive(Eq, Copy, Show)
+pub enum GxTitleHit {
+    None,
+    SplitRow,
+    SplitCol,
+    Close,
+    Path,
+    Branch,
+}
+
+/// Resolves a window point against the focused pane title bar buttons and chips.
+/// `card_x/card_y/card_w` are the pane card geometry in window points.
+pub fn gx_titlebar_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, style: GxPaneStyle) -> GxTitleHit {
+    let tb_h: f32 = gx_titlebar_h(style)
+    if x < card_x || x >= card_x + card_w || y < card_y || y >= card_y + tb_h {
+        return .None
+    }
+    let row_center: f32 = card_y + 6.0 + (tb_h - 6.0) * 0.5
+    if y < row_center - 11.0 || y >= row_center + 11.0 {
+        return .None
+    }
+    let actions_right: f32 = card_x + card_w - 10.0
+    let close_left: f32 = actions_right - 22.0
+    if x >= close_left && x < close_left + 22.0 { return .Close }
+    let split_d_left: f32 = close_left - 2.0 - 22.0
+    if x >= split_d_left && x < split_d_left + 22.0 { return .SplitCol }
+    let split_r_left: f32 = split_d_left - 2.0 - 22.0
+    if x >= split_r_left && x < split_r_left + 22.0 { return .SplitRow }
+    let left_end: f32 = split_r_left
+    let branch_left: f32 = left_end - 53.0
+    if x >= branch_left && x < left_end { return .Branch }
+    let path_right: f32 = branch_left - 8.0
+    let path_left: f32 = path_right - 36.0
+    if x >= path_left && x < path_right { return .Path }
+    .None
 }
 
 /// Current git branch for `dir`, or "" when it is not a repository.
