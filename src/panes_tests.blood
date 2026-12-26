@@ -655,6 +655,25 @@ test "damaged saved trees are rejected and heal to one pane" {
     assert oob.healed().nodes.len() == 0u64
 }
 
+test "layout revision tracks persisted changes only" {
+    let l: GxLayout = gx_layout_single("one")
+    let r0: u64 = l.rev
+    let _ = gx_layout_focus(mut l, 1u64)
+    assert l.rev == r0
+    let _ = gx_layout_set_pane_context(mut l, 1u64, "one", "", "")
+    assert l.rev == r0
+    let _ = gx_layout_split(mut l, .Row)
+    let r1: u64 = l.rev
+    assert r1 > r0
+    let _ = gx_layout_set_ratio(mut l, 0.4)
+    let r2: u64 = l.rev
+    assert r2 > r1
+    let _ = gx_layout_set_ratio(mut l, 0.4)
+    assert l.rev == r2
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Center)
+    assert l.rev > r2
+}
+
 test "splitting inherits the focused pane's cwd" {
     let l: GxLayout = gx_layout_single("left")
     l.nodes[0u64].cwd = "/work"

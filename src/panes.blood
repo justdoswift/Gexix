@@ -61,6 +61,8 @@ pub struct GxLayout {
     pub next_id: u64 = 1u64,
     /// Whether the focused pane fills the canvas on its own.
     pub zoomed: bool = false,
+    /// Bumped whenever a persisted layout field changes.
+    pub rev: u64 = 0u64,
 }
 
 /// A layout with one pane titled `title`.
@@ -158,6 +160,7 @@ priv fn gx_layout_split(mut l: GxLayout, axis: GxPaneAxis) -> u64 {
     l.nodes[at].first = a
     l.nodes[at].second = b
     l.focused = fresh
+    l.rev += 1u64
     fresh
 }
 
@@ -207,6 +210,7 @@ priv fn gx_layout_close(mut l: GxLayout, id: u64) -> bool {
     if l.zoomed && gx_layout_count(l) <= 1u64 {
         l.zoomed = false
     }
+    l.rev += 1u64
     true
 }
 
@@ -225,7 +229,11 @@ priv fn gx_layout_focus_by(mut l: GxLayout, delta: i64) -> u64 {
     }
     let n: i64 = ids.len().to_i64()
     let next: i64 = (at + delta + n) % n
-    l.focused = ids[next.to_u64()]
+    let next_id: u64 = ids[next.to_u64()]
+    if next_id != l.focused {
+        l.focused = next_id
+        l.rev += 1u64
+    }
     l.focused
 }
 
@@ -234,7 +242,10 @@ priv fn gx_layout_focus(mut l: GxLayout, id: u64) -> bool {
     if gx_layout_node_index(l, id) == GX_PANE_NO_NODE {
         return false
     }
-    l.focused = id
+    if l.focused != id {
+        l.focused = id
+        l.rev += 1u64
+    }
     true
 }
 
@@ -244,6 +255,7 @@ priv fn gx_layout_toggle_zoom(mut l: GxLayout) -> bool {
         return false
     }
     l.zoomed = !l.zoomed
+    l.rev += 1u64
     true
 }
 
@@ -253,9 +265,12 @@ priv fn gx_layout_set_pane_context(mut l: GxLayout, id: u64, title: str, session
     if at == GX_PANE_NO_NODE {
         return false
     }
-    l.nodes[at].title = title.clone()
-    l.nodes[at].session_id = session_id.clone()
-    l.nodes[at].cwd = cwd.clone()
+    if l.nodes[at].title != title || l.nodes[at].session_id != session_id || l.nodes[at].cwd != cwd {
+        l.nodes[at].title = title.clone()
+        l.nodes[at].session_id = session_id.clone()
+        l.nodes[at].cwd = cwd.clone()
+        l.rev += 1u64
+    }
     true
 }
 
@@ -275,7 +290,10 @@ priv fn gx_layout_set_session_id(mut l: GxLayout, id: u64, session_id: str) -> b
     if at == GX_PANE_NO_NODE {
         return false
     }
-    l.nodes[at].session_id = session_id.clone()
+    if l.nodes[at].session_id != session_id {
+        l.nodes[at].session_id = session_id.clone()
+        l.rev += 1u64
+    }
     true
 }
 
@@ -285,7 +303,10 @@ priv fn gx_layout_set_cwd(mut l: GxLayout, id: u64, cwd: str) -> bool {
     if at == GX_PANE_NO_NODE {
         return false
     }
-    l.nodes[at].cwd = cwd.clone()
+    if l.nodes[at].cwd != cwd {
+        l.nodes[at].cwd = cwd.clone()
+        l.rev += 1u64
+    }
     true
 }
 
@@ -482,7 +503,11 @@ priv fn gx_layout_drag_ratio(l: GxLayout, w: f32, h: f32, x: f32, y: f32) -> Opt
 priv fn gx_layout_set_ratio(mut l: GxLayout, ratio: f32) -> bool {
     match gx_layout_divider_node(l) {
         .Some(at) => {
-            l.nodes[at].ratio = gx_pane_clamp_ratio(ratio)
+            let clamped: f32 = gx_pane_clamp_ratio(ratio)
+            if l.nodes[at].ratio != clamped {
+                l.nodes[at].ratio = clamped
+                l.rev += 1u64
+            }
             true
         }
         .None => false,
@@ -723,6 +748,7 @@ priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxD
         l.nodes[t_first].session_id = a.session_id.clone()
         l.nodes[t_first].cwd = a.cwd.clone()
         l.focused = moved_id
+        l.rev += 1u64
         return true
     }
     // 1. Take the moved leaf out: its parent collapses into the sibling subtree.
@@ -784,6 +810,7 @@ priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxD
     l.nodes[t_idx].first = if moved_first { m_idx } else { t_copy }
     l.nodes[t_idx].second = if moved_first { t_copy } else { m_idx }
     l.focused = moved_id
+    l.rev += 1u64
     true
 }
 
@@ -799,6 +826,7 @@ priv fn gx_drop_hint(zone: GxDropZone, lang: GxLang) -> str {
 }
 
 /// One divider between the two children of a split node, in canvas points.
+@derive(Copy)
 pub struct GxPaneDivider {
     pub node: u64 = 0u64,
     pub axis: GxPaneAxis = .Row,
@@ -893,6 +921,10 @@ priv fn gx_layout_set_ratio_at(mut l: GxLayout, node: u64, ratio: f32) -> bool {
     if node >= l.nodes.len() || l.nodes[node].leaf {
         return false
     }
-    l.nodes[node].ratio = gx_pane_clamp_ratio(ratio)
+    let clamped: f32 = gx_pane_clamp_ratio(ratio)
+    if l.nodes[node].ratio != clamped {
+        l.nodes[node].ratio = clamped
+        l.rev += 1u64
+    }
     true
 }

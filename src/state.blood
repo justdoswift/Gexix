@@ -267,7 +267,7 @@ priv fn gx_saved_heal_walk(
         let cwd: str = if n.cwd.len <= 4096u64 { n.cwd.clone() } else { "" }
         table.push(GxSavedNode {
             leaf: true,
-            title: gx_saved_title(n.title.clone()),
+            title: gx_saved_title(n.title),
             session_id: sid,
             cwd: cwd,
             axis: "row",
@@ -306,8 +306,8 @@ pub fn GxSavedLayout.healed(move s: GxSavedLayout) -> GxSavedLayout {
             return none
         }
         let out: GxSavedLayout = GxSavedLayout.defaults()
-        out.nodes.push(GxSavedNode { leaf: true, title: gx_saved_title(s.first_title.clone()), axis: "row", ratio: 0.5, first: 0, second: 0 })
-        out.nodes.push(GxSavedNode { leaf: true, title: gx_saved_title(s.second_title.clone()), axis: "row", ratio: 0.5, first: 0, second: 0 })
+        out.nodes.push(GxSavedNode { leaf: true, title: gx_saved_title(s.first_title), axis: "row", ratio: 0.5, first: 0, second: 0 })
+        out.nodes.push(GxSavedNode { leaf: true, title: gx_saved_title(s.second_title), axis: "row", ratio: 0.5, first: 0, second: 0 })
         out.nodes.push(GxSavedNode {
             leaf: false,
             title: "",

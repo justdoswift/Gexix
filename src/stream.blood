@@ -45,7 +45,9 @@ pub struct GxMessage {
     pub streaming: bool = false,
     /// The turn ended with an error; `error_text` says what.
     pub failed: bool = false,
-    pub error_text: str = ""
+    pub error_text: str = "",
+    /// Parsed markdown blocks cached once the assistant turn is finalized.
+    pub blocks: Vec<GxMdBlock> = Vec.new<GxMdBlock>()
 }
 
 /// The whole transcript plus the tools that ran alongside it.
@@ -111,13 +113,11 @@ priv fn gx_apply_delta(mut t: GxTranscript, kind: str, delta: str, mut open_ix: 
         return open_ix
     }
     let ix: u64 = if open_ix == NO_INDEX { t.begin_assistant() } else { open_ix }
-    let m: GxMessage = t.messages[ix]
     if is_text {
-        m.text.push(delta)
+        t.messages[ix].text.push(delta)
     } else {
-        m.thinking.push(delta)
+        t.messages[ix].thinking.push(delta)
     }
-    t.messages[ix] = m
     ix
 }
 
@@ -138,27 +138,24 @@ priv fn gx_flat_line(s: str) -> str {
 
 /// Clips to `max_chars` Unicode scalars, adding an ellipsis when cut.
 pub fn gx_clip_chars(s: str, max_chars: u64) -> str {
-    let out: str = ""
-    let n: u64 = 0u64
-    let cut: bool = false
+    if s.len == 0u64 {
+        return ""
+    }
     let i: u64 = 0u64
-    while i < s.len && !cut {
+    let n: u64 = 0u64
+    while i < s.len && n < max_chars {
         let next: u64 = i + 1u64
         while next < s.len && !s.is_char_boundary(next) {
             next += 1u64
         }
-        if n >= max_chars {
-            cut = true
-        } else {
-            out.push(s[i..next].clone())
-            n += 1u64
-            i = next
-        }
+        i = next
+        n += 1u64
     }
-    if cut {
-        out.push("…")
+    if i >= s.len {
+        return s.clone()
     }
-    out
+    let head: str = s[0u64..i].clone()
+    "${head}…"
 }
 
 /// One-line argument summary: the first meaningful field of the tool args.
@@ -260,21 +257,21 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                     // The authoritative text arrives here; the deltas were only a preview.
                     let ix_now: u64 = ix
                     if ix_now != NO_INDEX {
-                        // Copy the entry out so it can be edited, then write it back.
-                        let cur: GxMessage = t.messages[ix_now].clone()
                         // A missing content reads as empty, which never overwrites the delta text.
                         let cc: std.json.Cursor = m.opt_field("content")? ?? std.json.Cursor.new("\"\"")
                         let complete: str = gx_content_text(mut cc)?
                         if complete.len > 0u64 {
-                            cur.text = complete
+                            t.messages[ix_now].text = complete
                         }
-                        cur.streaming = false
                         let stop: str = m.opt_str("stopReason")? ?? ""
                         if stop == "error" {
-                            cur.failed = true
-                            cur.error_text = m.opt_str("errorMessage")? ?? ""
+                            t.messages[ix_now].failed = true
+                            t.messages[ix_now].error_text = m.opt_str("errorMessage")? ?? ""
+                        } else {
+                            let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix_now].text)
+                            t.messages[ix_now].blocks = cached
                         }
-                        t.messages[ix_now] = cur
+                        t.messages[ix_now].streaming = false
                     }
                     ix = NO_INDEX
                 }
@@ -368,9 +365,11 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
         }
     } else if kind == "agent_end" || kind == "turn_end" {
         if ix != NO_INDEX {
-            let cur: GxMessage = t.messages[ix]
-            cur.streaming = false
-            t.messages[ix] = cur
+            t.messages[ix].streaming = false
+            if t.messages[ix].blocks.len() == 0u64 && t.messages[ix].text.len > 0u64 {
+                let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix].text)
+                t.messages[ix].blocks = cached
+            }
             ix = NO_INDEX
         }
     }

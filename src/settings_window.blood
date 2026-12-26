@@ -452,7 +452,6 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
     let lang: GxLang = gx_lang_for(app.settings.locale)
     let side_bg: ui.Color = ui.Color.from_rgb(0x222225u32, 1.0)
     let form_bg: ui.Color = ui.Color.from_rgb(0x3f3f3fu32, 1.0)
-    let card_bg: ui.Color = ui.Color.from_rgb(0x27272au32, 1.0)
     let text: ui.Color = ui.Color.from_rgb(0xf2f2f7u32, 1.0)
     let muted: ui.Color = ui.Color.from_rgb(0xa1a1a6u32, 1.0)
     let sel_bg: ui.Color = ui.Color.from_rgb(0x3b3b3eu32, 1.0)

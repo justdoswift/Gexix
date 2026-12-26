@@ -52,9 +52,6 @@ pub struct GxRpcApp {
     pub find_cursor: u64 = 0u64,
     /// Right-click context menu overlay (shared shape with the terminal window).
     pub context: GxContextMenu = GxContextMenu {},
-    /// Last pointer position for hover feedback/tooltip.
-    pub hover_x: f32 = -1.0,
-    pub hover_y: f32 = -1.0,
     /// Right-hand Files/Changes drawer.
     pub drawer: GxDrawer = GxDrawer {},
     /// Resource usage popover: open flag and last sample time.
@@ -106,18 +103,17 @@ priv fn gx_markdown_body(blocks: Vec<GxMdBlock>, body_st: ui.StyleId, code_st: u
         let b: GxMdBlock = blocks[k]
         let key: str = "md_${i}_${k}"
         match b.kind {
-            .Heading { .. } => v.text(key, b.text.clone(), title_st),
-            .Code => v.text(key, b.text.clone(), code_st),
+            .Heading { .. } => v.text(key, b.text, title_st),
+            .Code => v.text(key, b.text, code_st),
             .Item => v.text(key, "- ${b.text}", body_st),
-            .Para => v.text(key, b.text.clone(), body_st),
+            .Para => v.text(key, b.text, body_st),
         }
     }
 }
 
 /// Draws one tool call: name and argument summary with its status, then the result.
 priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId, lang: GxLang, i: u64, mut v: ui.View<u8>) {
-    let summary: str = tool.args.clone()
-    let head: str = if summary.len > 0u64 { "${tool.name} · ${summary}" } else { tool.name.clone() }
+    let head: str = if tool.args.len > 0u64 { "${tool.name} · ${tool.args}" } else { tool.name.clone() }
     let status: str = if !tool.finished {
         gx_text(lang, "running…", "运行中…")
     } else if tool.is_error {
@@ -147,8 +143,7 @@ priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.S
     }
     let done: u64 = 0u64
     for i in 0..count {
-        let it: GxCheckItem = checklist[i].clone()
-        if it.status == "completed" {
+        if checklist[i].status == "completed" {
             done += 1u64
         }
     }
@@ -156,7 +151,7 @@ priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.S
     v.col("checklist${suf}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.text("checklist_title${suf}", gx_text(lang, "Plan ${done}/${count}", "计划 ${done}/${count}"), head_st)
         for i in 0..count {
-            let it: GxCheckItem = checklist[i].clone()
+            let it: GxCheckItem = checklist[i]
             let mark: str = if it.status == "completed" {
                 "✓"
             } else if it.status == "in_progress" {
@@ -175,7 +170,22 @@ pub fn gx_message_matches(m: GxMessage, query: str) -> bool {
     if query.len == 0u64 {
         return false
     }
-    gx_message_body(m).contains(query) || m.thinking.contains(query)
+    if m.failed {
+        if m.error_text.len > 0u64 {
+            if "error: ${m.error_text}".contains(query) {
+                return true
+            }
+        } else if "error".contains(query) {
+            return true
+        }
+    } else if m.text.len > 0u64 {
+        if m.text.contains(query) {
+            return true
+        }
+    } else if m.streaming && "...".contains(query) {
+        return true
+    }
+    m.thinking.contains(query)
 }
 
 /// Indices of messages whose text or thinking contains `query`.
@@ -205,22 +215,27 @@ priv fn gx_message_block(
     mut v: ui.View<u8>,
 ) {
     let head: str = gx_role_label(m.role, lang)
-    let body: str = gx_message_body(m)
-    let think: str = m.thinking.clone()
-    let show_think: bool = think.len > 0u64
-    let blocks: Vec<GxMdBlock> = if m.role is GxRole.Assistant && !m.failed { gx_md_blocks(m.text) } else { Vec.new<GxMdBlock>() }
-    let use_blocks: bool = blocks.len() > 0u64
     v.col("msg_${i}", ui.Box { style: box_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.text("msg_head_${i}", head, head_st)
-        if show_think {
-            v.text("msg_think_${i}", think, dim_st)
+        if m.thinking.len > 0u64 {
+            v.text("msg_think_${i}", m.thinking, dim_st)
         }
-        if use_blocks {
-            gx_markdown_body(blocks, body_st, code_st, title_st, i, mut v)
-        } else {
-            if body.len > 0u64 {
-                v.text("msg_body_${i}", body, body_st)
+        if m.failed {
+            let err: str = if m.error_text.len > 0u64 { "error: ${m.error_text}" } else { "error" }
+            v.text("msg_body_${i}", err, body_st)
+        } else if m.role is GxRole.Assistant && m.blocks.len() > 0u64 {
+            gx_markdown_body(m.blocks, body_st, code_st, title_st, i, mut v)
+        } else if m.role is GxRole.Assistant && m.text.len > 0u64 {
+            let live_blocks: Vec<GxMdBlock> = gx_md_blocks(m.text)
+            if live_blocks.len() > 0u64 {
+                gx_markdown_body(live_blocks, body_st, code_st, title_st, i, mut v)
+            } else {
+                v.text("msg_body_${i}", m.text, body_st)
             }
+        } else if m.text.len > 0u64 {
+            v.text("msg_body_${i}", m.text, body_st)
+        } else if m.streaming {
+            v.text("msg_body_${i}", "...", body_st)
         }
     }
 }
@@ -284,16 +299,16 @@ priv fn gx_render_transcript(
                     let selected: bool = sel_lo >= 0i64 && mi >= sel_lo && mi <= sel_hi
                     let matched: bool = gx_message_matches(transcript.messages[i], find_query)
                     let box_st: ui.StyleId = if selected { sel_msg_st } else if matched { match_msg_st } else { plain_msg_st }
-                    gx_message_block(transcript.messages[i].clone(), head_st, body_st, dim_st, code_st, title_st, lang, base + i, box_st, mut v)
+                    gx_message_block(transcript.messages[i], head_st, body_st, dim_st, code_st, title_st, lang, base + i, box_st, mut v)
                     for k in 0..transcript.tools.len() {
-                        let tool: GxToolCall = transcript.tools[k].clone()
+                        let tool: GxToolCall = transcript.tools[k]
                         if tool.after == i + 1u64 {
                             gx_tool_block(tool, head_st, dim_st, lang, base + k, mut v)
                         }
                     }
                 }
                 for k in 0..transcript.tools.len() {
-                    let tool: GxToolCall = transcript.tools[k].clone()
+                    let tool: GxToolCall = transcript.tools[k]
                     if tool.after == 0u64 || tool.after > msg_count {
                         gx_tool_block(tool, head_st, dim_st, lang, base + k, mut v)
                     }
@@ -310,19 +325,17 @@ priv fn gx_render_transcript(
             pad: ui.Insets { left: 12.0, top: 9.0, right: 12.0, bottom: 9.0, specified: true },
         })
         v.col("composer${suf}", ui.Box { style: field_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-            let draft: str = composer.draft.clone()
             if composer.attachments.len() > 0u64 {
                 let names: str = ""
                 for i in 0..composer.attachments.len() {
                     if i > 0u64 {
                         names.push("  ")
                     }
-                    let name: str = composer.attachments[i].name.clone()
-                    names.push("📎 ${name}")
+                    names.push("📎 ${composer.attachments[i].name}")
                 }
                 v.text("attachments${suf}", names, dim_st)
             }
-            match gx_mention_query(draft) {
+            match gx_mention_query(composer.draft) {
                 .Some(pair) => {
                     let (query, _pos) = pair
                     let found: Vec<str> = gx_mention_candidates(shell, query)
@@ -332,19 +345,16 @@ priv fn gx_render_transcript(
                             if i > 0u64 {
                                 hint.push("  ")
                             }
-                            let t: str = found[i].clone()
-                            hint.push("@${t}")
+                            hint.push("@${found[i]}")
                         }
                         v.text("mention_hint${suf}", hint, dim_st)
                     }
                 }
                 .None => {},
             }
-            let empty: bool = draft.len == 0u64
-            let caret_at: u64 = if composer.cursor <= draft.len { draft.floor_char_boundary(composer.cursor) } else { draft.len }
-            let before: str = draft[0u64..caret_at].clone()
-            let after: str = draft[caret_at..draft.len].clone()
-            let shown: str = if empty { gx_text(lang, "Type a message…", "输入消息…") } else { "> ${before}▏${after}" }
+            let empty: bool = composer.draft.len == 0u64
+            let caret_at: u64 = if composer.cursor <= composer.draft.len { composer.draft.floor_char_boundary(composer.cursor) } else { composer.draft.len }
+            let shown: str = if empty { gx_text(lang, "Type a message…", "输入消息…") } else { "> ${composer.draft[0u64..caret_at]}▏${composer.draft[caret_at..composer.draft.len]}" }
             let ink: ui.StyleId = if empty { dim_st } else { body_st }
             v.text("prompt${suf}", shown, ink)
             if status.len > 0u64 && status != "ready" {
@@ -416,9 +426,9 @@ priv fn gx_draw_pane_node(
     if depth > 32u64 || node >= app.layout.nodes.len() {
         return
     }
-    let n: GxPaneNode = app.layout.nodes[node].clone()
+    let n: GxPaneNode = app.layout.nodes[node]
     if n.leaf {
-        gx_draw_pane_leaf(app, n.id, n.title.clone(), w_sz, h_sz, mut v)
+        gx_draw_pane_leaf(app, n.id, n.title, w_sz, h_sz, mut v)
         return
     }
     let ratio: f32 = gx_pane_clamp_ratio(n.ratio)
@@ -469,11 +479,11 @@ priv fn gx_draw_pane_leaf(
         clip_children: true,
     })
     let node_ix: u64 = gx_layout_node_index(app.layout, id)
-    let pane_path: str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd.clone() } else { "" }
     let hovered_name: bool = app.drag_pane == 0u64 && app.title_hover == id
     let being_dragged: bool = app.drag_pane == id
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
-        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, hovered_name, being_dragged, mut v)
+        let pane_path: view str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd } else { "" }
+        gx_draw_titlebar(id.to_u32(), title, pane_path, "", c, app.shell.pane_style, hovered_name, being_dragged, mut v)
         let scale: f32 = gx_font_scale(app.settings.font_size)
         if focused {
             gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, app.sel_anchor, app.sel_focus, app.find_query, mut v)
@@ -609,7 +619,7 @@ pub fn gx_search_palette(
                 if empty {
                     v.text("search_prompt", gx_text(lang, "Search sessions…", "搜索会话…"), dim_st)
                 } else {
-                    v.text("search_prompt", query.clone(), field_st)
+                    v.text("search_prompt", query, field_st)
                 }
             }
             v.rect("search_divider", ui.Box { style: divider_st, w: .Fill, h: .Fixed { pt: GX_SEARCH_DIVIDER_H } })
@@ -621,7 +631,7 @@ pub fn gx_search_palette(
             for i in 0..rows_shown {
                 let index: u64 = first + i
                 if index < count {
-                    let hit: GxSearchHit = hits[index].clone()
+                    let hit: GxSearchHit = hits[index]
                     let selected: bool = index == cursor
                     let row_st: ui.StyleId = v.style(ui.Style {
                         bg: .Some(colors.selection)
@@ -639,8 +649,8 @@ pub fn gx_search_palette(
                         align: .Center,
                         justify: .SpaceBetween,
                     }) { mut v =>
-                        v.text("search_row_title_${i}", hit.title.clone(), title_st)
-                        v.text("search_row_project_${i}", hit.project.clone(), project_st)
+                        v.text("search_row_title_${i}", hit.title, title_st)
+                        v.text("search_row_project_${i}", hit.project, project_st)
                     }
                 }
             }
@@ -677,7 +687,7 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
         }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
         if app.shell.notice.len > 0u64 {
-            gx_draw_notice(app.shell.notice.clone(), app.colors, app.view_w, app.view_h, mut v)
+            gx_draw_notice(app.shell.notice, app.colors, app.view_w, app.view_h, mut v)
         }
     })
 }

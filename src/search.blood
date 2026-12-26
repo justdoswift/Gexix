@@ -23,6 +23,7 @@ pub const GX_SEARCH_PAD: f32 = 8.0
 pub const GX_SEARCH_VISIBLE: u64 = 8u64
 
 /// A rectangle in window points: the palette's box or one row inside it.
+@derive(Copy)
 pub struct GxSearchRect {
     pub x: f32 = 0.0,
     pub y: f32 = 0.0,

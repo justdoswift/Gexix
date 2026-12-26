@@ -106,43 +106,82 @@ priv fn gx_parse_f32(s: str) -> f32 {
 }
 
 priv fn gx_res_base_name(args: str) -> str {
-    let parts: Vec<str> = std.text.split_whitespace(args)
-    if parts.len() == 0u64 {
+    let n: u64 = args.len
+    let start: u64 = 0u64
+    while start < n && (args.byte(start) == 32u8 || args.byte(start) == 9u8) {
+        start += 1u64
+    }
+    if start >= n {
         return ""
     }
-    let first: str = parts[0].clone()
-    let cut: u64 = first.rfind("/") ?? 0u64
-    let base: str = if cut > 0u64 { first[cut + 1u64..first.len].clone() } else { first }
-    base
+    let end: u64 = start
+    while end < n && args.byte(end) != 32u8 && args.byte(end) != 9u8 {
+        end += 1u64
+    }
+    let cut: u64 = 0u64
+    let i: u64 = start
+    while i < end {
+        if args.byte(i) == 47u8 {
+            cut = i + 1u64
+        }
+        i += 1u64
+    }
+    if cut < end {
+        args[cut..end].clone()
+    } else {
+        args[start..end].clone()
+    }
+}
+
+/// Returns the start/end byte range of the next whitespace-separated token.
+priv fn gx_next_token(s: str, from: u64) -> (u64, u64) {
+    let n: u64 = s.len
+    let a: u64 = from
+    while a < n && (s.byte(a) == 32u8 || s.byte(a) == 9u8) {
+        a += 1u64
+    }
+    let b: u64 = a
+    while b < n && s.byte(b) != 32u8 && s.byte(b) != 9u8 {
+        b += 1u64
+    }
+    (a, b)
 }
 
 pub fn gx_parse_ps_output(raw: str) -> Vec<GxResProc> {
     let out: Vec<GxResProc> = Vec.new<GxResProc>()
-    for line in raw.split("\n") {
-        let text: str = line.trim()
-        if text.len == 0u64 {
+    for line in std.text.split_views(raw, "\n") {
+        let line_start: u64 = 0u64
+        let line_end: u64 = line.len
+        while line_start < line_end && (line.byte(line_start) == 32u8 || line.byte(line_start) == 9u8 || line.byte(line_start) == 13u8) {
+            line_start += 1u64
+        }
+        while line_end > line_start {
+            let b: u8 = line.byte(line_end - 1u64)
+            if b == 32u8 || b == 9u8 || b == 13u8 {
+                line_end -= 1u64
+            } else {
+                break
+            }
+        }
+        if line_end <= line_start {
             continue
         }
-        let parts: Vec<str> = std.text.split_whitespace(text)
-        if parts.len() < 5u64 {
+        let (a1, b1) = gx_next_token(line, line_start)
+        let (a2, b2) = gx_next_token(line, b1)
+        let (a3, b3) = gx_next_token(line, b2)
+        let (a4, b4) = gx_next_token(line, b3)
+        let (a5, b5) = gx_next_token(line, b4)
+        if a1 == b1 || a2 == b2 || a3 == b3 || a4 == b4 || a5 == b5 {
             continue
         }
-        let pid: u64 = gx_parse_u64(parts[0].clone())
+        let pid: u64 = gx_parse_u64(line[a1..b1])
         if pid == 0u64 {
             continue
         }
-        let ppid: u64 = gx_parse_u64(parts[1].clone())
-        let rss_kb: u64 = gx_parse_u64(parts[2].clone())
-        let cpu: f32 = gx_parse_f32(parts[3].clone())
-        let args: str = ""
-        let j: u64 = 4u64
-        while j < parts.len() {
-            if args.len > 0u64 {
-                args.push(" ")
-            }
-            args.push(parts[j].clone())
-            j += 1u64
-        }
+        let ppid: u64 = gx_parse_u64(line[a2..b2])
+        let rss_kb: u64 = gx_parse_u64(line[a3..b3])
+        let cpu: f32 = gx_parse_f32(line[a4..b4])
+        let args: str = line[a5..line_end].clone()
         let base: str = gx_res_base_name(args)
         if base == "ps" {
             continue
@@ -152,75 +191,26 @@ pub fn gx_parse_ps_output(raw: str) -> Vec<GxResProc> {
     out
 }
 
-priv fn gx_run_ps() -> Result<str, str> needs { std.sys.Process } {
-    let cmd: std.sys.Command = std.sys.command("/bin/ps")
-    cmd.args.push("-axo")
-    cmd.args.push("pid=,ppid=,rss=,%cpu=,args=")
-    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
-        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
-    } catch {
-        err => .Err(err),
-    }
-    let child: std.sys.IoChild = match spawned {
-        .Ok(c) => c,
-        .Err(_) => return .Err("无法运行 ps"),
-    }
-    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
-    let out: str = ""
-    let going: bool = true
-    while going {
-        let read: Result<u64, std.sys.IoError> = try {
-            .Ok(child.read_stdout_within(mut buf, 200_000_000u64)?)
-        } catch {
-            err => .Err(err),
-        }
-        match read {
-            .Ok(got) => if got == 0u64 {
-                going = false
-            } else {
-                out.push(std.text.from_utf8_lossy(buf.view_of()))
-                buf.clear()
-            },
-            .Err(_) => going = false,
-        }
-    }
-    let closed: Result<std.sys.Output, std.sys.IoError> = try {
-        .Ok(std.sys.IoChild.close(move child)?)
-    } catch {
-        err => .Err(err),
-    }
-    let _ = closed
-    .Ok(out)
-}
-
 priv fn gx_res_collect_tree(procs: Vec<GxResProc>, root: u64) -> GxResRow {
-    // BFS over ppid; small trees, so a fixed stack list is enough.
     let mem: u64 = 0u64
     let cpu: f32 = 0.0
     let n: u64 = 0u64
     let queue: Vec<u64> = Vec.new<u64>()
-    let seen: Vec<u64> = Vec.new<u64>()
+    let seen: Set<u64> = Set.new<u64>()
     queue.push(root)
-    while queue.len() > 0u64 {
-        let cur: u64 = queue.pop() ?? 0u64
-        let mut_dup: bool = false
-        for k in 0..seen.len() {
-            if seen[k] == cur {
-                mut_dup = true
-            }
-        }
-        if mut_dup {
+    let head: u64 = 0u64
+    while head < queue.len() {
+        let cur: u64 = queue[head]
+        head += 1u64
+        if !seen.insert(cur) {
             continue
         }
-        seen.push(cur)
         for i in 0..procs.len() {
             if procs[i].pid == cur {
                 mem += procs[i].rss_kb * 1024u64
                 cpu += procs[i].cpu
                 n += 1u64
             }
-        }
-        for i in 0..procs.len() {
             if procs[i].ppid == cur {
                 queue.push(procs[i].pid)
             }
@@ -229,18 +219,123 @@ priv fn gx_res_collect_tree(procs: Vec<GxResProc>, root: u64) -> GxResRow {
     GxResRow { mem_bytes: mem, cpu: cpu, procs: n }
 }
 
-/// Samples the Gexix process tree: total memory/CPU, the app row, and one row per child subtree.
-pub fn gx_sample_resources() -> GxResMeter needs { std.sys.Process } {
+pub fn gx_res_error_meter(msg: str) -> GxResMeter {
     let meter: GxResMeter = GxResMeter {}
-    let self_pid: u64 = std.sys.Process.pid().to_u64()
-    let raw: str = match gx_run_ps() {
-        .Ok(text) => text,
-        .Err(msg) => {
-            meter.loading = false
-            meter.err = msg.clone()
-            return meter
+    meter.loading = false
+    meter.err = msg.clone()
+    meter
+}
+
+/// A non-blocking resource sample: a running `ps` child plus the bytes read so far.
+pub struct GxResSample {
+    pub child: Option<std.sys.IoChild> = .None,
+    pub raw: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+pub enum GxResOutcome {
+    Pending,
+    Ready(GxResMeter),
+}
+
+/// Starts `ps` without waiting for it.
+pub fn gx_res_sample_start(mut s: GxResSample) -> bool needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/bin/ps")
+    cmd.args.push("-axo")
+    cmd.args.push("pid=,ppid=,rss=,%cpu=,args=")
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    match spawned {
+        .Ok(child) => {
+            s.raw.clear()
+            let old: Option<std.sys.IoChild> = std.mem.replace(mut s.child, .Some(move child))
+            match move old {
+                .Some(prev) => std.sys.IoChild.abort(move prev),
+                .None => {},
+            }
+            true
+        }
+        .Err(_) => false,
+    }
+}
+
+/// Polls the running sample once without blocking; returns `Ready` once `ps` exits.
+pub fn gx_res_sample_step(mut s: GxResSample) -> GxResOutcome needs { std.sys.Process } {
+    let taken: Option<std.sys.IoChild> = std.mem.take(mut s.child)
+    let child: std.sys.IoChild = match move taken {
+        .Some(c) => c,
+        .None => return .Pending,
+    }
+    let polling: bool = true
+    let eof: bool = false
+    let failed: bool = false
+    while polling {
+        let read: Result<u64, std.sys.IoError> = try {
+            .Ok(child.read_stdout_within(mut s.raw, 0u64)?)
+        } catch {
+            err => .Err(err),
+        }
+        match move read {
+            .Ok(got) => {
+                if got == 0u64 {
+                    eof = true
+                    polling = false
+                }
+            }
+            .Err(err) => {
+                polling = false
+                if err.kind is std.sys.IoKind.TimedOut || err.kind is std.sys.IoKind.WouldBlock {
+                } else {
+                    failed = true
+                }
+            }
         }
     }
+    if eof {
+        let closed: Result<std.sys.Output, std.sys.IoError> = try {
+            .Ok(std.sys.IoChild.close(move child)?)
+        } catch {
+            err => .Err(err),
+        }
+        let close_ok: bool = match move closed {
+            .Ok(_) => true,
+            .Err(_) => false,
+        }
+        let text: str = std.text.from_utf8_lossy(s.raw.view_of())
+        s.raw.clear()
+        if close_ok {
+            return .Ready(gx_res_meter_from_output(text))
+        }
+        return .Ready(gx_res_error_meter("无法结束 ps"))
+    }
+    if failed {
+        std.sys.IoChild.abort(move child)
+        s.raw.clear()
+        return .Ready(gx_res_error_meter("无法读取 ps"))
+    }
+    let old: Option<std.sys.IoChild> = std.mem.replace(mut s.child, .Some(move child))
+    match move old {
+        .Some(prev) => std.sys.IoChild.abort(move prev),
+        .None => {},
+    }
+    .Pending
+}
+
+/// Releases a sample slot, aborting any still-running `ps` child.
+pub fn gx_res_sample_close(move s: GxResSample) needs { std.sys.Process } {
+    let GxResSample { child, .. } = move s
+    match move child {
+        .Some(running) => std.sys.IoChild.abort(move running),
+        .None => {},
+    }
+}
+
+/// Builds the meter from one complete `ps` output.
+priv fn gx_res_meter_from_output(raw: str) -> GxResMeter needs { std.sys.Process } {
+    let meter: GxResMeter = GxResMeter {}
+    let self_pid: u64 = std.sys.Process.pid().to_u64()
     let procs: Vec<GxResProc> = gx_parse_ps_output(raw)
     let totals: GxResRow = gx_res_collect_tree(procs, self_pid)
     meter.loading = false
@@ -250,12 +345,11 @@ pub fn gx_sample_resources() -> GxResMeter needs { std.sys.Process } {
     meter.app_mem = totals.mem_bytes
     meter.app_cpu = totals.cpu
     meter.app_procs = totals.procs
-    // One row per direct child of this process, with its own subtree summed.
     for i in 0..procs.len() {
         if procs[i].ppid == self_pid && procs[i].pid != self_pid {
             let child_pid: u64 = procs[i].pid
             let sub: GxResRow = gx_res_collect_tree(procs, child_pid)
-            let base: str = gx_res_base_name(procs[i].args.clone())
+            let base: str = gx_res_base_name(procs[i].args)
             let title: str = if base.len > 0u64 { base } else { "进程 ${std.text.show<u64>(child_pid)}" }
             meter.rows.push(GxResRow { title: title, detail: "PID ${std.text.show<u64>(child_pid)} · ${std.text.show<u64>(sub.procs)} 个进程", mem_bytes: sub.mem_bytes, cpu: sub.cpu, procs: sub.procs })
         }
@@ -311,7 +405,7 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
                     }
                 } else if m.err.len > 0u64 {
                     v.row("res_err_row", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
-                        v.text("res_err", m.err.clone(), muted_st)
+                        v.text("res_err", m.err, muted_st)
                     }
                 } else {
                     v.row("res_total_wrap", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 10.0, specified: true } }) { mut v =>
@@ -342,7 +436,7 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
                     for i in 0..m.rows.len() {
                         let row: GxResRow = m.rows[i]
                         v.row("res_row_${i}", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 10.0, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
-                            v.text("res_row_name_${i}", row.title.clone(), row_st)
+                            v.text("res_row_name_${i}", row.title, row_st)
                             v.spacer("res_row_fill_${i}", .Fill, .Fixed { pt: 1.0 })
                             v.text("res_row_mem_${i}", gx_format_bytes(row.mem_bytes), val_st)
                             v.text("res_row_cpu_${i}", gx_format_cpu(row.cpu), val_st)

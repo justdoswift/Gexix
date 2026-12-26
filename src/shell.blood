@@ -68,7 +68,7 @@ pub fn gx_pane_origin_x() -> f32 {
     GX_SIDEBAR_W + GX_GUTTER
 }
 
-pub fn gx_pane_origin_y() -> f32 {
+priv fn gx_pane_origin_y() -> f32 {
     GX_GUTTER_TOP + GX_TITLEBAR_H
 }
 
@@ -190,7 +190,7 @@ pub fn gx_sidebar_menu_height(count: u64) -> f32 {
 
 /// Maps a window point to a sidebar target. `win_h` is the window's height in
 /// points: the footer icons are pinned to its bottom edge.
-pub fn gx_sidebar_hit(x: f32, y: f32, win_h: f32, shell: GxShell) -> GxSideHit {
+priv fn gx_sidebar_hit(x: f32, y: f32, win_h: f32, shell: GxShell) -> GxSideHit {
     gx_sidebar_hit_scrolled(x, y, win_h, shell, 0.0)
 }
 
@@ -445,7 +445,7 @@ priv fn gx_draw_side_row<Msg>(
             // A fixed single-line height (below the wrap threshold) keeps the title
             // on one line; the engine then ellipsizes whatever does not fit.
             let label_key: str = "side_row_label_${mark}"
-            v.text_box(label_key, shown.clone(), .Fill, .Fixed { pt: 18.0 }, label)
+            v.text_box(label_key, shown, .Fill, .Fixed { pt: 18.0 }, label)
             // Screen readers get the whole title, including any part the row clips.
             v.describe(0u8, shown)
         }
@@ -928,14 +928,9 @@ pub fn gx_layout_card_rect(l: GxLayout, id: u64, view_w: f32, view_h: f32, sideb
     .None
 }
 
-/// True when the pointer hovers any pane's title-name chip.
-pub fn gx_title_name_hovered(l: GxLayout, x: f32, y: f32, view_w: f32, view_h: f32, sidebar_shown: bool, style: GxPaneStyle) -> bool {
-    gx_title_name_at(l, x, y, view_w, view_h, sidebar_shown, style) != 0u64
-}
-
 /// Draws the pane card's title bar: the name is a draggable chip; project and
 /// branch chips follow, and the split/close actions sit at the right edge.
-priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: GxPaneStyle, hovered_name: bool, dragging: bool, mut v: ui.View<Msg>) {
+priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str, c: GxColors, style: GxPaneStyle, hovered_name: bool, dragging: bool, mut v: ui.View<Msg>) {
     let suf: str = if key_mark == 0u32 { "" } else { "_${key_mark}" }
     let bar: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: 12.0, top: 6.0, right: 10.0, bottom: 0.0, specified: true },
@@ -967,16 +962,16 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: G
                 gap: 5.0,
             }) { mut v =>
                 v.system_symbol("titlebar_grip${suf}", "terminal", 12.5, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
-                v.text_box("titlebar_name${suf}", gx_truncate_title(pane.title, GX_TITLEBAR_MAX_CHARS), .Hug, .Fixed { pt: 18.0 }, name)
+                v.text_box("titlebar_name${suf}", gx_truncate_title(title, GX_TITLEBAR_MAX_CHARS), .Hug, .Fixed { pt: 18.0 }, name)
             }
             v.spacer("titlebar_left_fill${suf}", .Fill, .Fixed { pt: 1.0 })
-            if pane.path.len() > 0u64 {
-                let base: str = gx_base_name(pane.path)
-                let label: str = if base.len > 0u64 { base } else { pane.path.clone() }
+            if path.len() > 0u64 {
+                let base: str = gx_base_name(path)
+                let label: str = if base.len > 0u64 { base } else { path.clone() }
                 gx_draw_chip(1u32, key_mark, label, c, mut v)
             }
-            if pane.branch.len() > 0u64 {
-                gx_draw_chip(2u32, key_mark, pane.branch, c, mut v)
+            if branch.len() > 0u64 {
+                gx_draw_chip(2u32, key_mark, branch, c, mut v)
             }
         }
         v.row("titlebar_actions${suf}", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
@@ -1031,9 +1026,9 @@ pub fn gx_draw_drag_ghost(title: str, hint: str, x: f32, y: f32, colors: GxColor
                 }
                 v.row("drag_ghost_box", ui.Box { style: st, w: .Fixed { pt: ww }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0 }) { mut v =>
                     v.system_symbol("drag_ghost_icon", "terminal", 12.5, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: colors.muted })
-                    v.text("drag_ghost_title", shown.clone(), ink)
+                    v.text("drag_ghost_title", shown, ink)
                     if hint.len > 0u64 {
-                        v.text("drag_ghost_hint", hint.clone(), dim)
+                        v.text("drag_ghost_hint", hint, dim)
                     }
                 }
             })
@@ -1110,7 +1105,7 @@ pub fn gx_draw_shell<Msg>(
             v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                 v.col("pane_card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                     if shell.panes.len() > 0u64 {
-                        gx_draw_titlebar(0u32, shell.panes[0u64], c, shell.pane_style, false, false, mut v)
+                        gx_draw_titlebar(0u32, shell.panes[0u64].title, shell.panes[0u64].path, shell.panes[0u64].branch, c, shell.pane_style, false, false, mut v)
                     }
                     body(mut v)
                 }
@@ -1258,43 +1253,48 @@ pub fn gx_sweet_session_exists(id: str) -> bool needs { std.sys.Fs, std.sys.Env 
     gx_session_search_dir("${home}/.pi/agent/sessions", id, 0u64)
 }
 
+/// Reads a small file, returning `.None` when it is absent, unreadable or not text.
+priv fn gx_read_text_optional(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text: Option<str> = try {
+        .Some(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    text
+}
+
+/// Extracts the branch name from a `HEAD` file's contents.
+priv fn gx_git_branch_from_head(head: str) -> str {
+    let line: str = head.trim()
+    let prefix: str = "ref: refs/heads/"
+    if line.starts_with(prefix) {
+        return line[prefix.len..line.len].clone()
+    }
+    ""
+}
+
 /// Current git branch for `dir`, or "" when it is not a repository.
 pub fn gx_git_branch(dir: str) -> str needs { std.sys.Fs } {
     if dir.len == 0u64 {
         return ""
     }
     let git_path: str = "${dir}/.git"
-    let raw: str = try {
-        std.sys.Fs.read_text(git_path)?
-    } catch {
-        std.sys.IoError { .. } => "",
-        std.Malformed { .. } => "",
+    let direct: Option<str> = gx_read_text_optional("${git_path}/HEAD")
+    if direct is .Some(head) {
+        return gx_git_branch_from_head(head)
     }
-    let head: str = ""
-    let link: str = raw.trim()
-    if link.starts_with("gitdir: ") {
-        let target: str = link[8u64..link.len].trim().clone()
-        let full: str = if target.starts_with("/") { target } else { "${dir}/${target}" }
-        let h: str = try {
-            std.sys.Fs.read_text("${full}/HEAD")?
-        } catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
+    let link_opt: Option<str> = gx_read_text_optional(git_path)
+    if link_opt is .Some(raw) {
+        let link: str = raw.trim()
+        if link.starts_with("gitdir: ") {
+            let target: str = link[8u64..link.len].trim()
+            let full: str = if target.starts_with("/") { target } else { "${dir}/${target}" }
+            let head_opt: Option<str> = gx_read_text_optional("${full}/HEAD")
+            if head_opt is .Some(head) {
+                return gx_git_branch_from_head(head)
+            }
         }
-        head = h
-    } else {
-        let h: str = try {
-            std.sys.Fs.read_text("${git_path}/HEAD")?
-        } catch {
-            std.sys.IoError { .. } => "",
-            std.Malformed { .. } => "",
-        }
-        head = h
-    }
-    let line: str = head.trim()
-    let prefix: str = "ref: refs/heads/"
-    if line.starts_with(prefix) {
-        return line[prefix.len..line.len].clone()
     }
     ""
 }

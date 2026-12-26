@@ -433,7 +433,7 @@ pub fn gx_resolve_program_in(program: str, home: str) -> str needs { std.sys.Fs 
     for i in 0..candidates.len() {
         let path: str = candidates[i].clone()
         let present: bool = try {
-            std.sys.Fs.exists(path.clone())?
+            std.sys.Fs.exists(path)?
         } catch {
             std.sys.IoError { .. } => false,
         }
@@ -522,12 +522,12 @@ priv fn gx_spawn_session(
 /// Rewrites host pointer coordinates into pane-local space. `translate_host_event`
 /// reads absolute window points for move/down/up and only scroll takes the
 /// explicit pane-local pointer arguments.
-pub fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
+priv fn gx_pane_local_event(ev: ui.engine.HostEvent) -> ui.engine.HostEvent {
     gx_pane_local_event_for(ev, .Comfortable)
 }
 
 /// Same as `gx_pane_local_event` but shifts by the current pane style's origin.
-pub fn gx_pane_local_event_for(ev: ui.engine.HostEvent, style: GxPaneStyle) -> ui.engine.HostEvent {
+priv fn gx_pane_local_event_for(ev: ui.engine.HostEvent, style: GxPaneStyle) -> ui.engine.HostEvent {
     gx_pane_local_event_at(ev, gx_pane_origin_x(), gx_pane_origin_y_for(style))
 }
 
@@ -589,7 +589,7 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
         }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
         if app.shell.notice.len > 0u64 {
-            gx_draw_notice(app.shell.notice.clone(), app.colors, app.view_w, app.view_h, mut v)
+            gx_draw_notice(app.shell.notice, app.colors, app.view_w, app.view_h, mut v)
         }
     })
 }
@@ -695,11 +695,11 @@ priv fn gx_draw_term_leaf(app: GxApp, id: u64, title: str, w_sz: ui.Sizing, h_sz
         clip_children: true,
     })
     let node_ix: u64 = gx_layout_node_index(app.layout, id)
-    let pane_path: str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd.clone() } else { "" }
     let hovered_name: bool = app.drag_pane == 0u64 && app.title_hover == id
     let being_dragged: bool = app.drag_pane == id
     v.col("term_pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
-        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, hovered_name, being_dragged, mut v)
+        let pane_path: view str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd } else { "" }
+        gx_draw_titlebar(id.to_u32(), title, pane_path, "", c, app.shell.pane_style, hovered_name, being_dragged, mut v)
         if focused {
             ui.terminal.view_pane(app.pane, mut v)
         } else {
@@ -1108,6 +1108,7 @@ priv fn gx_term_focus_swap(mut app: GxApp, old_id: u64, want: u64, mut size: vt.
     }
     app.behind = kept
     app.layout.focused = want
+    app.layout.rev += 1u64
     true
 }
 
@@ -1401,13 +1402,15 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let drag_node: u64 = 0u64
     let drag_pane: u64 = 0u64
     let cursor_pointer: bool = false
-    let hover_ui_was: bool = false
+    let hover_side: GxSideHit = GxSideHit.None
     let restart_wanted: bool = false
     let restart_id: str = ""
     let clear_selection: bool = false
     let settings_host: GxSettingsHost = gx_settings_host_new()
     let layout_check_ns: u64 = 0u64
     let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
+    let saved_layout_rev: u64 = app.layout.rev
+    let res_sample: GxResSample = GxResSample {}
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
@@ -1481,18 +1484,33 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         if gx_notice_tick(mut app.shell, now_ns) {
             scene.invalidate()
         }
-        if app.res_open && now_ns >= app.res_at_ns + 1_000_000_000u64 {
-            app.res = gx_sample_resources()
-            app.res_at_ns = now_ns
-            scene.invalidate()
+        if res_sample.child.is_some() {
+            match gx_res_sample_step(mut res_sample) {
+                .Ready(meter) => {
+                    if app.res_open {
+                        app.res = meter
+                        scene.invalidate()
+                    }
+                }
+                .Pending => {}
+            }
         }
-        if now_ns >= layout_check_ns + 500_000_000u64 {
+        if app.res_open && res_sample.child.is_none() && now_ns >= app.res_at_ns + 1_000_000_000u64 {
+            app.res_at_ns = now_ns
+            if gx_res_sample_start(mut res_sample) {
+            } else {
+                app.res = gx_res_error_meter("无法运行 ps")
+                scene.invalidate()
+            }
+        }
+        if app.layout.rev != saved_layout_rev && now_ns >= layout_check_ns + 500_000_000u64 {
             layout_check_ns = now_ns
             let snap_now: GxSavedLayout = gx_layout_snapshot(app.layout)
             if snap_now != saved_layout {
-                let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout))
+                let _ = gx_save_layout(gx_layout_path(), snap_now)
                 saved_layout = snap_now
             }
+            saved_layout_rev = app.layout.rev
         }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
         let count: u64 = sh.poll(16u64, mut into)
@@ -1505,20 +1523,25 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 cursor_x = ev.a.to_f32() / 16.0
                 cursor_y = ev.b.to_f32() / 16.0
-                app.shell.hover_x = cursor_x
-                app.shell.hover_y = cursor_y
-                app.shell.win_h = app.view_h
                 let over_id: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_title_name_at(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) }
-                if over_id != app.title_hover {
-                    app.title_hover = over_id
-                    scene.invalidate()
-                }
                 let in_side: bool = app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W
-                let hover_ui: bool = in_side || over_id != 0u64 || app.drag_pane != 0u64
-                if hover_ui || hover_ui_was {
+                let side_now: GxSideHit = if in_side {
+                    gx_sidebar_hit_scrolled(cursor_x, cursor_y, app.view_h, app.shell, app.shell.sidebar_scroll)
+                } else {
+                    GxSideHit.None
+                }
+                let title_changed: bool = over_id != app.title_hover
+                let side_changed: bool = side_now != hover_side
+                if title_changed || side_changed || app.drag_pane != 0u64 {
+                    if title_changed {
+                        app.title_hover = over_id
+                    }
+                    hover_side = side_now
+                    app.shell.hover_x = cursor_x
+                    app.shell.hover_y = cursor_y
+                    app.shell.win_h = app.view_h
                     scene.invalidate()
                 }
-                hover_ui_was = hover_ui
                 let want_pointer: bool = app.drag_pane != 0u64 || over_id != 0u64
                 if want_pointer != cursor_pointer {
                     cursor_pointer = want_pointer
@@ -1561,7 +1584,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 }
                                 .OpenDrawerEntry => { gx_drawer_enter(mut app.drawer, item.index, app.shell.lang) }
                                 .RefreshDrawer => {
-                                    let dir_c: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                                    let dir_c: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { "." }
                                     gx_drawer_refresh(mut app.drawer, dir_c, app.shell.lang)
                                 }
                                 _ => { gx_notice_unsupported(mut app.shell, app.shell.lang, now_ns) }
@@ -1785,7 +1808,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if ev.kind == ui.engine.EV_KEY && cmd_mod && (ev.mods & 2u32) != 0u32 && ev.a == 101i32 {
                 app.drawer.open = !app.drawer.open
                 if app.drawer.open {
-                    let dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                    let dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { "." }
                     gx_drawer_refresh(mut app.drawer, dir, app.shell.lang)
                 }
                 scene.invalidate()
@@ -1813,7 +1836,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     continue
                 }
                 if ev.a == 114i32 {
-                    let dir_r: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                    let dir_r: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { "." }
                     gx_drawer_refresh(mut app.drawer, dir_r, app.shell.lang)
                     scene.invalidate()
                     continue
@@ -1826,7 +1849,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     .Tab { tab } => {
                         if tab != app.drawer.tab {
                             app.drawer.tab = tab
-                            let dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                            let dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { "." }
                             gx_drawer_refresh(mut app.drawer, dir, app.shell.lang)
                         }
                         scene.invalidate()
@@ -2013,8 +2036,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             app.shell.menu_open = false
                             app.res_open = !app.res_open
                             if app.res_open {
-                                app.res = gx_sample_resources()
-                                app.res_at_ns = now_ns
+                                app.res = GxResMeter {}
+                                app.res_at_ns = 0u64
                             }
                             scene.invalidate()
                         }
@@ -2182,7 +2205,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 if title_hit is GxTitleHit.Path || title_hit is GxTitleHit.Branch {
                     app.drawer.open = true
                     app.drawer.tab = if title_hit is GxTitleHit.Branch { GxDrawerTab.Changes } else { GxDrawerTab.Files }
-                    let dir_t: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                    let dir_t: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { "." }
                     gx_drawer_refresh(mut app.drawer, dir_t, app.shell.lang)
                     scene.invalidate()
                     continue
@@ -2513,7 +2536,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         let _ = gx_layout_set_pane_context(mut app.layout, focused_id, new_title, "", app.cwd.clone())
                     }
                     if app.drawer.open {
-                        let draw_dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { ".".clone() }
+                        let draw_dir: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { "." }
                         gx_drawer_refresh(mut app.drawer, draw_dir, app.shell.lang)
                     }
                     app.session_id = restart_id.clone()
@@ -2569,6 +2592,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         }
     }
 
+    gx_res_sample_close(move res_sample)
     let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
     let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout));
     gx_term_slots_release(move slots)

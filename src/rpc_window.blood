@@ -445,6 +445,7 @@ priv fn gx_rpc_focus_swap(mut app: GxRpcApp, old_id: u64, want: u64) -> bool {
     app.status = incoming.status.clone()
     app.behind[j] = GxBehindPane { id: old_id, transcript: t_old, composer: c_old, status: s_old }
     app.layout.focused = want
+    app.layout.rev += 1u64
     true
 }
 
@@ -502,16 +503,15 @@ priv fn gx_rpc_active_dir(app: GxRpcApp, opts: GxOptions) -> str {
 priv fn gx_rpc_session_args(opts: GxOptions, resume: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let base: Vec<str> = gx_rpc_launch_args(opts)
     let out: Vec<str> = Vec.new<str>()
-    let i: u64 = 0u64
-    while i < base.len() {
-        let a: str = base[i].clone()
-        if a == "--session" {
-            i += 2u64
+    let skip_next: bool = false
+    for a in move base {
+        if skip_next {
+            skip_next = false
+        } else if a == "--session" {
+            skip_next = true
         } else if a.starts_with("--session=") {
-            i += 1u64
         } else {
             out.push(a)
-            i += 1u64
         }
     }
     if resume.len > 0u64 && gx_sweet_session_exists(resume) {
@@ -814,7 +814,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                     let node_ix: u64 = gx_layout_node_index(restored, id)
                     let leaf_resume: str = if node_ix != GX_PANE_NO_NODE { restored.nodes[node_ix].session_id.clone() } else { "" }
-                    let leaf_cwd: str = if node_ix != GX_PANE_NO_NODE && restored.nodes[node_ix].cwd.len > 0u64 { restored.nodes[node_ix].cwd.clone() } else { cwd.clone() }
+                    let leaf_cwd: str = if node_ix != GX_PANE_NO_NODE && restored.nodes[node_ix].cwd.len > 0u64 { restored.nodes[node_ix].cwd } else { cwd }
                     let (slots_next, opened) = gx_slots_open(move slots, id, gx_rpc_program(opts.program), gx_rpc_session_args(opts, leaf_resume), leaf_cwd)
                     slots = slots_next
                     if !opened {
@@ -859,7 +859,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     // Leaf id of the pane whose title bar is being dragged; 0 when none.
     let drag_pane: u64 = 0u64
     let cursor_pointer: bool = false
-    let hover_ui_was: bool = false
+    let hover_side: GxSideHit = GxSideHit.None
     let cursor_x: f32 = 0.0
     let cursor_y: f32 = 0.0
     let settings_host: GxSettingsHost = if headless { gx_settings_host_headless() } else { gx_settings_host_new() }
@@ -878,6 +878,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let continue_after_settings: bool = false
     let layout_check_ns: u64 = 0u64
     let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
+    let saved_layout_rev: u64 = app.layout.rev
+    let res_sample: GxResSample = GxResSample {}
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         if !headless {
@@ -933,18 +935,33 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         if gx_notice_tick(mut app.shell, now_ns) {
             dirty = true
         }
-        if app.res_open && now_ns >= app.res_at_ns + 1_000_000_000u64 {
-            app.res = gx_sample_resources()
-            app.res_at_ns = now_ns
-            dirty = true
+        if res_sample.child.is_some() {
+            match gx_res_sample_step(mut res_sample) {
+                .Ready(meter) => {
+                    if app.res_open {
+                        app.res = meter
+                        dirty = true
+                    }
+                }
+                .Pending => {}
+            }
         }
-        if now_ns >= layout_check_ns + 500_000_000u64 {
+        if app.res_open && res_sample.child.is_none() && now_ns >= app.res_at_ns + 1_000_000_000u64 {
+            app.res_at_ns = now_ns
+            if gx_res_sample_start(mut res_sample) {
+            } else {
+                app.res = gx_res_error_meter("无法运行 ps")
+                dirty = true
+            }
+        }
+        if app.layout.rev != saved_layout_rev && now_ns >= layout_check_ns + 500_000_000u64 {
             layout_check_ns = now_ns
             let snap_now: GxSavedLayout = gx_layout_snapshot(app.layout)
             if snap_now != saved_layout {
-                let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout))
+                let _ = gx_save_layout(gx_layout_path(), snap_now)
                 saved_layout = snap_now
             }
+            saved_layout_rev = app.layout.rev
         }
         let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
         // Offscreen capture waits for the first output and a settled turn, or the budget.
@@ -965,22 +982,25 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 cursor_x = ev.a.to_f32() / 16.0
                 cursor_y = ev.b.to_f32() / 16.0
-                app.hover_x = cursor_x
-                app.hover_y = cursor_y
-                app.shell.hover_x = cursor_x
-                app.shell.hover_y = cursor_y
-                app.shell.win_h = app.view_h
                 let over_id: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_title_name_at(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) }
-                if over_id != app.title_hover {
-                    app.title_hover = over_id
-                    dirty = true
-                }
                 let in_side: bool = app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W
-                let hover_ui: bool = in_side || over_id != 0u64 || app.drag_pane != 0u64
-                if hover_ui || hover_ui_was {
+                let side_now: GxSideHit = if in_side {
+                    gx_sidebar_hit_scrolled(cursor_x, cursor_y, app.view_h, app.shell, app.shell.sidebar_scroll)
+                } else {
+                    GxSideHit.None
+                }
+                let title_changed: bool = over_id != app.title_hover
+                let side_changed: bool = side_now != hover_side
+                if title_changed || side_changed || app.drag_pane != 0u64 {
+                    if title_changed {
+                        app.title_hover = over_id
+                    }
+                    hover_side = side_now
+                    app.shell.hover_x = cursor_x
+                    app.shell.hover_y = cursor_y
+                    app.shell.win_h = app.view_h
                     dirty = true
                 }
-                hover_ui_was = hover_ui
                 let want_pointer: bool = app.drag_pane != 0u64 || over_id != 0u64
                 if want_pointer != cursor_pointer {
                     cursor_pointer = want_pointer
@@ -1135,8 +1155,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.shell.menu_open = false
                             app.res_open = !app.res_open
                             if app.res_open {
-                                app.res = gx_sample_resources()
-                                app.res_at_ns = now_ns
+                                app.res = GxResMeter {}
+                                app.res_at_ns = 0u64
                             }
                             dirty = true
                         }
@@ -2134,6 +2154,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             presented = true
         }
     }
+
+    gx_res_sample_close(move res_sample)
 
     // Offscreen runs still owe the caller a frame and a PNG.
     let wrote: bool = true

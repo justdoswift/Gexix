@@ -12,6 +12,46 @@ test "ps output parses pids rss cpu args and skips the ps sampler" {
     assert procs[1u64].args.contains("sweet-bolt")
 }
 
+test "ps parser accepts tabs, trims padding and preserves internal args spaces" {
+    let raw: str = "  200\t  1\t  512   3.2  /Applications/Gexix.app/Contents/MacOS/Gexix --flag value  \n\nbad line\n"
+    let procs: Vec<GxResProc> = gx_parse_ps_output(raw)
+    assert procs.len() == 1u64
+    assert procs[0u64].pid == 200u64
+    assert procs[0u64].ppid == 1u64
+    assert procs[0u64].rss_kb == 512u64
+    assert procs[0u64].cpu > 3.19 && procs[0u64].cpu < 3.21
+    assert procs[0u64].args == "/Applications/Gexix.app/Contents/MacOS/Gexix --flag value"
+    assert gx_res_base_name(procs[0u64].args) == "Gexix"
+    assert gx_res_base_name("   ") == ""
+    assert gx_res_base_name("sweet-bolt --session abc") == "sweet-bolt"
+}
+
+test "async ps sample completes and reports the process tree" {
+    provide { std.sys.SystemProcess, std.os.Libc, std.sys.Clock.Live } {
+        let sample: GxResSample = GxResSample {}
+        assert gx_res_sample_start(mut sample)
+        let deadline: u64 = std.sys.Clock.now() + 3_000_000_000u64
+        let finished: bool = false
+        while !finished && std.sys.Clock.now() < deadline {
+            match gx_res_sample_step(mut sample) {
+                .Ready(m) => {
+                    assert !m.loading
+                    assert m.err.len == 0u64
+                    assert m.total_procs >= 1u64
+                    assert m.app_procs == m.total_procs
+                    finished = true
+                }
+                .Pending => {
+                    let nap: u64 = std.sys.Clock.now() + 2_000_000u64
+                    while std.sys.Clock.now() < nap {}
+                }
+            }
+        }
+        gx_res_sample_close(move sample)
+        assert finished
+    }
+}
+
 test "byte and cpu formatters round to readable units" {
     assert gx_format_bytes(2048u64) == "2 KB"
     let mb: str = gx_format_bytes(1536u64 * 1024u64)

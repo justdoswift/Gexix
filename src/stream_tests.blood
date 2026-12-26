@@ -67,6 +67,25 @@ test "agent_end closes the open turn" {
     assert !t.messages[0u64].streaming
 }
 
+test "message_end caches markdown blocks for rendering" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    let _ = gx_feed(mut t, "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"**bold**\"}}", ix) ?? NO_INDEX
+    let _ = gx_feed(mut t, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":\"**bold**\"}}", ix) ?? NO_INDEX
+    let m: GxMessage = t.messages[0u64]
+    assert !m.streaming
+    assert m.blocks.len() == 1u64
+    assert m.blocks[0u64].text == "bold"
+}
+
+test "clip chars keeps short text and clips by unicode scalar" {
+    assert gx_clip_chars("hello", 10u64) == "hello"
+    assert gx_clip_chars("hello", 3u64) == "hel…"
+    assert gx_clip_chars("你好世界", 2u64) == "你好…"
+    assert gx_clip_chars("", 5u64) == ""
+    assert gx_clip_chars("abc", 0u64) == "…"
+}
+
 test "unknown events are ignored" {
     let t: GxTranscript = GxTranscript {}
     let ix: u64 = gx_feed(mut t, "{\"type\":\"some_future_event\",\"payload\":1}", NO_INDEX) ?? NO_INDEX
