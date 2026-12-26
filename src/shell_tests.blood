@@ -34,6 +34,16 @@ test "dark and light palettes differ in background and text" {
     assert d.selection != l.selection
 }
 
+test "title name chip is the drag handle hit area" {
+    let title: str = "new pane"
+    // A comfortable titlebar starts at the card top and centers a 22pt chip.
+    assert gx_title_name_hit(40.0, 21.0, 10.0, 0.0, 400.0, .Comfortable, title)
+    // Far right of the header and below the chip are not the drag handle.
+    assert !gx_title_name_hit(300.0, 21.0, 10.0, 0.0, 400.0, .Comfortable, title)
+    assert !gx_title_name_hit(40.0, 40.0, 10.0, 0.0, 400.0, .Comfortable, title)
+    assert !gx_title_name_hit(40.0, 30.0, 10.0, 0.0, 400.0, .Compact, title)
+}
+
 test "long titles are cut to one line with an ellipsis" {
     assert gx_truncate_title("short", 24u64) == "short"
     assert gx_truncate_title("20261225|需求|这个状态要梳理下，目前的状况", 24u64) == "20261225|需求|这个状态要梳理下，目前…"

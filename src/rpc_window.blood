@@ -969,6 +969,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 app.shell.hover_x = cursor_x
                 app.shell.hover_y = cursor_y
                 app.shell.win_h = app.view_h
+                let over_name: bool = app.drag_pane != 0u64 || gx_title_name_hovered(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style)
+                let _ = sh.set_cursor(if over_name { ui.PointerCursor.Pointer } else { ui.PointerCursor.Default })
             }
             if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                 app.shell.menu_open = false
@@ -1714,6 +1716,12 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     let r: GxPaneRect = rects[i]
                     if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + gx_titlebar_h(app.shell.pane_style) {
                         drag_pane = r.id
+                        app.drag_pane = r.id
+                        app.drag_title = gx_layout_pane_title(app.layout, r.id)
+                        app.drag_x = tx_pt
+                        app.drag_y = ty_pt
+                        app.drag_target = 0u64
+                        app.drag_hint = ""
                         app.status = gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动")
                         dirty = true
                     }
@@ -1728,16 +1736,31 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
                 let mx: f32 = mx_pt - side_w - GX_GUTTER
                 let my: f32 = my_pt - GX_GUTTER_TOP
+                app.drag_x = mx_pt
+                app.drag_y = my_pt
                 match gx_layout_hit(app.layout, app.canvas_w, app.canvas_h, mx, my) {
                     .Some(under) => {
                         if under != drag_pane {
                             match gx_layout_drop_zone(app.layout, app.canvas_w, app.canvas_h, under, mx, my) {
-                                .Some(zone) => app.status = gx_drop_hint(zone, app.shell.lang),
-                                .None => {},
+                                .Some(zone) => {
+                                    app.drag_target = under
+                                    app.drag_hint = gx_drop_hint(zone, app.shell.lang)
+                                    app.status = gx_drop_hint(zone, app.shell.lang)
+                                }
+                                .None => {
+                                    app.drag_target = 0u64
+                                    app.drag_hint = ""
+                                },
                             }
+                        } else {
+                            app.drag_target = 0u64
+                            app.drag_hint = ""
                         }
                     }
-                    .None => {},
+                    .None => {
+                        app.drag_target = 0u64
+                        app.drag_hint = ""
+                    },
                 }
                 dirty = true
                 continue
@@ -1750,6 +1773,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let uy: f32 = uy_pt - GX_GUTTER_TOP
                 let moved: u64 = drag_pane
                 drag_pane = 0u64
+                app.drag_pane = 0u64
+                app.drag_target = 0u64
+                app.drag_hint = ""
                 match gx_layout_hit(app.layout, app.canvas_w, app.canvas_h, ux, uy) {
                     .Some(under) => {
                         if under != moved {

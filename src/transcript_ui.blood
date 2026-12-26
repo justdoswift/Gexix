@@ -61,6 +61,13 @@ pub struct GxRpcApp {
     pub res_open: bool = false,
     pub res: GxResMeter = GxResMeter {},
     pub res_at_ns: u64 = 0u64,
+    /// Pane drag preview: grabbed pane, pointer position, hovered drop target.
+    pub drag_pane: u64 = 0u64,
+    pub drag_x: f32 = 0.0,
+    pub drag_y: f32 = 0.0,
+    pub drag_title: str = "",
+    pub drag_target: u64 = 0u64,
+    pub drag_hint: str = "",
 }
 
 /// The label a message block starts with, in the interface language `lang`.
@@ -459,8 +466,13 @@ priv fn gx_draw_pane_leaf(
     })
     let node_ix: u64 = gx_layout_node_index(app.layout, id)
     let pane_path: str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd.clone() } else { "" }
+    let hovered_name: bool = app.drag_pane == 0u64 && app.hover_x >= 0.0 && app.hover_y >= 0.0 && match gx_layout_card_rect(app.layout, id, app.view_w, app.view_h, app.shell.sidebar_shown) {
+        .Some(cr) => gx_title_name_hit(app.hover_x, app.hover_y, cr.x, cr.y, cr.w, app.shell.pane_style, title),
+        .None => false,
+    }
+    let being_dragged: bool = app.drag_pane == id
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
-        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, mut v)
+        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, hovered_name, being_dragged, mut v)
         let scale: f32 = gx_font_scale(app.settings.font_size)
         if focused {
             gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, app.sel_anchor, app.sel_focus, app.find_query, mut v)
@@ -650,11 +662,18 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
         }
         if !app.show_settings && !app.show_stats && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open && !app.res_open {
             let tip: str = gx_sidebar_tip(app.shell)
+            if tip.len == 0u64 && app.drag_pane == 0u64 && gx_title_name_hovered(app.layout, app.shell.hover_x, app.shell.hover_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) {
+                tip = gx_text(gx_lang_for(app.settings.locale), "Hold and drag to move this pane", "按住拖动以移动此窗格")
+            }
             if tip.len > 0u64 {
                 gx_draw_tooltip(tip, app.shell.hover_x + 14.0, app.shell.hover_y + 18.0, app.colors, app.view_w, app.view_h, mut v)
             }
         }
         gx_draw_resource_popover(app.res_open, app.res, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
+        if app.drag_pane != 0u64 {
+            gx_draw_drop_target(app.layout, app.drag_target, app.view_w, app.view_h, app.shell.sidebar_shown, app.colors, mut v)
+            gx_draw_drag_ghost(app.drag_title, app.drag_hint, app.drag_x, app.drag_y, app.colors, app.view_w, app.view_h, mut v)
+        }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
         if app.shell.notice.len > 0u64 {
             gx_draw_notice(app.shell.notice.clone(), app.colors, app.view_w, app.view_h, mut v)

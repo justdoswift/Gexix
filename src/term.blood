@@ -140,6 +140,13 @@ struct GxApp {
     res_open: bool = false,
     res: GxResMeter = GxResMeter {},
     res_at_ns: u64 = 0u64,
+    /// Pane drag preview: grabbed pane, pointer position, hovered drop target.
+    drag_pane: u64 = 0u64,
+    drag_x: f32 = 0.0,
+    drag_y: f32 = 0.0,
+    drag_title: str = "",
+    drag_target: u64 = 0u64,
+    drag_hint: str = "",
 }
 
 /// Grid size of pane `id` inside a layout tree for the current window/sidebar/style.
@@ -564,11 +571,18 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
         }
         if !app.show_settings && !app.show_stats && !app.search_open && !app.drawer.open && !app.context.open && !app.res_open {
             let tip: str = gx_sidebar_tip(app.shell)
+            if tip.len == 0u64 && app.drag_pane == 0u64 && gx_title_name_hovered(app.layout, app.shell.hover_x, app.shell.hover_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) {
+                tip = gx_text(gx_lang_for(app.settings.locale), "Hold and drag to move this pane", "按住拖动以移动此窗格")
+            }
             if tip.len > 0u64 {
                 gx_draw_tooltip(tip, app.shell.hover_x + 14.0, app.shell.hover_y + 18.0, app.colors, app.view_w, app.view_h, mut v)
             }
         }
         gx_draw_resource_popover(app.res_open, app.res, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
+        if app.drag_pane != 0u64 {
+            gx_draw_drop_target(app.layout, app.drag_target, app.view_w, app.view_h, app.shell.sidebar_shown, app.colors, mut v)
+            gx_draw_drag_ghost(app.drag_title, app.drag_hint, app.drag_x, app.drag_y, app.colors, app.view_w, app.view_h, mut v)
+        }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
         if app.shell.notice.len > 0u64 {
             gx_draw_notice(app.shell.notice.clone(), app.colors, app.view_w, app.view_h, mut v)
@@ -678,8 +692,13 @@ priv fn gx_draw_term_leaf(app: GxApp, id: u64, title: str, w_sz: ui.Sizing, h_sz
     })
     let node_ix: u64 = gx_layout_node_index(app.layout, id)
     let pane_path: str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd.clone() } else { "" }
+    let hovered_name: bool = app.drag_pane == 0u64 && app.shell.hover_x >= 0.0 && app.shell.hover_y >= 0.0 && match gx_layout_card_rect(app.layout, id, app.view_w, app.view_h, app.shell.sidebar_shown) {
+        .Some(cr) => gx_title_name_hit(app.shell.hover_x, app.shell.hover_y, cr.x, cr.y, cr.w, app.shell.pane_style, title),
+        .None => false,
+    }
+    let being_dragged: bool = app.drag_pane == id
     v.col("term_pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
-        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, mut v)
+        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, hovered_name, being_dragged, mut v)
         if focused {
             ui.terminal.view_pane(app.pane, mut v)
         } else {
@@ -1487,6 +1506,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 app.shell.hover_x = cursor_x
                 app.shell.hover_y = cursor_y
                 app.shell.win_h = app.view_h
+                let over_name: bool = app.drag_pane != 0u64 || gx_title_name_hovered(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style)
+                let _ = sh.set_cursor(if over_name { ui.PointerCursor.Pointer } else { ui.PointerCursor.Default })
             }
             if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                 app.shell.menu_open = false
@@ -2212,6 +2233,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     let r: GxPaneRect = rects[i]
                     if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + gx_titlebar_h(app.shell.pane_style) {
                         drag_pane = r.id
+                        app.drag_pane = r.id
+                        app.drag_title = gx_layout_pane_title(app.layout, r.id)
+                        app.drag_x = tx_pt
+                        app.drag_y = ty_pt
+                        app.drag_target = 0u64
+                        app.drag_hint = ""
                         gx_notice_show(mut app.shell, gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动"), now_ns)
                         scene.invalidate()
                     }
@@ -2228,16 +2255,31 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 let my: f32 = my_pt - GX_GUTTER_TOP
                 let cw_m: f32 = app.view_w - side_w - GX_CANVAS_INSET_X
                 let ch_m: f32 = app.view_h - GX_CANVAS_INSET_Y
+                app.drag_x = mx_pt
+                app.drag_y = my_pt
                 match gx_layout_hit(app.layout, cw_m, ch_m, mx, my) {
                     .Some(under) => {
                         if under != drag_pane {
                             match gx_layout_drop_zone(app.layout, cw_m, ch_m, under, mx, my) {
-                                .Some(zone) => gx_notice_show(mut app.shell, gx_drop_hint(zone, app.shell.lang), now_ns),
-                                .None => {},
+                                .Some(zone) => {
+                                    app.drag_target = under
+                                    app.drag_hint = gx_drop_hint(zone, app.shell.lang)
+                                    gx_notice_show(mut app.shell, gx_drop_hint(zone, app.shell.lang), now_ns)
+                                }
+                                .None => {
+                                    app.drag_target = 0u64
+                                    app.drag_hint = ""
+                                },
                             }
+                        } else {
+                            app.drag_target = 0u64
+                            app.drag_hint = ""
                         }
                     }
-                    .None => {},
+                    .None => {
+                        app.drag_target = 0u64
+                        app.drag_hint = ""
+                    },
                 }
                 scene.invalidate()
                 continue
@@ -2252,6 +2294,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 let uy: f32 = uy_pt - GX_GUTTER_TOP
                 let moved: u64 = drag_pane
                 drag_pane = 0u64
+                app.drag_pane = 0u64
+                app.drag_target = 0u64
+                app.drag_hint = ""
                 match gx_layout_hit(app.layout, cw, ch, ux, uy) {
                     .Some(under) => {
                         if under != moved {
