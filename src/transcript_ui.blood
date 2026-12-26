@@ -453,8 +453,10 @@ priv fn gx_draw_pane_leaf(
         glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
         clip_children: true,
     })
+    let node_ix: u64 = gx_layout_node_index(app.layout, id)
+    let pane_path: str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd.clone() } else { "" }
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
-        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone() }, c, app.shell.pane_style, mut v)
+        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, mut v)
         let scale: f32 = gx_font_scale(app.settings.font_size)
         if focused {
             gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, app.sel_anchor, app.sel_focus, app.find_query, mut v)

@@ -618,14 +618,20 @@ pub fn gx_shell_apply_selection(mut shell: GxShell, id: str) -> str {
     ""
 }
 
-/// Copies the selected row title into the first pane's title bar.
+/// Copies the selected row title/directory into the first pane's title bar.
 pub fn gx_shell_sync_pane_title(mut shell: GxShell) {
-    if shell.panes.len() == 0u64 {
+    let title: str = gx_selected_title(shell)
+    if title.len == 0u64 {
         return
     }
-    let title: str = gx_selected_title(shell)
-    if title.len > 0u64 {
-        shell.panes[0u64].title = title
+    let dir: str = gx_selected_dir(shell)
+    if shell.panes.len() == 0u64 {
+        shell.panes.push(GxPane { title: title, path: dir, branch: "" })
+        return
+    }
+    shell.panes[0u64].title = title
+    if dir.len > 0u64 {
+        shell.panes[0u64].path = dir
     }
 }
 
@@ -779,7 +785,7 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: G
         }
         v.row("titlebar_right${suf}", ui.Box { gap: 6.0, align: .Center }) { mut v =>
             if pane.path.len() > 0u64 {
-                gx_draw_chip(1u32, key_mark, pane.path, c, mut v)
+                gx_draw_chip(1u32, key_mark, gx_truncate_title(pane.path, 32u64), c, mut v)
             }
             if pane.branch.len() > 0u64 {
                 gx_draw_chip(2u32, key_mark, pane.branch, c, mut v)
@@ -856,4 +862,49 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         } else { "" },
         .None => "",
     }
+}
+
+/// Current git branch for `dir`, or "" when it is not a repository.
+pub fn gx_git_branch(dir: str) -> str needs { std.sys.Process } {
+    if dir.len == 0u64 {
+        return ""
+    }
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/env")
+    cmd.args.push("git")
+    cmd.args.push("-C")
+    cmd.args.push(dir.clone())
+    cmd.args.push("rev-parse")
+    cmd.args.push("--abbrev-ref")
+    cmd.args.push("HEAD")
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    let child: std.sys.IoChild = match spawned {
+        .Ok(c) => c,
+        .Err(_) => return "",
+    }
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(512u64)
+    let out: str = ""
+    let read: Result<u64, std.sys.IoError> = try {
+        .Ok(child.read_stdout_within(mut buf, 80_000_000u64)?)
+    } catch {
+        err => .Err(err),
+    }
+    match read {
+        .Ok(got) => if got > 0u64 { out.push(std.text.from_utf8_lossy(buf.view_of())) },
+        .Err(_) => {},
+    }
+    let closed: Result<std.sys.Output, std.sys.IoError> = try {
+        .Ok(std.sys.IoChild.close(move child)?)
+    } catch {
+        err => .Err(err),
+    }
+    let _ = closed
+    let clean: str = out.trim().clone()
+    if clean == "HEAD" {
+        return ""
+    }
+    clean
 }

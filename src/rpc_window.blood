@@ -639,6 +639,12 @@ priv fn gx_rpc_switch_to(
         app.composer.clear()
         let _ = gx_layout_set_pane_context(mut app.layout, focused, spec.title, spec.resume, spec.cwd)
         app.status = spec.status.clone()
+        if app.shell.panes.len() == 0u64 {
+            app.shell.panes.push(GxPane { title: spec.title.clone(), path: spec.cwd.clone(), branch: gx_git_branch(spec.cwd) })
+        } else {
+            app.shell.panes[0u64].path = spec.cwd.clone()
+            app.shell.panes[0u64].branch = gx_git_branch(spec.cwd)
+        }
         if app.drawer.open {
             gx_drawer_refresh(mut app.drawer, spec.cwd, app.shell.lang)
         }
@@ -745,6 +751,17 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let startup_resume: str = gx_selected_resume(shell)
     let startup_dir: str = gx_selected_dir(shell)
     let cwd: str = if startup_dir.len > 0u64 { startup_dir } else { gx_rpc_cwd(opts) }
+    if shell.panes.len() == 0u64 {
+        let pane_title: str = if startup_resume.len > 0u64 { gx_selected_title(shell) } else { opts.title.clone() }
+        shell.panes.push(GxPane { title: pane_title, path: cwd.clone(), branch: gx_git_branch(cwd) })
+    } else {
+        if shell.panes[0u64].path.len == 0u64 {
+            shell.panes[0u64].path = cwd.clone()
+        }
+        if shell.panes[0u64].branch.len == 0u64 {
+            shell.panes[0u64].branch = gx_git_branch(cwd)
+        }
+    }
     let (first_slot, rpc_ok) = gx_slot_open(1u64, program, gx_rpc_session_args(opts, startup_resume), cwd)
     if !rpc_ok {
         gx_slot_close(move first_slot)

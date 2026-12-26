@@ -641,8 +641,10 @@ priv fn gx_draw_term_leaf(app: GxApp, id: u64, title: str, w_sz: ui.Sizing, h_sz
         glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
         clip_children: true,
     })
+    let node_ix: u64 = gx_layout_node_index(app.layout, id)
+    let pane_path: str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd.clone() } else { "" }
     v.col("term_pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
-        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone() }, c, app.shell.pane_style, mut v)
+        gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, mut v)
         if focused {
             ui.terminal.view_pane(app.pane, mut v)
         } else {
@@ -1232,6 +1234,18 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
     let base_args: Vec<str> = opts.args.clone()
     let animations: bool = settings.animations
+    if shell.panes.len() == 0u64 {
+        let picked_title: str = gx_selected_title(shell)
+        let pane_title: str = if picked_title.len > 0u64 { picked_title } else { opts.title.clone() }
+        shell.panes.push(GxPane { title: pane_title, path: startup_cwd.clone(), branch: gx_git_branch(startup_cwd) })
+    } else {
+        if shell.panes[0u64].path.len == 0u64 {
+            shell.panes[0u64].path = startup_cwd.clone()
+        }
+        if shell.panes[0u64].branch.len == 0u64 {
+            shell.panes[0u64].branch = gx_git_branch(startup_cwd)
+        }
+    }
     let first_title: str = if shell.panes.len() > 0u64 { shell.panes[0u64].title.clone() } else { opts.title.clone() }
     let layout: GxLayout = gx_layout_single(first_title)
     let _ = gx_layout_set_pane_context(mut layout, 1u64, first_title, startup_resume, startup_cwd)
@@ -2123,6 +2137,14 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
                     app.pane = move next_pane
                     app.cwd = spawn_cwd
+                    if app.shell.panes.len() == 0u64 {
+                        let p_title: str = gx_selected_title(app.shell)
+                        let p_final: str = if p_title.len > 0u64 { p_title } else { gx_text(app.shell.lang, "New session", "新会话") }
+                        app.shell.panes.push(GxPane { title: p_final, path: app.cwd.clone(), branch: gx_git_branch(app.cwd.clone()) })
+                    } else {
+                        app.shell.panes[0u64].path = app.cwd.clone()
+                        app.shell.panes[0u64].branch = gx_git_branch(app.cwd.clone())
+                    }
                     let picked_title: str = gx_selected_title(app.shell)
                     if picked_title.len > 0u64 {
                         let _ = gx_layout_set_pane_context(mut app.layout, focused_id, picked_title, restart_id.clone(), app.cwd.clone())
