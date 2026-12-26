@@ -903,53 +903,42 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
 }
 
 /// Current git branch for `dir`, or "" when it is not a repository.
-pub fn gx_git_branch(dir: str) -> str needs { std.sys.Process } {
+pub fn gx_git_branch(dir: str) -> str needs { std.sys.Fs } {
     if dir.len == 0u64 {
         return ""
     }
-    let cmd: std.sys.Command = std.sys.command("/usr/bin/git")
-    cmd.args.push("-C")
-    cmd.args.push(dir.clone())
-    cmd.args.push("rev-parse")
-    cmd.args.push("--abbrev-ref")
-    cmd.args.push("HEAD")
-    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
-        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    let git_path: str = "${dir}/.git"
+    let raw: str = try {
+        std.sys.Fs.read_text(git_path)?
     } catch {
-        err => .Err(err),
+        std.sys.IoError { .. } => "",
+        std.Malformed { .. } => "",
     }
-    let child: std.sys.IoChild = match spawned {
-        .Ok(c) => c,
-        .Err(_) => return "",
-    }
-    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(512u64)
-    let out: str = ""
-    let going: bool = true
-    while going {
-        let read: Result<u64, std.sys.IoError> = try {
-            .Ok(child.read_stdout_within(mut buf, 200_000_000u64)?)
+    let head: str = ""
+    let link: str = raw.trim()
+    if link.starts_with("gitdir: ") {
+        let target: str = link[8u64..link.len].trim().clone()
+        let full: str = if target.starts_with("/") { target } else { "${dir}/${target}" }
+        let h: str = try {
+            std.sys.Fs.read_text("${full}/HEAD")?
         } catch {
-            err => .Err(err),
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
         }
-        match read {
-            .Ok(got) => if got == 0u64 {
-                going = false
-            } else {
-                out.push(std.text.from_utf8_lossy(buf.view_of()))
-                buf.clear()
-            },
-            .Err(_) => going = false,
+        head = h
+    } else {
+        let h: str = try {
+            std.sys.Fs.read_text("${git_path}/HEAD")?
+        } catch {
+            std.sys.IoError { .. } => "",
+            std.Malformed { .. } => "",
         }
+        head = h
     }
-    let closed: Result<std.sys.Output, std.sys.IoError> = try {
-        .Ok(std.sys.IoChild.close(move child)?)
-    } catch {
-        err => .Err(err),
+    let line: str = head.trim()
+    let prefix: str = "ref: refs/heads/"
+    if line.starts_with(prefix) {
+        return line[prefix.len..line.len].clone()
     }
-    let _ = closed
-    let clean: str = out.trim().clone()
-    if clean == "HEAD" {
-        return ""
-    }
-    clean
+    ""
 }
