@@ -57,6 +57,10 @@ pub struct GxRpcApp {
     pub hover_y: f32 = -1.0,
     /// Right-hand Files/Changes drawer.
     pub drawer: GxDrawer = GxDrawer {},
+    /// Resource usage popover: open flag and last sample time.
+    pub res_open: bool = false,
+    pub res: GxResMeter = GxResMeter {},
+    pub res_at_ns: u64 = 0u64,
 }
 
 /// The label a message block starts with, in the interface language `lang`.
@@ -644,12 +648,13 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
         if app.search_open {
             gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }
-        if !app.show_settings && !app.show_stats && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open {
+        if !app.show_settings && !app.show_stats && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open && !app.res_open {
             let tip: str = gx_sidebar_tip(app.shell)
             if tip.len > 0u64 {
                 gx_draw_tooltip(tip, app.shell.hover_x + 14.0, app.shell.hover_y + 18.0, app.colors, app.view_w, app.view_h, mut v)
             }
         }
+        gx_draw_resource_popover(app.res_open, app.res, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
         if app.shell.notice.len > 0u64 {
             gx_draw_notice(app.shell.notice.clone(), app.colors, app.view_w, app.view_h, mut v)

@@ -1,0 +1,358 @@
+/// Resource usage popover: samples this process tree with /bin/ps.
+namespace gexix
+
+pub struct GxResProc {
+    pub pid: u64 = 0u64,
+    pub ppid: u64 = 0u64,
+    pub rss_kb: u64 = 0u64,
+    pub cpu: f32 = 0.0,
+    pub args: str = "",
+}
+
+pub struct GxResRow {
+    pub title: str = "",
+    pub detail: str = "",
+    pub mem_bytes: u64 = 0u64,
+    pub cpu: f32 = 0.0,
+    pub procs: u64 = 0u64,
+}
+
+pub struct GxResMeter {
+    pub loading: bool = true,
+    pub err: str = "",
+    pub app_mem: u64 = 0u64,
+    pub app_cpu: f32 = 0.0,
+    pub app_procs: u64 = 0u64,
+    pub rows: Vec<GxResRow> = Vec.new<GxResRow>(),
+    pub total_mem: u64 = 0u64,
+    pub total_cpu: f32 = 0.0,
+    pub total_procs: u64 = 0u64,
+}
+
+pub const GX_RES_PANEL_W: f32 = 420.0
+pub const GX_RES_PANEL_X: f32 = 64.0
+pub const GX_RES_PANEL_Y: f32 = 50.0
+
+pub fn gx_resource_panel_rect(view_w: f32, view_h: f32) -> GxSearchRect {
+    let w: f32 = if view_w < GX_RES_PANEL_W + GX_RES_PANEL_X + 16.0 { view_w - GX_RES_PANEL_X - 16.0 } else { GX_RES_PANEL_W }
+    let h: f32 = 300.0
+    GxSearchRect { x: GX_RES_PANEL_X, y: GX_RES_PANEL_Y, w: if w < 240.0 { 240.0 } else { w }, h: if h > view_h - GX_RES_PANEL_Y - 12.0 { view_h - GX_RES_PANEL_Y - 12.0 } else { h } }
+}
+
+pub fn gx_resource_panel_inside(x: f32, y: f32, view_w: f32, view_h: f32) -> bool {
+    let r: GxSearchRect = gx_resource_panel_rect(view_w, view_h)
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
+pub fn gx_format_bytes(bytes: u64) -> str {
+    if bytes >= 1_073_741_824u64 {
+        let gb: f32 = bytes.to_f32() / 1_073_741_824.0
+        return "${std.text.show<u64>((gb * 10.0 + 0.5).to_u64() / 10u64)}.${std.text.show<u64>((gb * 10.0 + 0.5).to_u64() % 10u64)} GB"
+    }
+    if bytes >= 1_048_576u64 {
+        let mb: u64 = (bytes + 524_288u64) / 1_048_576u64
+        return "${std.text.show<u64>(mb)} MB"
+    }
+    if bytes >= 1024u64 {
+        let kb: u64 = (bytes + 512u64) / 1024u64
+        return "${std.text.show<u64>(kb)} KB"
+    }
+    "${std.text.show<u64>(bytes)} B"
+}
+
+pub fn gx_format_cpu(cpu: f32) -> str {
+    let tenths: u64 = (cpu * 10.0 + 0.5).to_u64()
+    "${std.text.show<u64>(tenths / 10u64)}.${std.text.show<u64>(tenths % 10u64)}%"
+}
+
+pub fn gx_format_count(n: u64) -> str {
+    std.text.show<u64>(n)
+}
+
+priv fn gx_parse_u64(s: str) -> u64 {
+    let out: u64 = 0u64
+    for i in 0..s.len {
+        let b: u8 = s.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            out = out * 10u64 + (b - 48u8).to_u64()
+        } else {
+            break
+        }
+    }
+    out
+}
+
+priv fn gx_parse_f32(s: str) -> f32 {
+    let whole: u64 = 0u64
+    let frac: u64 = 0u64
+    let scale: f32 = 1.0
+    let seen_dot: bool = false
+    for i in 0..s.len {
+        let b: u8 = s.byte(i)
+        if b == 46u8 {
+            seen_dot = true
+        } else if b >= 48u8 && b <= 57u8 {
+            if seen_dot {
+                frac = frac * 10u64 + (b - 48u8).to_u64()
+                scale = scale * 10.0
+            } else {
+                whole = whole * 10u64 + (b - 48u8).to_u64()
+            }
+        } else if b == 32u8 || b == 9u8 {
+            break
+        }
+    }
+    whole.to_f32() + frac.to_f32() / scale
+}
+
+priv fn gx_res_base_name(args: str) -> str {
+    let parts: Vec<str> = std.text.split_whitespace(args)
+    if parts.len() == 0u64 {
+        return ""
+    }
+    let first: str = parts[0].clone()
+    let cut: u64 = first.rfind("/") ?? 0u64
+    let base: str = if cut > 0u64 { first[cut + 1u64..first.len].clone() } else { first }
+    base
+}
+
+pub fn gx_parse_ps_output(raw: str) -> Vec<GxResProc> {
+    let out: Vec<GxResProc> = Vec.new<GxResProc>()
+    for line in raw.split("\n") {
+        let text: str = line.trim()
+        if text.len == 0u64 {
+            continue
+        }
+        let parts: Vec<str> = std.text.split_whitespace(text)
+        if parts.len() < 5u64 {
+            continue
+        }
+        let pid: u64 = gx_parse_u64(parts[0].clone())
+        if pid == 0u64 {
+            continue
+        }
+        let ppid: u64 = gx_parse_u64(parts[1].clone())
+        let rss_kb: u64 = gx_parse_u64(parts[2].clone())
+        let cpu: f32 = gx_parse_f32(parts[3].clone())
+        let args: str = ""
+        let j: u64 = 4u64
+        while j < parts.len() {
+            if args.len > 0u64 {
+                args.push(" ")
+            }
+            args.push(parts[j].clone())
+            j += 1u64
+        }
+        let base: str = gx_res_base_name(args)
+        if base == "ps" {
+            continue
+        }
+        out.push(GxResProc { pid: pid, ppid: ppid, rss_kb: rss_kb, cpu: cpu, args: args })
+    }
+    out
+}
+
+priv fn gx_run_ps() -> Result<str, str> needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/bin/ps")
+    cmd.args.push("-axo")
+    cmd.args.push("pid=,ppid=,rss=,%cpu=,args=")
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    let child: std.sys.IoChild = match spawned {
+        .Ok(c) => c,
+        .Err(_) => return .Err("无法运行 ps"),
+    }
+    let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
+    let out: str = ""
+    let going: bool = true
+    while going {
+        let read: Result<u64, std.sys.IoError> = try {
+            .Ok(child.read_stdout_within(mut buf, 200_000_000u64)?)
+        } catch {
+            err => .Err(err),
+        }
+        match read {
+            .Ok(got) => if got == 0u64 {
+                going = false
+            } else {
+                out.push(std.text.from_utf8_lossy(buf.view_of()))
+                buf.clear()
+            },
+            .Err(_) => going = false,
+        }
+    }
+    let closed: Result<std.sys.Output, std.sys.IoError> = try {
+        .Ok(std.sys.IoChild.close(move child)?)
+    } catch {
+        err => .Err(err),
+    }
+    let _ = closed
+    .Ok(out)
+}
+
+priv fn gx_res_collect_tree(procs: Vec<GxResProc>, root: u64) -> GxResRow {
+    // BFS over ppid; small trees, so a fixed stack list is enough.
+    let mem: u64 = 0u64
+    let cpu: f32 = 0.0
+    let n: u64 = 0u64
+    let queue: Vec<u64> = Vec.new<u64>()
+    let seen: Vec<u64> = Vec.new<u64>()
+    queue.push(root)
+    while queue.len() > 0u64 {
+        let cur: u64 = queue.pop() ?? 0u64
+        let mut_dup: bool = false
+        for k in 0..seen.len() {
+            if seen[k] == cur {
+                mut_dup = true
+            }
+        }
+        if mut_dup {
+            continue
+        }
+        seen.push(cur)
+        for i in 0..procs.len() {
+            if procs[i].pid == cur {
+                mem += procs[i].rss_kb * 1024u64
+                cpu += procs[i].cpu
+                n += 1u64
+            }
+        }
+        for i in 0..procs.len() {
+            if procs[i].ppid == cur {
+                queue.push(procs[i].pid)
+            }
+        }
+    }
+    GxResRow { mem_bytes: mem, cpu: cpu, procs: n }
+}
+
+/// Samples the Gexix process tree: total memory/CPU, the app row, and one row per child subtree.
+pub fn gx_sample_resources() -> GxResMeter needs { std.sys.Process } {
+    let meter: GxResMeter = GxResMeter {}
+    let self_pid: u64 = std.sys.Process.pid().to_u64()
+    let raw: str = match gx_run_ps() {
+        .Ok(text) => text,
+        .Err(msg) => {
+            meter.loading = false
+            meter.err = msg.clone()
+            return meter
+        }
+    }
+    let procs: Vec<GxResProc> = gx_parse_ps_output(raw)
+    let totals: GxResRow = gx_res_collect_tree(procs, self_pid)
+    meter.loading = false
+    meter.total_mem = totals.mem_bytes
+    meter.total_cpu = totals.cpu
+    meter.total_procs = totals.procs
+    meter.app_mem = totals.mem_bytes
+    meter.app_cpu = totals.cpu
+    meter.app_procs = totals.procs
+    // One row per direct child of this process, with its own subtree summed.
+    for i in 0..procs.len() {
+        if procs[i].ppid == self_pid && procs[i].pid != self_pid {
+            let child_pid: u64 = procs[i].pid
+            let sub: GxResRow = gx_res_collect_tree(procs, child_pid)
+            let base: str = gx_res_base_name(procs[i].args.clone())
+            let title: str = if base.len > 0u64 { base } else { "进程 ${std.text.show<u64>(child_pid)}" }
+            meter.rows.push(GxResRow { title: title, detail: "PID ${std.text.show<u64>(child_pid)} · ${std.text.show<u64>(sub.procs)} 个进程", mem_bytes: sub.mem_bytes, cpu: sub.cpu, procs: sub.procs })
+        }
+    }
+    meter
+}
+
+/// Draws the resource usage popover under the sidebar gauge button.
+pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lang: GxLang, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
+    if !open {
+        return
+    }
+    let rect: GxSearchRect = gx_resource_panel_rect(view_w, view_h)
+    let panel_st: ui.StyleId = v.style(ui.Style {
+        bg: .Some(colors.surface),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        radius: 16.0,
+        shadow_blur: 20.0,
+        shadow_dy: 6.0,
+        shadow_alpha: 0.14,
+        clip_children: true,
+    })
+    let title_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
+    let muted_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let row_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+    let val_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    let ink_bg: ui.StyleId = v.style(ui.Style { bg: .Some(colors.text), radius: 12.0 })
+    let ink_val: ui.StyleId = v.style(ui.Style { color: .Some(colors.surface), font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD) })
+    let ink_lbl: ui.StyleId = v.style(ui.Style { color: .Some(colors.surface), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    let live_green: ui.Color = ui.Color.from_rgb(0x30a14eu32, 1.0)
+    v.col("res_layer", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        if rect.y > 0.0 { v.spacer("res_top", .Fill, .Fixed { pt: rect.y }) }
+        v.row("res_row", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+            if rect.x > 0.0 { v.spacer("res_left", .Fixed { pt: rect.x }, .Fill) }
+            v.col("res_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Hug, gap: 0.0 }) { mut v =>
+                v.row("res_header", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, gap: 9.0, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                    let icon_wrap_st: ui.StyleId = v.style(ui.Style { radius: 7.0, bg: .Some(colors.text) })
+                    v.row("res_icon_wrap", ui.Box { style: icon_wrap_st, w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                        v.system_symbol("res_icon", "gauge", 14.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: colors.surface })
+                    }
+                    v.text("res_title", gx_text(lang, "Resource usage", "资源占用"), title_st)
+                    v.spacer("res_header_fill", .Fill, .Fixed { pt: 1.0 })
+                    if !m.loading && m.err.len == 0u64 {
+                        let dot_st: ui.StyleId = v.style(ui.Style { radius: 3.0, bg: .Some(live_green) })
+                        v.row("res_live_dot", ui.Box { style: dot_st, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } }) { mut v => let _ = v }
+                        v.text("res_live", gx_text(lang, "Live", "实时"), muted_st)
+                    }
+                }
+                if m.loading {
+                    v.row("res_loading_row", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.text("res_loading", gx_text(lang, "Sampling…", "采样中…"), muted_st)
+                    }
+                } else if m.err.len > 0u64 {
+                    v.row("res_err_row", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.text("res_err", m.err.clone(), muted_st)
+                    }
+                } else {
+                    v.row("res_total_wrap", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 10.0, specified: true } }) { mut v =>
+                        v.row("res_total", ui.Box { style: ink_bg, w: .Fill, h: .Fixed { pt: 46.0 }, align: .Center, gap: 11.0, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true } }) { mut v =>
+                            v.text("res_total_lbl", gx_text(lang, "Total", "总计"), ink_lbl)
+                            v.text("res_total_mem", gx_format_bytes(m.total_mem), ink_val)
+                            v.spacer("res_total_fill", .Fill, .Fixed { pt: 1.0 })
+                            v.text("res_total_cpu", gx_format_cpu(m.total_cpu), ink_val)
+                        }
+                    }
+                    v.row("res_cols", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, align: .Center, gap: 10.0, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.text("res_col_proc", gx_text(lang, "Process", "进程"), muted_st)
+                        v.spacer("res_col_fill", .Fill, .Fixed { pt: 1.0 })
+                        v.text("res_col_mem", gx_text(lang, "Memory", "内存"), muted_st)
+                        v.text("res_col_cpu", gx_text(lang, "CPU", "CPU"), muted_st)
+                    }
+                    v.row("res_app_row", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 10.0, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.text("res_app_name", "Gexix", row_st)
+                        v.spacer("res_app_fill", .Fill, .Fixed { pt: 1.0 })
+                        v.text("res_app_mem", gx_format_bytes(m.app_mem), val_st)
+                        v.text("res_app_cpu", gx_format_cpu(m.app_cpu), val_st)
+                    }
+                    if m.rows.len() == 0u64 {
+                        v.row("res_empty_row", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                            v.text("res_empty", gx_text(lang, "No child processes", "没有子进程"), muted_st)
+                        }
+                    }
+                    for i in 0..m.rows.len() {
+                        let row: GxResRow = m.rows[i]
+                        v.row("res_row_${i}", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 10.0, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                            v.text("res_row_name_${i}", row.title.clone(), row_st)
+                            v.spacer("res_row_fill_${i}", .Fill, .Fixed { pt: 1.0 })
+                            v.text("res_row_mem_${i}", gx_format_bytes(row.mem_bytes), val_st)
+                            v.text("res_row_cpu_${i}", gx_format_cpu(row.cpu), val_st)
+                        }
+                    }
+                }
+                v.row("res_footer", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.text("res_footer_text", gx_text(lang, "Refreshes every second", "每秒自动刷新"), muted_st)
+                }
+            }
+        }
+    }
+}

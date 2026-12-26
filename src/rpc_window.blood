@@ -883,6 +883,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         if gx_notice_tick(mut app.shell, now_ns) {
             dirty = true
         }
+        if app.res_open && now_ns >= app.res_at_ns + 1_000_000_000u64 {
+            app.res = gx_sample_resources()
+            app.res_at_ns = now_ns
+            dirty = true
+        }
         let elapsed: u64 = if now_ns >= start_ns { now_ns - start_ns } else { 0u64 }
         // Offscreen capture waits for the first output and a settled turn, or the budget.
         if headless && presented && !dirty && elapsed >= gx_RPC_SHOT_BUDGET_NS {
@@ -1009,6 +1014,28 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 dirty = true
                 continue
             }
+            if app.res_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                app.res_open = false
+                dirty = true
+                continue
+            }
+            if app.res_open && ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
+                let rx_pt: f32 = ev.a.to_f32() / 16.0
+                let ry_pt: f32 = ev.b.to_f32() / 16.0
+                if !gx_resource_panel_inside(rx_pt, ry_pt, app.view_w, app.view_h) {
+                    let on_gauge: bool = false
+                    if app.shell.sidebar_shown && rx_pt >= 0.0 && rx_pt < GX_SIDEBAR_W {
+                        let sc_res: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                        let gh_res: GxSideHit = gx_sidebar_hit_scrolled(rx_pt, ry_pt, app.view_h, app.shell, sc_res)
+                        if gh_res is GxSideHit.Stats { on_gauge = true }
+                    }
+                    if !on_gauge {
+                        app.res_open = false
+                        dirty = true
+                        continue
+                    }
+                }
+            }
             // Sidebar clicks drive the title buttons, menu and session rows.
             if ev.kind == ui.engine.EV_DOWN && app.shell.sidebar_shown {
                 let sx: f32 = ev.a.to_f32() / 16.0
@@ -1032,10 +1059,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         }
                         .Stats => {
                             app.shell.menu_open = false
-                            app.drawer.open = false
-                            app.stats = gx_load_stats(gx_stats_path())
-                            app.show_stats = true
-                            app.show_settings = false
+                            app.res_open = !app.res_open
+                            if app.res_open {
+                                app.res = gx_sample_resources()
+                                app.res_at_ns = now_ns
+                            }
                             dirty = true
                         }
                         .Remote => {
