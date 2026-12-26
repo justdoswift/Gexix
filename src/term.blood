@@ -1045,7 +1045,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 gx_shell_clear_selection(mut app.shell)
             }
             gx_term_remember(mut app, restart_id.clone())
-            let next_args: Vec<str> = gx_session_args(app.base_args, restart_id)
+            // Resume the Sweet session the row's saved pane command names, not the
+            // Gexi workspace session UUID (Sweet does not know that one).
+            let resume: str = gx_selected_resume(app.shell)
+            let next_args: Vec<str> = gx_session_args(app.base_args, resume)
             let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
                 gx_spawn_session(app.program, next_args.view_of(), app.cwd, size, app.light)
             match move next_spawned {

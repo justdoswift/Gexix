@@ -52,27 +52,117 @@ priv fn gx_first_pane_label(c: std.json.Cursor, depth: u64) -> str fails { std.j
     }
 }
 
-/// One session row: its id, and the title the sidebar shows.
+/// One command of the first leaf pane, joined into one string. Split panes
+/// take their first cell, the same cell whose label the sidebar shows.
+priv fn gx_first_pane_command(c: std.json.Cursor, depth: u64) -> str fails { std.json.Bad } {
+    if depth > 32u64 {
+        return ""
+    }
+    let kind: Option<str> = c.opt_str("type")?
+    let is_split: bool = match kind {
+        .Some(k) => k == "split",
+        .None => false,
+    }
+    if is_split {
+        let first: Option<std.json.Cursor> = c.opt_field("first")?
+        match first {
+            .Some(child) => return gx_first_pane_command(child, depth + 1u64)?,
+            .None => return "",
+        }
+    }
+    let pane: Option<std.json.Cursor> = c.opt_field("pane")?
+    let out: str = ""
+    match pane {
+        .Some(p) => {
+            let cmd: Option<std.json.Cursor> = p.opt_field("command")?
+            match cmd {
+                .Some(arr) => {
+                    let cur: std.json.Cursor = arr
+                    let going: bool = true
+                    while going {
+                        let next: Option<std.json.Cursor> = cur.next_elem()?
+                        match next {
+                            .Some(part) => {
+                                if out.len > 0u64 {
+                                    out.push(" ")
+                                }
+                                out.push(part.as_str()?)
+                            }
+                            .None => going = false,
+                        }
+                    }
+                }
+                .None => {},
+            }
+        }
+        .None => {},
+    }
+    out
+}
+
+/// Strips the shell quoting a saved command may wrap a flag value in.
+priv fn gx_unquote(raw: str) -> str {
+    let s: str = raw.trim().clone()
+    let a: u64 = 0u64
+    let b: u64 = s.len
+    while a < b && (s.byte(a) == 39u8 || s.byte(a) == 34u8 || s.byte(a) == 96u8) {
+        a += 1u64
+    }
+    while b > a && (s.byte(b - 1u64) == 39u8 || s.byte(b - 1u64) == 34u8 || s.byte(b - 1u64) == 96u8) {
+        b -= 1u64
+    }
+    s[a..b].clone()
+}
+
+/// The Sweet session a saved pane command resumes: the value of `--session`
+/// (or `--session=…`), with quotes stripped. Empty when the command names none.
+pub fn gx_resume_from_command(command: str) -> str {
+    let parts: Vec<str> = command.split(" ")
+    let i: u64 = 0u64
+    while i < parts.len() {
+        let part: str = parts[i].trim().clone()
+        if part == "--session" && i + 1u64 < parts.len() {
+            let id: str = gx_unquote(parts[i + 1u64].clone())
+            if id.len > 0u64 {
+                return id
+            }
+        }
+        if part.starts_with("--session=") {
+            let id: str = gx_unquote(part[10u64..part.len].clone())
+            if id.len > 0u64 {
+                return id
+            }
+        }
+        i += 1u64
+    }
+    ""
+}
+
+/// One session row: its id, the title the sidebar shows, and the Sweet session
+/// its saved pane command resumes (empty when it names none).
 priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: str) -> GxSideRow fails { std.json.Bad } {
     let id: str = c.opt_str("id")? ?? ""
     let label: str = c.opt_str("label")? ?? ""
     let title: str = label.clone()
-    if title.len == 0u64 {
-        let root: Option<std.json.Cursor> = c.opt_field("root")?
-        match root {
-            .Some(r) => {
+    let resume: str = ""
+    let root: Option<std.json.Cursor> = c.opt_field("root")?
+    match root {
+        .Some(r) => {
+            if title.len == 0u64 {
                 let pane_label: str = gx_first_pane_label(r, 0u64)?
                 if pane_label.len > 0u64 {
                     title = pane_label
                 }
             }
-            .None => {},
+            let command: str = gx_first_pane_command(r, 0u64)?
+            resume = gx_resume_from_command(command)
         }
+        .None => {},
     }
     if title.len == 0u64 {
         title = fallback_title.clone()
     }
-    GxSideRow { selected: id == selected_id, id: id, title: title }
+    GxSideRow { selected: id == selected_id, id: id, title: title, resume: resume }
 }
 
 /// One project group: its heading and its session rows.

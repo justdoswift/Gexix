@@ -58,6 +58,8 @@ pub struct GxSideRow {
     pub id: str = ""
     /// What the row shows; falls back to the pane label or the folder name.
     pub title: str = ""
+    /// The Sweet session the row's saved pane command resumes ("" when it names none).
+    pub resume: str = ""
 }
 
 /// One project grouping in the sidebar.
@@ -562,6 +564,21 @@ pub fn gx_shell_clear_selection(mut shell: GxShell) {
     if shell.panes.len() > 0u64 {
         shell.panes[0u64].title = "New session"
     }
+}
+
+/// The Sweet session the selected row resumes, or "" when none is selected
+/// or its command names no session.
+pub fn gx_selected_resume(shell: GxShell) -> str {
+    for gi in 0..shell.groups.len() {
+        let g: GxSideGroup = shell.groups[gi]
+        for ri in 0..g.rows.len() {
+            let r: GxSideRow = g.rows[ri]
+            if r.selected && r.resume.len > 0u64 {
+                return r.resume.clone()
+            }
+        }
+    }
+    ""
 }
 
 /// Title of the selected sidebar row, or "" when none is selected.

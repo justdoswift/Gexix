@@ -55,3 +55,26 @@ test "an empty workspace reads as no groups" {
     let shell: GxShell = gx_read_workspace("{}") ?? GxShell {}
     assert shell.groups.len() == 0u64
 }
+
+test "the Sweet session id is read from the saved pane command" {
+    assert gx_resume_from_command("/bin/zsh -lc '/x/sweet-bolt' --session '01a2adfe-1c92-71ca-876b-6477e995db2e'") == "01a2adfe-1c92-71ca-876b-6477e995db2e"
+    assert gx_resume_from_command("sweet-bolt --session=01a2afb7") == "01a2afb7"
+    assert gx_resume_from_command("sweet-bolt --session \"abc\"") == "abc"
+    assert gx_resume_from_command("sweet-bolt --continue") == ""
+    assert gx_resume_from_command("") == ""
+    // --session-dir is a different flag and must not be read as a session id.
+    assert gx_resume_from_command("sweet-bolt --session-dir /tmp/s") == ""
+}
+
+test "a session row carries the Sweet session its pane command resumes" {
+    let json: str = "{\"selectedSession\":\"s-1\",\"projects\":[{\"id\":\"p\",\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"pn\",\"label\":\"t\",\"command\":[\"/bin/zsh\",\"-lc\",\"'/x/sweet-bolt' --session '01a2adfe'\"]}}}]}]}"
+    let shell: GxShell = gx_read_workspace(json) ?? GxShell {}
+    assert shell.groups.len() == 1u64
+    assert shell.groups[0u64].rows[0u64].resume == "01a2adfe"
+    assert gx_selected_resume(shell) == "01a2adfe"
+    // A row whose command names no session resumes nothing.
+    let plain: str = "{\"projects\":[{\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-2\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"pn2\",\"command\":[\"/bin/zsh\",\"-lc\",\"sweet-bolt --continue\"]}}}]}]}"
+    let shell2: GxShell = gx_read_workspace(plain) ?? GxShell {}
+    assert shell2.groups[0u64].rows[0u64].resume == ""
+    assert gx_selected_resume(shell2) == ""
+}
