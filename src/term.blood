@@ -1206,7 +1206,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     sh.set_visible(true)
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
-    let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(light))
+    let pane: ui.terminal.PaneState = gx_pane_new(size.rows, size.cols, light)
     pane.set_metrics(metrics, effective_pt)
     gx_apply_fonts(mut pane, fonts)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
@@ -1303,7 +1303,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         continue
                     }
                     let leaf_size: vt.GridSize = gx_term_layout_size(app.layout, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style, id, metrics)
-                    let p: ui.terminal.PaneState = ui.terminal.PaneState.new(leaf_size.rows, leaf_size.cols, gx_terminal_theme(app.light))
+                    let p: ui.terminal.PaneState = gx_pane_new(leaf_size.rows, leaf_size.cols, app.light)
                     p.set_metrics(metrics, effective_pt)
                     gx_apply_fonts(mut p, fonts)
                     p.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
@@ -1552,10 +1552,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass)
                                 let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass))
                                 app.pane.set_theme(gx_terminal_theme(now_light))
+                                app.pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
                                 app.pane.dirty = true
                                 let bn: u64 = app.behind.len()
                                 for j in 0..bn {
                                     app.behind[j].pane.set_theme(gx_terminal_theme(now_light))
+                                    app.behind[j].pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
                                     app.behind[j].pane.dirty = true
                                 }
                             }
@@ -2012,7 +2014,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         let (slots_next, opened) = gx_term_slots_open(move slots, fresh, app.program, app.base_args.view_of(), app.cwd, new_size, app.light)
                         slots = slots_next
                         if opened {
-                            let new_pane: ui.terminal.PaneState = ui.terminal.PaneState.new(new_size.rows, new_size.cols, gx_terminal_theme(app.light))
+                            let new_pane: ui.terminal.PaneState = gx_pane_new(new_size.rows, new_size.cols, app.light)
                             new_pane.set_metrics(metrics, effective_pt)
                             gx_apply_fonts(mut new_pane, fonts)
                             new_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
@@ -2131,7 +2133,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     slots = gx_term_slots_close_id(move slots, focused_id)
                     slots.push_linear(GxTermSlot { id: focused_id, local: .Some(move session) })
                     let next_pane: ui.terminal.PaneState =
-                        ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(app.light))
+                        gx_pane_new(size.rows, size.cols, app.light)
                     next_pane.set_metrics(metrics, effective_pt)
                     gx_apply_fonts(mut next_pane, fonts)
                     next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
@@ -2250,7 +2252,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
 
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
-    let pane: ui.terminal.PaneState = ui.terminal.PaneState.new(size.rows, size.cols, gx_terminal_theme(light))
+    let pane: ui.terminal.PaneState = gx_pane_new(size.rows, size.cols, light)
     pane.set_metrics(metrics, effective_pt)
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 

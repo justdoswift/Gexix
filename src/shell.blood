@@ -544,7 +544,7 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
 /// scrollable list of projects and sessions, and a footer with stats and settings.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
     let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
-    let side_bg: ui.Color = if c.liquid { ui.Color { a: 0.55, ..c.sidebar } } else { c.sidebar }
+    let side_bg: ui.Color = if c.liquid { ui.Color { a: 0.82, ..c.sidebar } } else { c.sidebar }
     let side_st: ui.StyleId = v.style(ui.Style { bg: .Some(side_bg) })
     let list_pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: GX_SIDE_PAD_L, top: GX_SIDE_LIST_TOP, right: GX_SIDE_PAD_R, bottom: GX_SIDE_PAD_R, specified: true },
@@ -811,7 +811,7 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: G
                 gx_draw_chip(2u32, key_mark, pane.branch, c, mut v)
             }
         }
-        v.row("titlebar_actions${suf}", ui.Box { gap: 2.0, align: .Center }) { mut v =>
+        v.row("titlebar_actions${suf}", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
             let a1: str = if key_mark == 0u32 { "titlebar_split_r" } else { "titlebar_split_r_${key_mark}" }
             let a2: str = if key_mark == 0u32 { "titlebar_split_d" } else { "titlebar_split_d_${key_mark}" }
             let a3: str = if key_mark == 0u32 { "titlebar_close" } else { "titlebar_close_${key_mark}" }
