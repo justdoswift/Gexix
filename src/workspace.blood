@@ -52,6 +52,30 @@ priv fn gx_first_pane_label(c: std.json.Cursor, depth: u64) -> str fails { std.j
     }
 }
 
+/// Working directory of the first leaf pane ("" when the pane records none).
+priv fn gx_first_pane_dir(c: std.json.Cursor, depth: u64) -> str fails { std.json.Bad } {
+    if depth > 32u64 {
+        return ""
+    }
+    let kind: Option<str> = c.opt_str("type")?
+    let is_split: bool = match kind {
+        .Some(k) => k == "split",
+        .None => false,
+    }
+    if is_split {
+        let first: Option<std.json.Cursor> = c.opt_field("first")?
+        match first {
+            .Some(child) => return gx_first_pane_dir(child, depth + 1u64)?,
+            .None => return "",
+        }
+    }
+    let pane: Option<std.json.Cursor> = c.opt_field("pane")?
+    match pane {
+        .Some(p) => return p.opt_str("workingDirectory")? ?? "",
+        .None => "",
+    }
+}
+
 /// One command of the first leaf pane, joined into one string. Split panes
 /// take their first cell, the same cell whose label the sidebar shows.
 priv fn gx_first_pane_command(c: std.json.Cursor, depth: u64) -> str fails { std.json.Bad } {
@@ -140,11 +164,12 @@ pub fn gx_resume_from_command(command: str) -> str {
 
 /// One session row: its id, the title the sidebar shows, and the Sweet session
 /// its saved pane command resumes (empty when it names none).
-priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: str) -> GxSideRow fails { std.json.Bad } {
+priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: str, project_dir: str) -> GxSideRow fails { std.json.Bad } {
     let id: str = c.opt_str("id")? ?? ""
     let label: str = c.opt_str("label")? ?? ""
     let title: str = label.clone()
     let resume: str = ""
+    let dir: str = project_dir.clone()
     let root: Option<std.json.Cursor> = c.opt_field("root")?
     match root {
         .Some(r) => {
@@ -156,13 +181,17 @@ priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: st
             }
             let command: str = gx_first_pane_command(r, 0u64)?
             resume = gx_resume_from_command(command)
+            let pane_dir: str = gx_first_pane_dir(r, 0u64)?
+            if pane_dir.len > 0u64 {
+                dir = pane_dir
+            }
         }
         .None => {},
     }
     if title.len == 0u64 {
         title = fallback_title.clone()
     }
-    GxSideRow { selected: id == selected_id, id: id, title: title, resume: resume }
+    GxSideRow { selected: id == selected_id, id: id, title: title, resume: resume, dir: dir }
 }
 
 /// One project group: its heading and its session rows.
@@ -173,14 +202,14 @@ priv fn gx_read_project(c: std.json.Cursor, selected_id: str) -> GxSideGroup
     let label: str = c.opt_str("label")? ?? ""
     let heading: str = if label.len > 0u64 { label } else { gx_base_name(dir) }
     let collapsed: bool = c.opt_bool("collapsed")? ?? false
-    let group: GxSideGroup = GxSideGroup { title: heading.clone(), collapsed: collapsed }
+    let group: GxSideGroup = GxSideGroup { title: heading.clone(), dir: dir.clone(), collapsed: collapsed }
     // Missing sessions iterate as an empty array, so the loop needs no match.
     let list: std.json.Cursor = c.opt_field("sessions")? ?? std.json.Cursor.new("[]")
     let going: bool = true
     while going {
         let next: Option<std.json.Cursor> = list.next_elem()?
         match next {
-            .Some(s) => group.rows.push(gx_read_session(s, heading, selected_id)?),
+            .Some(s) => group.rows.push(gx_read_session(s, heading, selected_id, dir)?),
             .None => going = false,
         }
     }

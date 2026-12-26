@@ -25,6 +25,7 @@ test "projects become groups, collapsed ones are dropped" {
         // Three projects in the fixture; the middle one is collapsed.
         assert shell.groups.len() == 2u64
         assert shell.groups[0u64].title == "Gexi"
+        assert shell.groups[0u64].dir == "/Users/someone/coolweb/Gexi"
         assert shell.groups[1u64].title == "empty"
     }
 }
@@ -77,4 +78,28 @@ test "a session row carries the Sweet session its pane command resumes" {
     let shell2: GxShell = gx_read_workspace(plain) ?? GxShell {}
     assert shell2.groups[0u64].rows[0u64].resume == ""
     assert gx_selected_resume(shell2) == ""
+}
+
+test "rows remember the session working directory, falling back to the project dir" {
+    provide { std.sys.SystemFs } {
+        let shell: GxShell = gx_test_read_fixture() ?? GxShell {}
+        assert shell.groups[0u64].rows[0u64].dir == "/Users/someone/coolweb/Gexi"
+        assert shell.groups[0u64].rows[1u64].dir == "/Users/someone/coolweb/Gexi"
+    }
+    let no_pane_dir: str = "{\"selectedSession\":\"s-1\",\"projects\":[{\"dir\":\"/tmp/proj\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"pn\"}}}]}]}"
+    let shell2: GxShell = gx_read_workspace(no_pane_dir) ?? GxShell {}
+    assert shell2.groups[0u64].rows[0u64].dir == "/tmp/proj"
+    assert gx_selected_dir(shell2) == "/tmp/proj"
+}
+
+test "selected directory follows the selected row and is empty without selection" {
+    let json: str = "{\"projects\":[{\"dir\":\"/tmp/a\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p1\",\"workingDirectory\":\"/tmp/a/sub\"}}}]},{\"dir\":\"/tmp/b\",\"sessions\":[{\"id\":\"s-2\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p2\"}}}]}]}"
+    let shell: GxShell = gx_read_workspace(json) ?? GxShell {}
+    assert gx_selected_dir(shell) == ""
+    let picked: str = gx_shell_select(mut shell, 1u64, 0u64)
+    assert picked == "s-2"
+    assert gx_selected_dir(shell) == "/tmp/b"
+    let picked0: str = gx_shell_select(mut shell, 0u64, 0u64)
+    assert picked0 == "s-1"
+    assert gx_selected_dir(shell) == "/tmp/a/sub"
 }

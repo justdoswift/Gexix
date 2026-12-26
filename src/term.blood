@@ -132,6 +132,8 @@ struct GxApp {
     layout: GxLayout = GxLayout {},
     /// State and grid of every pane that is not the focused one.
     behind: Vec<GxTermBehind> = Vec.new<GxTermBehind>(),
+    /// Launch directory used for fresh sessions, before a sidebar row moves cwd.
+    base_cwd: str = "",
 }
 
 /// Index of the behind entry for pane `id`, or GX_PANE_NO_NODE.
@@ -1215,6 +1217,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         view_h: win_h,
         layout: layout,
         behind: Vec.new<GxTermBehind>(),
+        base_cwd: opts.cwd.clone(),
     }
     let slots: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
     slots.push_linear(GxTermSlot { id: 1u64, local: .Some(move session) })
@@ -1729,9 +1732,19 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             // Gexi workspace session UUID (Sweet does not know that one).
             let resume: str = gx_selected_resume(app.shell)
             let next_args: Vec<str> = gx_session_args(app.base_args, resume)
+            // Resume the session in the directory it was created in, not Gexix's
+            // own cwd: Sweet refuses to resume a session from another project.
+            let selected_dir: str = gx_selected_dir(app.shell)
+            let spawn_cwd: str = app.base_cwd.clone()
+            if selected_dir.len > 0u64 {
+                spawn_cwd = selected_dir
+            }
+            if spawn_cwd.len == 0u64 {
+                spawn_cwd = app.cwd.clone()
+            }
             let focused_id: u64 = app.layout.focused
             let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
-                gx_spawn_session(app.program, next_args.view_of(), app.cwd, size, app.light)
+                gx_spawn_session(app.program, next_args.view_of(), spawn_cwd, size, app.light)
             match move next_spawned {
                 .Ok(session) => {
                     slots = gx_term_slots_close_id(move slots, focused_id)
@@ -1742,6 +1755,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     gx_apply_fonts(mut next_pane, fonts)
                     next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
                     app.pane = move next_pane
+                    app.cwd = spawn_cwd
                     app.session_id = restart_id.clone()
                     app.pane.dirty = true
                     scene.invalidate()

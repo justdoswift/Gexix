@@ -73,11 +73,16 @@ pub struct GxSideRow {
     pub title: str = ""
     /// The Sweet session the row's saved pane command resumes ("" when it names none).
     pub resume: str = ""
+    /// Working directory the session's PTY starts in: its first pane's
+    /// workingDirectory, else its project's dir.
+    pub dir: str = ""
 }
 
 /// One project grouping in the sidebar.
 pub struct GxSideGroup {
     pub title: str = ""
+    /// The project directory from workspace.json ("" when absent).
+    pub dir: str = ""
     pub rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
     pub collapsed: bool = false
 }
@@ -590,6 +595,27 @@ pub fn gx_selected_resume(shell: GxShell) -> str {
             let r: GxSideRow = g.rows[ri]
             if r.selected && r.resume.len > 0u64 {
                 return r.resume.clone()
+            }
+        }
+    }
+    ""
+}
+
+/// Working directory of the selected sidebar row (its session's remembered
+/// directory, else the project's), or "" when none is selected.
+pub fn gx_selected_dir(shell: GxShell) -> str {
+    for gi in 0..shell.groups.len() {
+        let g: GxSideGroup = shell.groups[gi]
+        for ri in 0..g.rows.len() {
+            let r: GxSideRow = g.rows[ri]
+            if r.selected {
+                if r.dir.len > 0u64 {
+                    return r.dir.clone()
+                }
+                if g.dir.len > 0u64 {
+                    return g.dir.clone()
+                }
+                return ""
             }
         }
     }
