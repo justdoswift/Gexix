@@ -19,6 +19,9 @@ pub fn main() -> u8 {
         std.sys.Process.ignore_sigpipe()
         let words: Vec<str> = std.os.args()
         let (opts, shot) = parse_args(words)
+        if opts.settings_window {
+            return run_settings_window(opts, gx_FONT_SIZE_PT, gx_EVENT_BUF_CAP)
+        }
         run(opts, shot, gx_FONT_SIZE_PT, gx_EVENT_BUF_CAP)
     }
 }

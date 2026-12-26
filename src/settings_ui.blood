@@ -191,3 +191,310 @@ pub fn gx_settings_hit(x: f32, y: f32, style: GxPaneStyle, count: u64) -> GxSett
         .None => .None,
     }
 }
+
+/// Pages in the Gexi-style settings window sidebar.
+@derive(Eq, Copy, Show)
+pub enum GxSettingsTab {
+    General,
+    Usage,
+    Agent,
+    Themes,
+    Notifications,
+    Remote,
+    Permissions,
+    Keyboard,
+    Worktrees,
+    Archive,
+    Advanced,
+}
+
+pub const GX_SET_PANEL_W: f32 = 880.0
+pub const GX_SET_PANEL_H: f32 = 620.0
+pub const GX_SET_SIDEBAR_W: f32 = 196.0
+pub const GX_SET_TAB_TOP: f32 = 38.0
+pub const GX_SET_TAB_H: f32 = 32.0
+pub const GX_SET_TAB_GAP: f32 = 1.0
+pub const GX_SET_TAB_PAD: f32 = 8.0
+pub const GX_SET_TAB_COUNT: u64 = 11u64
+pub const GX_SET_FORM_PAD_X: f32 = 22.0
+pub const GX_SET_FORM_PAD_TOP: f32 = 28.0
+pub const GX_SET_FORM_PAD_BOTTOM: f32 = 20.0
+pub const GX_SET_TITLE_H: f32 = 22.0
+pub const GX_SET_TITLE_GAP: f32 = 14.0
+pub const GX_SET_SECTION_H: f32 = 16.0
+pub const GX_SET_SECTION_GAP: f32 = 6.0
+pub const GX_SET_ROW_H: f32 = 46.0
+pub const GX_SET_SECTION_SPACE: f32 = 20.0
+pub const GX_SET_CARD_RADIUS: f32 = 10.0
+
+pub fn gx_settings_tab_at(index: u64) -> GxSettingsTab {
+    match index {
+        0u64 => .General,
+        1u64 => .Usage,
+        2u64 => .Agent,
+        3u64 => .Themes,
+        4u64 => .Notifications,
+        5u64 => .Remote,
+        6u64 => .Permissions,
+        7u64 => .Keyboard,
+        8u64 => .Worktrees,
+        9u64 => .Archive,
+        _ => .Advanced,
+    }
+}
+
+pub fn gx_settings_tab_index(tab: GxSettingsTab) -> u64 {
+    match tab {
+        .General => 0u64,
+        .Usage => 1u64,
+        .Agent => 2u64,
+        .Themes => 3u64,
+        .Notifications => 4u64,
+        .Remote => 5u64,
+        .Permissions => 6u64,
+        .Keyboard => 7u64,
+        .Worktrees => 8u64,
+        .Archive => 9u64,
+        .Advanced => 10u64,
+    }
+}
+
+pub fn gx_settings_tab_label(tab: GxSettingsTab, lang: GxLang) -> str {
+    match tab {
+        .General => gx_text(lang, "General", "通用"),
+        .Usage => gx_text(lang, "Usage", "用量"),
+        .Agent => "Agent",
+        .Themes => gx_text(lang, "Themes", "主题"),
+        .Notifications => gx_text(lang, "Notifications", "通知"),
+        .Remote => gx_text(lang, "Remote", "远程"),
+        .Permissions => gx_text(lang, "Permissions", "权限"),
+        .Keyboard => gx_text(lang, "Keyboard", "键盘"),
+        .Worktrees => gx_text(lang, "Worktrees", "工作树"),
+        .Archive => gx_text(lang, "Archive", "归档"),
+        .Advanced => gx_text(lang, "Advanced", "高级"),
+    }
+}
+
+pub fn gx_settings_tab_icon(tab: GxSettingsTab) -> str {
+    match tab {
+        .General => "gearshape",
+        .Usage => "chart.bar",
+        .Agent => "leaf",
+        .Themes => "paintpalette",
+        .Notifications => "bell",
+        .Remote => "display",
+        .Permissions => "lock",
+        .Keyboard => "keyboard",
+        .Worktrees => "arrow.triangle.branch",
+        .Archive => "folder",
+        .Advanced => "slider.horizontal.3",
+    }
+}
+
+pub fn gx_settings_panel_rect(view_w: f32, view_h: f32) -> GxSearchRect {
+    GxSearchRect { x: 0.0, y: 0.0, w: view_w, h: view_h }
+}
+
+pub fn gx_settings_tab_rect(index: u64, view_w: f32, view_h: f32) -> GxSearchRect {
+    let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+    GxSearchRect {
+        x: panel.x + GX_SET_TAB_PAD,
+        y: panel.y + GX_SET_TAB_TOP + index.to_f32() * (GX_SET_TAB_H + GX_SET_TAB_GAP),
+        w: GX_SET_SIDEBAR_W - GX_SET_TAB_PAD * 2.0,
+        h: GX_SET_TAB_H,
+    }
+}
+
+pub fn gx_settings_close_rect(view_w: f32, view_h: f32) -> GxSearchRect {
+    let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+    GxSearchRect { x: panel.x + 10.0, y: panel.y + 10.0, w: 18.0, h: 18.0 }
+}
+
+pub fn gx_settings_open_config_rect(view_w: f32, view_h: f32) -> GxSearchRect {
+    let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+    GxSearchRect { x: panel.x + 8.0, y: panel.y + panel.h - 42.0, w: GX_SET_SIDEBAR_W - 16.0, h: 32.0 }
+}
+
+/// The settings field at a row index in the current page, in draw order.
+pub fn gx_settings_tab_field(tab: GxSettingsTab, index: u64) -> Option<GxSettingRow> {
+    match tab {
+        .General => match index {
+            0u64 => .Some(.PaneStyle),
+            1u64 => .Some(.Sidebar),
+            2u64 => .Some(.Animations),
+            3u64 => .Some(.Language),
+            _ => .None,
+        },
+        .Themes => match index {
+            0u64 => .Some(.Appearance),
+            1u64 => .Some(.LiquidGlass),
+            _ => .None,
+        },
+        .Advanced => match index {
+            0u64 => .Some(.FontSize),
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+/// The rect of a page row, matching the drawing's fixed spacing.
+pub fn gx_settings_row_rect(tab: GxSettingsTab, index: u64, view_w: f32, view_h: f32) -> Option<GxSearchRect> {
+    let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+    let x: f32 = panel.x + GX_SET_SIDEBAR_W + GX_SET_FORM_PAD_X
+    let w: f32 = panel.w - GX_SET_SIDEBAR_W - GX_SET_FORM_PAD_X * 2.0
+    let base: f32 = panel.y + GX_SET_FORM_PAD_TOP + GX_SET_TITLE_H + GX_SET_TITLE_GAP + GX_SET_SECTION_H + GX_SET_SECTION_GAP
+    match tab {
+        .General => match index {
+            0u64 => .Some(GxSearchRect { x: x, y: base, w: w, h: GX_SET_ROW_H }),
+            1u64 => .Some(GxSearchRect { x: x, y: base + GX_SET_ROW_H, w: w, h: GX_SET_ROW_H }),
+            2u64 => .Some(GxSearchRect { x: x, y: base + GX_SET_ROW_H * 2.0, w: w, h: GX_SET_ROW_H }),
+            3u64 => {
+                let y: f32 = base + GX_SET_ROW_H * 3.0 + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP
+                .Some(GxSearchRect { x: x, y: y, w: w, h: GX_SET_ROW_H })
+            }
+            _ => .None,
+        },
+        .Themes => match index {
+            0u64 => .Some(GxSearchRect { x: x, y: base, w: w, h: GX_SET_ROW_H }),
+            1u64 => {
+                let y: f32 = base + GX_SET_ROW_H + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP
+                .Some(GxSearchRect { x: x, y: y, w: w, h: GX_SET_ROW_H })
+            }
+            _ => .None,
+        },
+        .Advanced => match index {
+            0u64 => .Some(GxSearchRect { x: x, y: base, w: w, h: GX_SET_ROW_H }),
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+pub fn gx_settings_switch_rect(row: GxSearchRect) -> GxSearchRect {
+    GxSearchRect { x: row.x + row.w - 16.0 - 40.0, y: row.y + (row.h - 24.0) * 0.5, w: 40.0, h: 24.0 }
+}
+
+pub fn gx_settings_segment_rect(row: GxSearchRect, count: u64) -> GxSearchRect {
+    let w: f32 = count.to_f32() * 68.0
+    GxSearchRect { x: row.x + row.w - 16.0 - w, y: row.y + (row.h - 28.0) * 0.5, w: w, h: 28.0 }
+}
+
+pub fn gx_settings_stepper_rect(row: GxSearchRect) -> GxSearchRect {
+    GxSearchRect { x: row.x + row.w - 16.0 - 88.0, y: row.y + (row.h - 28.0) * 0.5, w: 88.0, h: 28.0 }
+}
+
+pub fn gx_settings_stepper_up_rect(stepper: GxSearchRect) -> GxSearchRect {
+    GxSearchRect { x: stepper.x + stepper.w - 24.0, y: stepper.y + 2.0, w: 24.0, h: 24.0 }
+}
+
+pub fn gx_settings_stepper_down_rect(stepper: GxSearchRect) -> GxSearchRect {
+    GxSearchRect { x: stepper.x + stepper.w - 24.0 - 4.0 - 24.0, y: stepper.y + 2.0, w: 24.0, h: 24.0 }
+}
+
+priv fn gx_set_rect_has(r: GxSearchRect, x: f32, y: f32) -> bool {
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
+@derive(Eq, Copy, Show)
+pub enum GxSettingsPageHit {
+    None,
+    Close,
+    OpenConfig,
+    Tab { index: u64 },
+    Row { field: GxSettingRow },
+    Select { field: GxSettingRow, value: u64 },
+    Step { field: GxSettingRow, delta: i64 },
+}
+
+/// Maps a window point in the full-window settings panel to its control.
+pub fn gx_settings_window_hit(x: f32, y: f32, view_w: f32, view_h: f32, tab: GxSettingsTab) -> GxSettingsPageHit {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+    if !gx_set_rect_has(panel, x, y) {
+        return .None
+    }
+
+    if gx_set_rect_has(gx_settings_open_config_rect(view_w, view_h), x, y) {
+        return .OpenConfig
+    }
+    for i in 0..GX_SET_TAB_COUNT {
+        if gx_set_rect_has(gx_settings_tab_rect(i, view_w, view_h), x, y) {
+            return .Tab { index: i }
+        }
+    }
+    for i in 0..4u64 {
+        match gx_settings_row_rect(tab, i, view_w, view_h) {
+            .Some(row) => {
+                if gx_set_rect_has(row, x, y) {
+                    let field: GxSettingRow = match gx_settings_tab_field(tab, i) {
+                        .Some(f) => f,
+                        .None => .Appearance,
+                    }
+                    if field == .Appearance {
+                        let seg: GxSearchRect = gx_settings_segment_rect(row, 3u64)
+                        if gx_set_rect_has(seg, x, y) {
+                            let idx: u64 = ((x - seg.x) / (seg.w / 3.0)).to_u64()
+                            let clamped: u64 = if idx > 2u64 { 2u64 } else { idx }
+                            return .Select { field: field, value: clamped }
+                        }
+                    }
+                    if field == .PaneStyle {
+                        let seg: GxSearchRect = gx_settings_segment_rect(row, 2u64)
+                        if gx_set_rect_has(seg, x, y) {
+                            let idx: u64 = ((x - seg.x) / (seg.w / 2.0)).to_u64()
+                            let clamped: u64 = if idx > 1u64 { 1u64 } else { idx }
+                            return .Select { field: field, value: clamped }
+                        }
+                    }
+                    if field == .FontSize {
+                        let stp: GxSearchRect = gx_settings_stepper_rect(row)
+                        if gx_set_rect_has(gx_settings_stepper_up_rect(stp), x, y) {
+                            return .Step { field: field, delta: 1i64 }
+                        }
+                        if gx_set_rect_has(gx_settings_stepper_down_rect(stp), x, y) {
+                            return .Step { field: field, delta: -1i64 }
+                        }
+                    }
+                    return .Row { field: field }
+                }
+            }
+            .None => {},
+        }
+    }
+    .None
+}
+
+/// Applies a segmented choice (Appearance or PaneStyle).
+pub fn gx_setting_select(move s: GxSettings, row: GxSettingRow, value: u64) -> GxSettings {
+    let out: GxSettings = s.healed()
+    match row {
+        .Appearance => {
+            out.appearance = match value {
+                0u64 => "",
+                1u64 => "light",
+                _ => "dark",
+            }
+        }
+        .PaneStyle => {
+            out.pane_style = if value == 0u64 { "compact" } else { "comfortable" }
+        }
+        _ => {},
+    }
+    out
+}
+
+/// Applies a stepper delta (FontSize).
+pub fn gx_setting_step(move s: GxSettings, row: GxSettingRow, delta: i64) -> GxSettings {
+    let out: GxSettings = s.healed()
+    match row {
+        .FontSize => {
+            let v: f32 = if delta > 0i64 { out.font_size + 1.0 } else if delta < 0i64 { out.font_size - 1.0 } else { out.font_size }
+            out.font_size = gx_clamp_font_size(v)
+        }
+        _ => {},
+    }
+    out
+}

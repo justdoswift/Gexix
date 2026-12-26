@@ -1,0 +1,351 @@
+/// Standalone Gexi-style Settings window: 880x620, 196pt category rail, grouped cards.
+namespace gexix
+
+pub struct GxSettingsApp {
+    pub settings: GxSettings = GxSettings.defaults(),
+    pub tab: GxSettingsTab = .General,
+    pub view_w: f32 = 880.0,
+    pub view_h: f32 = 620.0,
+}
+
+priv fn gx_sw_key(row: GxSettingRow) -> str {
+    match row {
+        .Appearance => "appearance",
+        .PaneStyle => "pane_style",
+        .FontSize => "font_size",
+        .Animations => "animations",
+        .Sidebar => "sidebar",
+        .LiquidGlass => "liquid_glass",
+        .Language => "language",
+    }
+}
+
+priv fn gx_sw_open_config() needs { std.sys.Process, std.sys.Env } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/open")
+    cmd.args.push(gx_settings_path())
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    match move spawned {
+        .Ok(child) => {
+            let closed: Result<std.sys.Output, std.sys.IoError> = try {
+                .Ok(std.sys.IoChild.close(move child)?)
+            } catch {
+                err => .Err(err),
+            }
+            let _ = closed
+        }
+        .Err(_) => {},
+    }
+}
+
+/// Launches the standalone Settings window process.
+pub fn gx_launch_settings_window() needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/open")
+    cmd.args.push("-n")
+    cmd.args.push("-a")
+    cmd.args.push("/Applications/Gexix.app")
+    cmd.args.push("--args")
+    cmd.args.push("--settings-window")
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    match move spawned {
+        .Ok(child) => {
+            let closed: Result<std.sys.Output, std.sys.IoError> = try {
+                .Ok(std.sys.IoChild.close(move child)?)
+            } catch {
+                err => .Err(err),
+            }
+            let _ = closed
+        }
+        .Err(_) => {},
+    }
+}
+
+/// Draws one row in a grouped settings card.
+priv fn gx_sw_row(field: GxSettingRow, row_ix: u64, s: GxSettings, lang: GxLang, h: f32, mut v: ui.View<u8>) {
+    let text: ui.Color = ui.Color.from_rgb(0xf2f2f7u32, 1.0)
+    let muted: ui.Color = ui.Color.from_rgb(0xa1a1a6u32, 1.0)
+    let track: ui.Color = ui.Color.from_rgb(0x3a3a3cu32, 1.0)
+    let accent: ui.Color = ui.Color.from_rgb(0x0a84ffu32, 1.0)
+    let label_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let val_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let seg_sel_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    let seg_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let seg_sel_bg: ui.StyleId = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x5a5a5eu32, 1.0)), radius: 7.0 })
+    let seg_plain: ui.StyleId = v.style(ui.Style { radius: 7.0 })
+    let btn_bg: ui.StyleId = v.style(ui.Style { bg: .Some(track), radius: 12.0 })
+    let track_st: ui.StyleId = v.style(ui.Style { bg: .Some(track), radius: 8.0 })
+    let on_st: ui.StyleId = v.style(ui.Style { bg: .Some(accent), radius: 12.0 })
+    let off_st: ui.StyleId = v.style(ui.Style { bg: .Some(track), radius: 12.0 })
+    let knob_st: ui.StyleId = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xffffffffu32, 1.0)), radius: 10.0 })
+    let key: str = gx_sw_key(field)
+    let label: str = gx_setting_label(field, lang)
+    v.row("sw_row_${key}_${row_ix}", ui.Box {
+        w: .Fill,
+        h: .Fixed { pt: h },
+        align: .Center,
+        gap: 16.0,
+        pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0, specified: true },
+    }) { mut v =>
+        v.text("sw_label_${key}", label, label_st)
+        v.spacer("sw_gap_${key}", .Fill, .Fixed { pt: 1.0 })
+        if field == .Appearance {
+            let sel: u64 = match gx_parse_appearance(s.appearance) {
+                .System => 0u64,
+                .Light => 1u64,
+                .Dark => 2u64,
+            }
+            v.row("sw_seg_appearance", ui.Box { style: track_st, w: .Fixed { pt: 204.0 }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 0.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0, specified: true } }) { mut v =>
+                for j in 0..3u64 {
+                    let lab: str = match j { 0u64 => gx_text(lang, "System", "跟随系统"), 1u64 => gx_text(lang, "Light", "浅色"), _ => gx_text(lang, "Dark", "深色") }
+                    let is_sel: bool = j == sel
+                    v.row("sw_seg_a_${j}", ui.Box { style: if is_sel { seg_sel_bg } else { seg_plain }, w: .Fixed { pt: 66.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                        v.text("sw_seg_a_l_${j}", lab, if is_sel { seg_sel_st } else { seg_st })
+                    }
+                }
+            }
+        } else if field == .PaneStyle {
+            let sel: u64 = match gx_parse_pane_style(s.pane_style) { .Compact => 0u64, .Comfortable => 1u64 }
+            v.row("sw_seg_pane", ui.Box { style: track_st, w: .Fixed { pt: 136.0 }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 0.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0, specified: true } }) { mut v =>
+                for j in 0..2u64 {
+                    let lab: str = if j == 0u64 { gx_text(lang, "Compact", "紧凑") } else { gx_text(lang, "Comfortable", "舒适") }
+                    let is_sel: bool = j == sel
+                    v.row("sw_seg_p_${j}", ui.Box { style: if is_sel { seg_sel_bg } else { seg_plain }, w: .Fixed { pt: 66.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                        v.text("sw_seg_p_l_${j}", lab, if is_sel { seg_sel_st } else { seg_st })
+                    }
+                }
+            }
+        } else if field == .FontSize {
+            v.row("sw_step_font", ui.Box { w: .Fixed { pt: 88.0 }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 2.0 }) { mut v =>
+                v.text("sw_step_val", gx_setting_value(s, field), val_st)
+                v.spacer("sw_step_gap", .Fill, .Fixed { pt: 1.0 })
+                v.row("sw_step_up", ui.Box { style: btn_bg, w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                    v.system_symbol("sw_step_up_icon", "chevron.up", 11.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: muted })
+                }
+                v.row("sw_step_down", ui.Box { style: btn_bg, w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                    v.system_symbol("sw_step_down_icon", "chevron.down", 11.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: muted })
+                }
+            }
+        } else if field == .Language {
+            v.row("sw_lang_value", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, gap: 5.0 }) { mut v =>
+                v.text("sw_lang_text", gx_setting_value(s, field), val_st)
+                v.system_symbol("sw_lang_chevron", "chevron.up.chevron.down", 12.0, 10.0, ui.FACE_REGULAR, ui.IconTint.Color { color: muted })
+            }
+        } else {
+            let on: bool = match field {
+                .Sidebar => !s.sidebar_collapsed,
+                .Animations => s.animations,
+                .LiquidGlass => s.liquid_glass,
+                _ => false,
+            }
+            v.row("sw_switch_${key}", ui.Box { style: if on { on_st } else { off_st }, w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 24.0 }, align: .Center, gap: 0.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0, specified: true } }) { mut v =>
+                if on { v.spacer("sw_sw_l_${key}", .Fill, .Fixed { pt: 1.0 }) }
+                v.rect("sw_knob_${key}", ui.Box { style: knob_st, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 } })
+                if !on { v.spacer("sw_sw_r_${key}", .Fill, .Fixed { pt: 1.0 }) }
+            }
+        }
+    }
+}
+
+/// Draws a grouped card containing rows start..start+count of the current page.
+priv fn gx_sw_card(tab: GxSettingsTab, start: u64, count: u64, s: GxSettings, lang: GxLang, mut v: ui.View<u8>) {
+    let card_bg: ui.Color = ui.Color.from_rgb(0x27272au32, 1.0)
+    let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(card_bg), radius: 10.0, clip_children: true })
+    let div_st: ui.StyleId = v.style(ui.Style { bg: .Some(ui.Color { a: 0.08, ..ui.Color.from_rgb(0xffffffffu32, 1.0) }) })
+    let card_key: str = "sw_card_${start}_${count}"
+    v.col(card_key, ui.Box { style: card_st, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        for k in 0..count {
+            let i: u64 = start + k
+            let field: GxSettingRow = match gx_settings_tab_field(tab, i) { .Some(f) => f, .None => .Appearance }
+            let last: bool = k + 1u64 == count
+            v.col("sw_rowbox_${i}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_ROW_H }, gap: 0.0 }) { mut v =>
+                gx_sw_row(field, i, s, lang, if last { 46.0 } else { 45.0 }, mut v)
+                if !last {
+                    v.row("sw_divwrap_${i}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.rect("sw_div_${i}", ui.Box { style: div_st, w: .Fill, h: .Fixed { pt: 1.0 } })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn gx_sw_section(label: str, count: u64, s: GxSettings, lang: GxLang, mut v: ui.View<u8>) {
+    // Section label and card are laid out with fixed spacers to match the hit geometry.
+    let lab_st: ui.StyleId = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xa1a1a6u32, 1.0)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
+    v.row("sw_section_${label}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+        v.text("sw_section_label_${label}", label, lab_st)
+    }
+    v.spacer("sw_section_gap_${label}", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+    gx_sw_card(.General, 0u64, count, s, lang, mut v)
+}
+
+/// Draws the standalone settings window content.
+pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
+    let lang: GxLang = gx_lang_for(app.settings.locale)
+    let side_bg: ui.Color = ui.Color.from_rgb(0x222225u32, 1.0)
+    let form_bg: ui.Color = ui.Color.from_rgb(0x3f3f3fu32, 1.0)
+    let card_bg: ui.Color = ui.Color.from_rgb(0x27272au32, 1.0)
+    let text: ui.Color = ui.Color.from_rgb(0xf2f2f7u32, 1.0)
+    let muted: ui.Color = ui.Color.from_rgb(0xa1a1a6u32, 1.0)
+    let sel_bg: ui.Color = ui.Color.from_rgb(0x3b3b3eu32, 1.0)
+    let side_st: ui.StyleId = v.style(ui.Style { bg: .Some(side_bg) })
+    let form_st: ui.StyleId = v.style(ui.Style { bg: .Some(form_bg), pad: ui.Insets { left: GX_SET_FORM_PAD_X, top: GX_SET_FORM_PAD_TOP, right: GX_SET_FORM_PAD_X, bottom: GX_SET_FORM_PAD_BOTTOM, specified: true } })
+    let title_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) })
+    let tab_sel_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let tab_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let tab_bg: ui.StyleId = v.style(ui.Style { bg: .Some(sel_bg), radius: 16.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true } })
+    let tab_plain: ui.StyleId = v.style(ui.Style { radius: 16.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true } })
+    let config_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let form_key: str = "sw_form_${gx_settings_tab_index(app.tab)}"
+    v.col("settings_window_root", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.row("settings_window_body", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.col("settings_sidebar", ui.Box { style: side_st, w: .Fixed { pt: GX_SET_SIDEBAR_W }, h: .Fill, gap: 0.0 }) { mut v =>
+                v.spacer("sw_side_top", .Fill, .Fixed { pt: GX_SET_TAB_TOP })
+                v.col("sw_tabs", ui.Box { w: .Fill, h: .Hug, gap: GX_SET_TAB_GAP, pad: ui.Insets { left: GX_SET_TAB_PAD, top: 0.0, right: GX_SET_TAB_PAD, bottom: 0.0, specified: true } }) { mut v =>
+                    for i in 0..GX_SET_TAB_COUNT {
+                        let ti: GxSettingsTab = gx_settings_tab_at(i)
+                        let selected: bool = ti == app.tab
+                        v.row("sw_tab_${i}", ui.Box { style: if selected { tab_bg } else { tab_plain }, w: .Fill, h: .Fixed { pt: GX_SET_TAB_H }, align: .Center, gap: 8.0 }) { mut v =>
+                            v.system_symbol("sw_tab_icon_${i}", gx_settings_tab_icon(ti), 15.0, 13.0, ui.FACE_REGULAR, ui.IconTint.Color { color: if selected { text } else { muted } })
+                            v.text("sw_tab_label_${i}", gx_settings_tab_label(ti, lang), if selected { tab_sel_st } else { tab_st })
+                        }
+                    }
+                }
+                v.spacer("sw_side_fill", .Fill, .Fill)
+                v.row("sw_open_config", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.text("sw_open_config_text", gx_text(lang, "Open config file", "打开配置文件"), config_st)
+                }
+                v.spacer("sw_side_bottom", .Fill, .Fixed { pt: 10.0 })
+            }
+            v.col(form_key, ui.Box { style: form_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                v.text_box("sw_page_title", gx_settings_tab_label(app.tab, lang), .Fill, .Fixed { pt: GX_SET_TITLE_H }, title_st)
+                v.spacer("sw_title_gap", .Fill, .Fixed { pt: GX_SET_TITLE_GAP })
+                if app.tab == .General {
+                    v.row("sw_gen_lab1", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_gen_lab1_text", gx_text(lang, "Interface", "界面"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
+                    }
+                    v.spacer("sw_gen_gap1", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    gx_sw_card(.General, 0u64, 3u64, app.settings, lang, mut v)
+                    v.spacer("sw_gen_space", .Fill, .Fixed { pt: GX_SET_SECTION_SPACE })
+                    v.row("sw_gen_lab2", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_gen_lab2_text", gx_text(lang, "Language", "语言"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
+                    }
+                    v.spacer("sw_gen_gap2", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    gx_sw_card(.General, 3u64, 1u64, app.settings, lang, mut v)
+                } else if app.tab == .Themes {
+                    v.row("sw_th_lab1", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_th_lab1_text", gx_text(lang, "Appearance", "外观"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
+                    }
+                    v.spacer("sw_th_gap1", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    gx_sw_card(.Themes, 0u64, 1u64, app.settings, lang, mut v)
+                    v.spacer("sw_th_space", .Fill, .Fixed { pt: GX_SET_SECTION_SPACE })
+                    v.row("sw_th_lab2", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_th_lab2_text", gx_text(lang, "Material", "材质"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
+                    }
+                    v.spacer("sw_th_gap2", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    gx_sw_card(.Themes, 1u64, 1u64, app.settings, lang, mut v)
+                } else if app.tab == .Advanced {
+                    v.row("sw_adv_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_adv_lab_text", gx_text(lang, "Terminal", "终端"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
+                    }
+                    v.spacer("sw_adv_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    gx_sw_card(.Advanced, 0u64, 1u64, app.settings, lang, mut v)
+                } else {
+                    v.row("sw_unsup_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_unsup_lab_text", gx_text(lang, "Not supported yet", "暂未支持"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
+                    }
+                    v.spacer("sw_unsup_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    v.col("sw_unsup_card", ui.Box { style: v.style(ui.Style { bg: .Some(card_bg), radius: 10.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 16.0, bottom: 12.0, specified: true } }), w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                        v.text("sw_unsup_title", gx_text(lang, "Not supported yet", "暂未支持"), v.style(ui.Style { color: .Some(text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
+                        v.text("sw_unsup_body", gx_text(lang, "This settings page is not wired in Gexix yet.", "该设置页在 Gexix 中暂未接入。"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Runs the standalone 880x620 Settings window process.
+pub fn run_settings_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
+    needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc }
+{
+    let _ = font_size_pt
+    let settings: GxSettings = gx_load_settings(gx_settings_path())
+    let sh: ui.Window = ui.Window.open(880.0, 620.0, "Settings", gx_tokens_theme(false), ui.SurfaceMode.Standard { start_hidden: true })
+    if !sh.is_open() {
+        return 2u8
+    }
+    defer sh.close()
+    let _ = sh.set_min_size(720.0, 460.0)
+    let _ = sh.set_logical_size(880u32, 620u32)
+    let _ = sh.set_glass(gx_glass_knobs(false, false))
+    sh.set_visible(true)
+    let app: GxSettingsApp = GxSettingsApp { settings: settings, tab: .General }
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, 880.0, 620.0)
+    let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(event_cap, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
+    let open: bool = true
+    let dirty: bool = true
+    while open {
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, event_cap)
+        let count: u64 = sh.poll(16u64, mut into)
+        for i in 0..count {
+            let ev: ui.engine.HostEvent = ev_buf.get(i)
+            if ev.kind == ui.engine.EV_QUIT {
+                open = false
+                break
+            }
+            if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
+                open = false
+                break
+            }
+            if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
+                let x_pt: f32 = ev.a.to_f32() / 16.0
+                let y_pt: f32 = ev.b.to_f32() / 16.0
+                match gx_settings_window_hit(x_pt, y_pt, app.view_w, app.view_h, app.tab) {
+                    .OpenConfig => { gx_sw_open_config() }
+                    .Tab { index } => {
+                        app.tab = gx_settings_tab_at(index)
+                        dirty = true
+                    }
+                    .Row { field } => {
+                        app.settings = gx_setting_apply(app.settings, field)
+                        let _ = gx_save_settings(gx_settings_path(), app.settings)
+                        dirty = true
+                    }
+                    .Select { field, value } => {
+                        app.settings = gx_setting_select(app.settings, field, value)
+                        let _ = gx_save_settings(gx_settings_path(), app.settings)
+                        dirty = true
+                    }
+                    .Step { field, delta } => {
+                        app.settings = gx_setting_step(app.settings, field, delta)
+                        let _ = gx_save_settings(gx_settings_path(), app.settings)
+                        dirty = true
+                    }
+                    .Close => { open = false; break }
+                    .None => {},
+                }
+            }
+        }
+        if !open {
+            break
+        }
+        if dirty {
+            dirty = false
+            scene.invalidate()
+            let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_settings_window_draw)
+            if !(kind is ui.engine.FrameKind.Idle) {
+                let _ = sh.present(mut scene, kind, true)
+            }
+        }
+    }
+    scene.close()
+    0u8
+}

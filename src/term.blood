@@ -21,6 +21,8 @@ pub struct GxOptions {
     pub prompt: str = ""
     /// `--settings` opens the settings page instead of the transcript.
     pub open_settings: bool = false
+    /// `--settings-window` runs the standalone 880x620 Settings window.
+    pub settings_window: bool = false
     /// `--stats` opens the stats page instead of the transcript.
     pub stats: bool = false
     /// `--workspace <path>` reads the sidebar from a workspace.json; empty means
@@ -64,6 +66,9 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
             i += 2u64
         } else if w == "--settings" {
             opts.open_settings = true
+            i += 1u64
+        } else if w == "--settings-window" {
+            opts.settings_window = true
             i += 1u64
         } else if w == "--stats" {
             opts.stats = true
@@ -1538,13 +1543,14 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 continue
             }
             if ev.kind == ui.engine.EV_KEY && cmd_mod && ev.a == 44i32 {
-                app.show_settings = !app.show_settings
+                app.show_settings = false
                 app.show_stats = false
                 app.shell.menu_open = false
                 app.search_open = false
                 app.search_query = ""
                 app.search_cursor = 0u64
                 app.drawer.open = false
+                gx_launch_settings_window()
                 scene.invalidate()
                 continue
             }
@@ -1864,8 +1870,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         }
                         .Settings => {
                             app.shell.menu_open = false
-                            app.show_settings = true
                             app.show_stats = false
+                            gx_launch_settings_window()
                             scene.invalidate()
                         }
                         .ToggleSidebar => {
@@ -1902,8 +1908,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                     clear_selection = true
                                 }
                                 .Settings => {
-                                    app.show_settings = true
                                     app.show_stats = false
+                                    gx_launch_settings_window()
                                 }
                                 .Stats => {
                                     app.stats = gx_load_stats(gx_stats_path())
