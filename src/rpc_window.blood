@@ -1037,6 +1037,15 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.show_stats = false
                             dirty = true
                         }
+                        .ToggleSidebar => {
+                            app.settings.sidebar_collapsed = !app.settings.sidebar_collapsed
+                            app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                            let _ = gx_save_settings(gx_settings_path(), app.settings)
+                            let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                            app.canvas_w = app.view_w - side_w - GX_GUTTER * 2.0
+                            scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
+                            dirty = true
+                        }
                         .ToggleMenu => {
                             app.shell.menu_open = !app.shell.menu_open
                             dirty = true
@@ -1139,6 +1148,17 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             }
             // Cmd+, opens and closes settings, as on macOS.
             let cmd: bool = (ev.mods & 1u32) != 0u32
+            // Cmd+B toggles the sidebar, matching Gexi.
+            if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 98i32 {
+                app.settings.sidebar_collapsed = !app.settings.sidebar_collapsed
+                app.shell.sidebar_shown = !app.settings.sidebar_collapsed
+                let _ = gx_save_settings(gx_settings_path(), app.settings)
+                let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+                app.canvas_w = app.view_w - side_w - GX_GUTTER * 2.0
+                scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
+                dirty = true
+                continue
+            }
             if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 44i32 {
                 app.show_settings = !app.show_settings
                 app.show_stats = false

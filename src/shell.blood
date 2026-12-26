@@ -28,8 +28,12 @@ pub const GX_SIDE_PAD_R: f32 = 8.0
 /// Header icon buttons: 22 pt square, 6 pt apart, 8 pt from the right edge.
 pub const GX_SIDE_BTN_W: f32 = 22.0
 pub const GX_SIDE_BTN_H: f32 = 22.0
-pub const GX_SIDE_BTN_GAP: f32 = 6.0
+pub const GX_SIDE_BTN_GAP: f32 = 10.0
 pub const GX_SIDE_BTN_RIGHT: f32 = 8.0
+/// Toggle sits just right of the traffic lights; the other three icons are right aligned.
+pub const GX_SIDE_TOGGLE_LEFT: f32 = 88.0
+/// Height of a project group heading row.
+pub const GX_SIDE_GROUP_H: f32 = 28.0
 /// Air between the header and the first group.
 pub const GX_SIDE_LIST_TOP: f32 = 6.0
 /// Sidebar rows: 32 pt tall, with 3 pt of air above and below each.
@@ -132,6 +136,7 @@ pub enum GxSideHit {
     /// The magnifier in the header: opens the session search palette.
     Search,
     NewSession,
+    ToggleSidebar,
     ToggleMenu,
     Menu { item: GxSideMenuItem },
     /// A project heading: folds or unfolds its sessions.
@@ -187,23 +192,25 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
     }
     let content_left: f32 = GX_SIDE_PAD_L
     let content_right: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_R
-    // Header: search, menu and new-session icons at the right end of the traffic-light line.
+    // Header: sidebar toggle, usage gauge, search and new-session icons start
+    // just right of the traffic lights, matching Gexi's sidebar header.
     let btn_top: f32 = (GX_SIDE_HEADER_H - GX_SIDE_BTN_H) * 0.5
     if y >= btn_top && y < btn_top + GX_SIDE_BTN_H {
-        let plus_right: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT
-        let plus_left: f32 = plus_right - GX_SIDE_BTN_W
-        if x >= plus_left && x < plus_right {
+        let x0: f32 = GX_SIDE_TOGGLE_LEFT
+        if x >= x0 && x < x0 + GX_SIDE_BTN_W {
+            return .ToggleSidebar
+        }
+        let plus_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+        if x >= plus_left && x < plus_left + GX_SIDE_BTN_W {
             return .NewSession
         }
-        let menu_right: f32 = plus_left - GX_SIDE_BTN_GAP
-        let menu_left: f32 = menu_right - GX_SIDE_BTN_W
-        if x >= menu_left && x < menu_right {
-            return .ToggleMenu
-        }
-        let search_right: f32 = menu_left - GX_SIDE_BTN_GAP
-        let search_left: f32 = search_right - GX_SIDE_BTN_W
-        if x >= search_left && x < search_right {
+        let search_left: f32 = plus_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
+        if x >= search_left && x < search_left + GX_SIDE_BTN_W {
             return .Search
+        }
+        let gauge_left: f32 = search_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
+        if x >= gauge_left && x < gauge_left + GX_SIDE_BTN_W {
+            return .Stats
         }
         return .None
     }
@@ -251,14 +258,14 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
     let list_y: f32 = (y - list_top) + scroll
     let cursor: f32 = 0.0
     for gi in 0..shell.groups.len() {
-        // Group heading: 32 pt row inside a 38 pt pitch.
-        if list_y >= cursor + GX_SIDE_ROW_MARGIN_Y && list_y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
+        // Group heading: a quiet 28 pt row above its sessions.
+        if list_y >= cursor && list_y < cursor + GX_SIDE_GROUP_H {
             if x >= content_left && x < content_right {
                 return .Group { index: gi }
             }
             return .None
         }
-        cursor += GX_SIDE_ROW_PITCH
+        cursor += GX_SIDE_GROUP_H
         if !shell.groups[gi].collapsed {
             let rows_len: u64 = shell.groups[gi].rows.len()
             for ri in 0..rows_len {
@@ -338,8 +345,8 @@ pub fn GxColors.dark() -> GxColors {
 /// Light shell colours: Coastal Linen warm paper, matching Gexi's light theme.
 pub fn GxColors.light() -> GxColors {
     GxColors {
-        bg: ui.Color.from_rgb(0xfaf6eeu32, 1.0),
-        surface: ui.Color.from_rgb(0xfbf8f2u32, 1.0),
+        bg: ui.Color.from_rgb(0xfaf4e8u32, 1.0),
+        surface: ui.Color.from_rgb(0xf8f1e6u32, 1.0),
         sidebar: ui.Color.from_rgb(0xd2c9b9u32, 1.0),
         border: ui.Color.from_rgb(0xeae7e1u32, 1.0),
         text: ui.Color.from_rgb(0x3d4652u32, 1.0),
@@ -456,11 +463,11 @@ priv fn gx_draw_side_group<Msg>(
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
         let head_box: str = "side_group_head_box_${gi}"
         let head_row: str = "side_group_head_${gi}"
-        v.col(head_box, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_ROW_PITCH }, justify: .Center }) { mut v =>
+        v.col(head_box, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_GROUP_H }, justify: .Center }) { mut v =>
             v.row(head_row, ui.Box {
                 style: head_st,
                 w: .Fill,
-                h: .Fixed { pt: GX_SIDE_ROW_H },
+                h: .Fixed { pt: GX_SIDE_GROUP_H },
                 align: .Center,
                 gap: 8.0,
                 pad: ui.Insets { left: GX_SIDE_PAD_L + 2.0, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
@@ -561,13 +568,16 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
             w: .Fill,
             h: .Fixed { pt: GX_SIDE_HEADER_H },
             align: .Center,
-            justify: .End,
-            gap: GX_SIDE_BTN_GAP,
-            pad: ui.Insets { left: GX_SIDE_PAD_L, top: 0.0, right: GX_SIDE_BTN_RIGHT, bottom: 0.0, specified: true },
+            justify: .SpaceBetween,
+            gap: 0.0,
+            pad: ui.Insets { left: GX_SIDE_TOGGLE_LEFT, top: 0.0, right: GX_SIDE_BTN_RIGHT, bottom: 0.0, specified: true },
         }) { mut v =>
-            gx_draw_side_icon(1u32, "magnifyingglass", c.muted, mut v)
-            gx_draw_side_icon(2u32, "ellipsis", c.muted, mut v)
-            gx_draw_side_icon(3u32, "plus", c.muted, mut v)
+            gx_draw_side_icon(0u32, "sidebar.left", c.muted, mut v)
+            v.row("sidebar_header_actions", ui.Box { w: .Hug, gap: GX_SIDE_BTN_GAP, align: .Center }) { mut v =>
+                gx_draw_side_icon(1u32, "gauge", c.muted, mut v)
+                gx_draw_side_icon(2u32, "magnifyingglass", c.muted, mut v)
+                gx_draw_side_icon(3u32, "plus", c.muted, mut v)
+            }
         }
         if shell.menu_open {
             gx_draw_side_menu(shell, c, mut v)
@@ -588,7 +598,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
             justify: .SpaceBetween,
             pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
         }) { mut v =>
-            gx_draw_side_icon(11u32, "chart.bar", c.muted, mut v)
+            gx_draw_side_icon(11u32, "display", c.muted, mut v)
             gx_draw_side_icon(12u32, "gearshape", c.muted, mut v)
         }
         v.spacer("sidebar_footer_bottom", .Fill, .Fixed { pt: GX_SIDE_FOOTER_BOTTOM })
@@ -787,7 +797,7 @@ pub fn gx_truncate_title(title: str, max_chars: u64) -> str {
 priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: GxPaneStyle, mut v: ui.View<Msg>) {
     let suf: str = if key_mark == 0u32 { "" } else { "_${key_mark}" }
     let bar: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets { left: 16.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
+        pad: ui.Insets { left: 16.0, top: 6.0, right: 10.0, bottom: 0.0, specified: true },
     })
     let name: ui.StyleId = v.style(ui.Style {
         color: .Some(c.text),
@@ -815,15 +825,11 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, pane: GxPane, c: GxColors, style: G
             let a1: str = if key_mark == 0u32 { "titlebar_split_r" } else { "titlebar_split_r_${key_mark}" }
             let a2: str = if key_mark == 0u32 { "titlebar_split_d" } else { "titlebar_split_d_${key_mark}" }
             let a3: str = if key_mark == 0u32 { "titlebar_close" } else { "titlebar_close_${key_mark}" }
-            let a4: str = if key_mark == 0u32 { "titlebar_expand" } else { "titlebar_expand_${key_mark}" }
             v.row(a1, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.system_symbol("titlebar_split_r_icon", "rectangle.split.2x1", 14.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
             }
             v.row(a2, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.system_symbol("titlebar_split_d_icon", "rectangle.split.1x2", 14.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
-            }
-            v.row(a4, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
-                v.system_symbol("titlebar_expand_icon", "arrow.up.left.and.arrow.down.right", 13.0, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
             }
             v.row(a3, ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.system_symbol("titlebar_close_icon", "xmark", 13.0, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: c.muted })
@@ -850,7 +856,10 @@ pub fn gx_draw_shell<Msg>(
         bg: .Some(card_bg),
         border_w: 1.0,
         border: .Some(c.border),
-        glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        glass: ui.Glass.Flat,
+        shadow_blur: 18.0,
+        shadow_dy: 3.0,
+        shadow_alpha: 0.10,
         clip_children: true,
     })
     v.col("gexix_root", ui.Box { style: root, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
@@ -888,6 +897,7 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         return ""
     }
     match gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll) {
+        .ToggleSidebar => gx_text(shell.lang, "Toggle sidebar (⌘B)", "显示/隐藏侧栏 (⌘B)"),
         .Search => gx_text(shell.lang, "Search sessions (⌘K)", "搜索会话 (⌘K)"),
         .NewSession => gx_text(shell.lang, "New session", "新建会话"),
         .ToggleMenu => gx_text(shell.lang, "Menu", "菜单"),

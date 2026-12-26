@@ -108,7 +108,7 @@ pub fn gx_terminal_palette(light: bool) -> ui.terminal.Theme {
     let base: ui.terminal.Theme = ui.terminal.Theme.light()
     ui.terminal.Theme {
         fg: gx_srgb(0x3du8, 0x46u8, 0x52u8),
-        bg: gx_srgb(0xfbu8, 0xf8u8, 0xf2u8),
+        bg: gx_srgb(0xfau8, 0xf4u8, 0xe8u8),
         cursor: gx_srgb(0x2fu8, 0x8fu8, 0xa6u8),
         cursor_text: gx_srgb(0xfau8, 0xf6u8, 0xeeu8),
         selection_bg: gx_srgb(0xcbu8, 0xe5u8, 0xe8u8),
