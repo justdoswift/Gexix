@@ -28,14 +28,14 @@ priv fn gx_split_titlebar_rect(scene: ui.Scene<u8>, axis: GxPaneAxis, card: str,
 
 /// An app with a two-pane layout: the focused pane is the new right/bottom one,
 /// the other pane keeps the transcript it was handed. The canvas matches the
-/// shell's own: a 900x700 viewport minus the 240 pt sidebar and 10 pt gutters.
+/// shell's own: a 900x700 viewport minus the 240 pt sidebar and its gutters.
 priv fn gx_split_app(axis: GxPaneAxis) -> GxRpcApp {
     let app: GxRpcApp = GxRpcApp {}
     app.layout = gx_layout_single("left")
     let fresh: u64 = gx_layout_split(mut app.layout, axis)
     let _ = fresh
-    app.canvas_w = 648.0
-    app.canvas_h = 688.0
+    app.canvas_w = 900.0 - GX_SIDEBAR_W - GX_CANVAS_INSET_X
+    app.canvas_h = 700.0 - GX_CANVAS_INSET_Y
     // The focused leaf is the new one (id 2); the left leaf (id 1) sits behind.
     app.behind.push(GxBehindPane { id: 1u64 })
     app.behind[0u64].transcript.push_user("question in the other pane")

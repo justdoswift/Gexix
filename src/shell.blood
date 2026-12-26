@@ -846,6 +846,69 @@ pub fn gx_title_name_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, 
     x >= chip_left && x < chip_left + chip_w
 }
 
+/// Walks the split tree without allocating to find the leaf whose title chip
+/// contains the point (px, py).
+priv fn gx_title_leaf_at(l: GxLayout, node: u64, x: f32, y: f32, w: f32, h: f32, depth: u64, px: f32, py: f32, side_w: f32, style: GxPaneStyle) -> u64 {
+    if depth > 64u64 || node >= l.nodes.len() {
+        return 0u64
+    }
+    let n: GxPaneNode = l.nodes[node]
+    if n.leaf {
+        if gx_title_name_hit(px, py, side_w + GX_GUTTER + x, GX_GUTTER_TOP + y, w, style, n.title) {
+            return n.id
+        }
+        return 0u64
+    }
+    let gap: f32 = GX_PANE_GAP
+    let ratio: f32 = gx_pane_clamp_ratio(n.ratio)
+    if n.axis is GxPaneAxis.Row {
+        let usable: f32 = w - gap
+        if usable <= 0.0 {
+            return 0u64
+        }
+        let first_w: f32 = usable * ratio
+        let hit_a: u64 = gx_title_leaf_at(l, n.first, x, y, first_w, h, depth + 1u64, px, py, side_w, style)
+        if hit_a != 0u64 {
+            return hit_a
+        }
+        return gx_title_leaf_at(l, n.second, x + first_w + gap, y, usable - first_w, h, depth + 1u64, px, py, side_w, style)
+    }
+    let usable: f32 = h - gap
+    if usable <= 0.0 {
+        return 0u64
+    }
+    let first_h: f32 = usable * ratio
+    let hit_b: u64 = gx_title_leaf_at(l, n.first, x, y, w, first_h, depth + 1u64, px, py, side_w, style)
+    if hit_b != 0u64 {
+        return hit_b
+    }
+    gx_title_leaf_at(l, n.second, x, y + first_h + gap, w, usable - first_h, depth + 1u64, px, py, side_w, style)
+}
+
+/// Leaf id whose title-name chip is under (x, y), or 0 when none is.
+pub fn gx_title_name_at(l: GxLayout, x: f32, y: f32, view_w: f32, view_h: f32, sidebar_shown: bool, style: GxPaneStyle) -> u64 {
+    if x < 0.0 || y < 0.0 || view_w <= 0.0 || view_h <= 0.0 || l.nodes.len() == 0u64 {
+        return 0u64
+    }
+    let side_w: f32 = if sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+    let cw: f32 = view_w - side_w - GX_CANVAS_INSET_X
+    let ch: f32 = view_h - GX_CANVAS_INSET_Y
+    if cw <= 0.0 || ch <= 0.0 {
+        return 0u64
+    }
+    if l.zoomed {
+        let at: u64 = gx_layout_node_index(l, l.focused)
+        if at == GX_PANE_NO_NODE {
+            return 0u64
+        }
+        if gx_title_name_hit(x, y, side_w + GX_GUTTER, GX_GUTTER_TOP, cw, style, l.nodes[at].title) {
+            return l.nodes[at].id
+        }
+        return 0u64
+    }
+    gx_title_leaf_at(l, l.root, 0.0, 0.0, cw, ch, 0u64, x, y, side_w, style)
+}
+
 /// The named pane's card rect in window points, or None when it is not laid out.
 pub fn gx_layout_card_rect(l: GxLayout, id: u64, view_w: f32, view_h: f32, sidebar_shown: bool) -> Option<GxSearchRect> {
     let side_w: f32 = if sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
@@ -867,23 +930,7 @@ pub fn gx_layout_card_rect(l: GxLayout, id: u64, view_w: f32, view_h: f32, sideb
 
 /// True when the pointer hovers any pane's title-name chip.
 pub fn gx_title_name_hovered(l: GxLayout, x: f32, y: f32, view_w: f32, view_h: f32, sidebar_shown: bool, style: GxPaneStyle) -> bool {
-    if x < 0.0 || y < 0.0 {
-        return false
-    }
-    let leaves: Vec<u64> = gx_layout_leaves(l)
-    for i in 0..leaves.len() {
-        let id: u64 = leaves[i]
-        match gx_layout_card_rect(l, id, view_w, view_h, sidebar_shown) {
-            .Some(r) => {
-                let title: str = gx_layout_pane_title(l, id)
-                if gx_title_name_hit(x, y, r.x, r.y, r.w, style, title) {
-                    return true
-                }
-            }
-            .None => {},
-        }
-    }
-    false
+    gx_title_name_at(l, x, y, view_w, view_h, sidebar_shown, style) != 0u64
 }
 
 /// Draws the pane card's title bar: the name is a draggable chip; project and
@@ -956,9 +1003,9 @@ pub fn gx_draw_drag_ghost(title: str, hint: str, x: f32, y: f32, colors: GxColor
     let tw: f32 = 36.0 + gx_title_label_w(shown)
     let hw: f32 = if hint.len > 0u64 { 16.0 + gx_title_label_w(hint) } else { 0.0 }
     let w: f32 = tw + hw
-    let ww: f32 = if w > 340.0 { 340.0 } else if w < 150.0 { 150.0 } else { w }
-    let tx: f32 = if x + 14.0 + ww > view_w { view_w - ww - 8.0 } else { x + 14.0 }
-    let ty: f32 = if y + 40.0 > view_h { y - 36.0 } else { y + 16.0 }
+    let ww: f32 = if w > 360.0 { 360.0 } else if w < 92.0 { 92.0 } else { w }
+    let tx: f32 = if x + ww > view_w - 8.0 { view_w - ww - 8.0 } else { x }
+    let ty: f32 = if y + 28.0 > view_h - 8.0 { view_h - 36.0 } else { y }
     let ox: f32 = if tx < 4.0 { 4.0 } else { tx }
     let oy: f32 = if ty < 4.0 { 4.0 } else { ty }
     let st: ui.StyleId = v.style(ui.Style {

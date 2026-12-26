@@ -858,6 +858,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let drag_node: u64 = 0u64
     // Leaf id of the pane whose title bar is being dragged; 0 when none.
     let drag_pane: u64 = 0u64
+    let cursor_pointer: bool = false
+    let hover_ui_was: bool = false
     let cursor_x: f32 = 0.0
     let cursor_y: f32 = 0.0
     let settings_host: GxSettingsHost = if headless { gx_settings_host_headless() } else { gx_settings_host_new() }
@@ -874,7 +876,6 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let presented: bool = false
     let saw_output: bool = false
     let continue_after_settings: bool = false
-    let settings_check_ns: u64 = 0u64
     let layout_check_ns: u64 = 0u64
     let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
     while open {
@@ -883,8 +884,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
             settings_host.frame()
         }
-        if now_ns >= settings_check_ns + 400_000_000u64 {
-            settings_check_ns = now_ns
+        if settings_host.changed {
+            settings_host.changed = false
             let reloaded_cfg: GxSettings = gx_load_settings(gx_settings_path())
             if gx_settings_differs(app.settings, reloaded_cfg) {
                 let old_locale: str = app.settings.locale.clone()
@@ -969,8 +970,22 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 app.shell.hover_x = cursor_x
                 app.shell.hover_y = cursor_y
                 app.shell.win_h = app.view_h
-                let over_name: bool = app.drag_pane != 0u64 || gx_title_name_hovered(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style)
-                let _ = sh.set_cursor(if over_name { ui.PointerCursor.Pointer } else { ui.PointerCursor.Default })
+                let over_id: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_title_name_at(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) }
+                if over_id != app.title_hover {
+                    app.title_hover = over_id
+                    dirty = true
+                }
+                let in_side: bool = app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W
+                let hover_ui: bool = in_side || over_id != 0u64 || app.drag_pane != 0u64
+                if hover_ui || hover_ui_was {
+                    dirty = true
+                }
+                hover_ui_was = hover_ui
+                let want_pointer: bool = app.drag_pane != 0u64 || over_id != 0u64
+                if want_pointer != cursor_pointer {
+                    cursor_pointer = want_pointer
+                    let _ = sh.set_cursor(if want_pointer { ui.PointerCursor.Pointer } else { ui.PointerCursor.Default })
+                }
             }
             if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                 app.shell.menu_open = false
@@ -1717,9 +1732,12 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + gx_titlebar_h(app.shell.pane_style) {
                         drag_pane = r.id
                         app.drag_pane = r.id
+                        app.title_hover = 0u64
                         app.drag_title = gx_layout_pane_title(app.layout, r.id)
                         app.drag_x = tx_pt
                         app.drag_y = ty_pt
+                        app.drag_dx = tx_pt - (side_w + GX_GUTTER + r.x + 12.0)
+                        app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + 6.0 + (gx_titlebar_h(app.shell.pane_style) - 6.0) * 0.5 - GX_TITLE_CHIP_H * 0.5)
                         app.drag_target = 0u64
                         app.drag_hint = ""
                         app.status = gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动")
@@ -1797,6 +1815,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                     .None => {},
                 }
+                app.title_hover = gx_title_name_at(app.layout, ux_pt, uy_pt, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style)
                 dirty = true
                 continue
             }
@@ -2101,7 +2120,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         }
         // Any channel with an open turn, or any transcript still streaming, keeps frames coming.
         let streaming: bool = any_open || app.transcript.streaming_index() is .Some(_) || gx_behind_streaming(app)
-        if dirty || streaming {
+        if dirty || streaming || scene.wants_frame_now() {
             dirty = false
             scene.invalidate()
             let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw_rpc)

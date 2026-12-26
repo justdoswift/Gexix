@@ -654,3 +654,47 @@ test "damaged saved trees are rejected and heal to one pane" {
     oob.root = 0u64
     assert oob.healed().nodes.len() == 0u64
 }
+
+test "splitting inherits the focused pane's cwd" {
+    let l: GxLayout = gx_layout_single("left")
+    l.nodes[0u64].cwd = "/work"
+    let _ = gx_layout_split(mut l, .Row)
+    assert l.nodes[gx_layout_node_index(l, 1u64)].cwd == "/work"
+    assert l.nodes[gx_layout_node_index(l, 2u64)].cwd == "/work"
+}
+
+test "dropping center swaps title session and cwd with the leaf" {
+    let l: GxLayout = gx_layout_single("left")
+    l.nodes[0u64].cwd = "/left"
+    let _ = gx_layout_split(mut l, .Row)
+    l.nodes[gx_layout_node_index(l, 1u64)].title = "alpha"
+    l.nodes[gx_layout_node_index(l, 1u64)].session_id = "s-a"
+    l.nodes[gx_layout_node_index(l, 1u64)].cwd = "/a"
+    l.nodes[gx_layout_node_index(l, 2u64)].title = "beta"
+    l.nodes[gx_layout_node_index(l, 2u64)].session_id = "s-b"
+    l.nodes[gx_layout_node_index(l, 2u64)].cwd = "/b"
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Center)
+    let at1: u64 = gx_layout_node_index(l, 1u64)
+    let at2: u64 = gx_layout_node_index(l, 2u64)
+    assert l.nodes[at1].title == "alpha"
+    assert l.nodes[at1].session_id == "s-a"
+    assert l.nodes[at1].cwd == "/a"
+    assert l.nodes[at2].title == "beta"
+    assert l.nodes[at2].session_id == "s-b"
+    assert l.nodes[at2].cwd == "/b"
+}
+
+test "dropping on an edge keeps both panes' cwd" {
+    let l: GxLayout = gx_layout_single("left")
+    l.nodes[0u64].cwd = "/left"
+    let _ = gx_layout_split(mut l, .Row)
+    l.nodes[gx_layout_node_index(l, 1u64)].title = "alpha"
+    l.nodes[gx_layout_node_index(l, 1u64)].cwd = "/a"
+    l.nodes[gx_layout_node_index(l, 2u64)].title = "beta"
+    l.nodes[gx_layout_node_index(l, 2u64)].cwd = "/b"
+    assert gx_layout_drop(mut l, 1u64, 2u64, .Right)
+    assert l.nodes[gx_layout_node_index(l, 1u64)].cwd == "/a"
+    assert l.nodes[gx_layout_node_index(l, 2u64)].cwd == "/b"
+    assert l.nodes[gx_layout_node_index(l, 1u64)].title == "alpha"
+    assert l.nodes[gx_layout_node_index(l, 2u64)].title == "beta"
+}

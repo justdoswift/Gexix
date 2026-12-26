@@ -169,6 +169,8 @@ pub struct GxSettingsHost {
     pub open: bool = false,
     pub dirty: bool = false,
     pub alive: bool = false,
+    /// Set when a control wrote settings; the main loop reloads on it.
+    pub changed: bool = false,
 }
 
 /// Creates the hidden Settings window once at startup; the window is shown on demand.
@@ -244,16 +246,19 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                     h.app.settings = gx_setting_apply(move h.app.settings, field)
                     let _ = gx_save_settings(path, h.app.settings)
                     h.dirty = true
+                    h.changed = true
                 }
                 .Select { field, value } => {
                     h.app.settings = gx_setting_select(move h.app.settings, field, value)
                     let _ = gx_save_settings(path, h.app.settings)
                     h.dirty = true
+                    h.changed = true
                 }
                 .Step { field, delta } => {
                     h.app.settings = gx_setting_step(move h.app.settings, field, delta)
                     let _ = gx_save_settings(path, h.app.settings)
                     h.dirty = true
+                    h.changed = true
                 }
                 .Close => {
                     h.open = false

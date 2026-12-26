@@ -130,17 +130,20 @@ priv fn gx_layout_split(mut l: GxLayout, axis: GxPaneAxis) -> u64 {
     }
     let fresh: u64 = l.next_id
     l.next_id += 1u64
+    let split_cwd: str = l.nodes[at].cwd.clone()
     let kept: GxPaneNode = GxPaneNode {
         leaf: true,
         id: l.focused,
         title: l.nodes[at].title.clone(),
         session_id: l.nodes[at].session_id.clone(),
+        cwd: split_cwd.clone(),
     }
     let added: GxPaneNode = GxPaneNode {
         leaf: true,
         id: fresh,
         title: GX_PANE_NEW_TITLE,
         session_id: "",
+        cwd: split_cwd,
     }
     let a: u64 = l.nodes.len()
     l.nodes.push(kept)
@@ -193,6 +196,7 @@ priv fn gx_layout_close(mut l: GxLayout, id: u64) -> bool {
     l.nodes[parent].id = sib.id
     l.nodes[parent].title = sib.title.clone()
     l.nodes[parent].session_id = sib.session_id.clone()
+    l.nodes[parent].cwd = sib.cwd.clone()
     l.nodes[parent].axis = sib.axis
     l.nodes[parent].ratio = sib.ratio
     l.nodes[parent].first = sib.first
@@ -713,9 +717,11 @@ priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxD
         l.nodes[m_idx].id = b.id
         l.nodes[m_idx].title = b.title.clone()
         l.nodes[m_idx].session_id = b.session_id.clone()
+        l.nodes[m_idx].cwd = b.cwd.clone()
         l.nodes[t_first].id = a.id
         l.nodes[t_first].title = a.title.clone()
         l.nodes[t_first].session_id = a.session_id.clone()
+        l.nodes[t_first].cwd = a.cwd.clone()
         l.focused = moved_id
         return true
     }
@@ -729,10 +735,12 @@ priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxD
     let sib: GxPaneNode = l.nodes[sibling_idx].clone()
     let moved_title: str = l.nodes[m_idx].title.clone()
     let moved_session: str = l.nodes[m_idx].session_id.clone()
+    let moved_cwd: str = l.nodes[m_idx].cwd.clone()
     l.nodes[parent].leaf = sib.leaf
     l.nodes[parent].id = sib.id
     l.nodes[parent].title = sib.title.clone()
     l.nodes[parent].session_id = sib.session_id.clone()
+    l.nodes[parent].cwd = sib.cwd.clone()
     l.nodes[parent].axis = sib.axis
     l.nodes[parent].ratio = sib.ratio
     l.nodes[parent].first = sib.first
@@ -745,6 +753,7 @@ priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxD
     }
     let target_title: str = l.nodes[t_idx].title.clone()
     let target_session: str = l.nodes[t_idx].session_id.clone()
+    let target_cwd: str = l.nodes[t_idx].cwd.clone()
     let axis: GxPaneAxis = match zone {
         .Left | .Right => .Row,
         .Top | .Bottom => .Col,
@@ -763,8 +772,9 @@ priv fn gx_layout_drop(mut l: GxLayout, moved_id: u64, target_id: u64, zone: GxD
     l.nodes[m_idx].id = moved_id
     l.nodes[m_idx].title = moved_title
     l.nodes[m_idx].session_id = moved_session
+    l.nodes[m_idx].cwd = moved_cwd
     let t_copy: u64 = l.nodes.len()
-    l.nodes.push(GxPaneNode { leaf: true, id: target_id, title: target_title, session_id: target_session })
+    l.nodes.push(GxPaneNode { leaf: true, id: target_id, title: target_title, session_id: target_session, cwd: target_cwd })
     l.nodes[t_idx].leaf = false
     l.nodes[t_idx].id = 0u64
     l.nodes[t_idx].title = ""

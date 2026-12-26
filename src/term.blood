@@ -144,9 +144,13 @@ struct GxApp {
     drag_pane: u64 = 0u64,
     drag_x: f32 = 0.0,
     drag_y: f32 = 0.0,
+    drag_dx: f32 = 0.0,
+    drag_dy: f32 = 0.0,
     drag_title: str = "",
     drag_target: u64 = 0u64,
     drag_hint: str = "",
+    /// Leaf id whose title-name chip is hovered (0 = none).
+    title_hover: u64 = 0u64,
 }
 
 /// Grid size of pane `id` inside a layout tree for the current window/sidebar/style.
@@ -571,7 +575,7 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
         }
         if !app.show_settings && !app.show_stats && !app.search_open && !app.drawer.open && !app.context.open && !app.res_open {
             let tip: str = gx_sidebar_tip(app.shell)
-            if tip.len == 0u64 && app.drag_pane == 0u64 && gx_title_name_hovered(app.layout, app.shell.hover_x, app.shell.hover_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) {
+            if tip.len == 0u64 && app.title_hover != 0u64 {
                 tip = gx_text(gx_lang_for(app.settings.locale), "Hold and drag to move this pane", "按住拖动以移动此窗格")
             }
             if tip.len > 0u64 {
@@ -581,7 +585,7 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
         gx_draw_resource_popover(app.res_open, app.res, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
         if app.drag_pane != 0u64 {
             gx_draw_drop_target(app.layout, app.drag_target, app.view_w, app.view_h, app.shell.sidebar_shown, app.colors, mut v)
-            gx_draw_drag_ghost(app.drag_title, app.drag_hint, app.drag_x, app.drag_y, app.colors, app.view_w, app.view_h, mut v)
+            gx_draw_drag_ghost(app.drag_title, app.drag_hint, app.drag_x - app.drag_dx, app.drag_y - app.drag_dy, app.colors, app.view_w, app.view_h, mut v)
         }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
         if app.shell.notice.len > 0u64 {
@@ -615,7 +619,7 @@ priv fn gx_draw_term_tree(app: GxApp, mut v: ui.View<u8>) {
     let c: GxColors = app.colors
     let root_bg: Option<ui.Color> = if c.liquid { .Some(c.sidebar) } else { .Some(c.bg) }
     let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg })
-    let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets.all(GX_GUTTER) })
+    let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true } })
     v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             if shell.sidebar_shown {
@@ -692,10 +696,7 @@ priv fn gx_draw_term_leaf(app: GxApp, id: u64, title: str, w_sz: ui.Sizing, h_sz
     })
     let node_ix: u64 = gx_layout_node_index(app.layout, id)
     let pane_path: str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd.clone() } else { "" }
-    let hovered_name: bool = app.drag_pane == 0u64 && app.shell.hover_x >= 0.0 && app.shell.hover_y >= 0.0 && match gx_layout_card_rect(app.layout, id, app.view_w, app.view_h, app.shell.sidebar_shown) {
-        .Some(cr) => gx_title_name_hit(app.shell.hover_x, app.shell.hover_y, cr.x, cr.y, cr.w, app.shell.pane_style, title),
-        .None => false,
-    }
+    let hovered_name: bool = app.drag_pane == 0u64 && app.title_hover == id
     let being_dragged: bool = app.drag_pane == id
     v.col("term_pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
         gx_draw_titlebar(id.to_u32(), GxPane { title: title.clone(), path: pane_path, branch: "" }, c, app.shell.pane_style, hovered_name, being_dragged, mut v)
@@ -1399,11 +1400,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let dragging: bool = false
     let drag_node: u64 = 0u64
     let drag_pane: u64 = 0u64
+    let cursor_pointer: bool = false
+    let hover_ui_was: bool = false
     let restart_wanted: bool = false
     let restart_id: str = ""
     let clear_selection: bool = false
     let settings_host: GxSettingsHost = gx_settings_host_new()
-    let settings_check_ns: u64 = 0u64
     let layout_check_ns: u64 = 0u64
     let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
 
@@ -1411,9 +1413,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         let now_ns: u64 = std.sys.Clock.now()
         settings_host.poll(gx_settings_path(), mut ev_buf, event_cap)
         settings_host.frame()
-        // Reload settings.json when the Settings window (or an external edit) changes it.
-        if now_ns >= settings_check_ns + 400_000_000u64 {
-            settings_check_ns = now_ns
+        // Reload settings as soon as the Settings window writes a change.
+        if settings_host.changed {
+            settings_host.changed = false
             let reloaded_cfg: GxSettings = gx_load_settings(gx_settings_path())
             if gx_settings_differs(app.settings, reloaded_cfg) {
                 let old_locale: str = app.settings.locale.clone()
@@ -1506,8 +1508,22 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 app.shell.hover_x = cursor_x
                 app.shell.hover_y = cursor_y
                 app.shell.win_h = app.view_h
-                let over_name: bool = app.drag_pane != 0u64 || gx_title_name_hovered(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style)
-                let _ = sh.set_cursor(if over_name { ui.PointerCursor.Pointer } else { ui.PointerCursor.Default })
+                let over_id: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_title_name_at(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) }
+                if over_id != app.title_hover {
+                    app.title_hover = over_id
+                    scene.invalidate()
+                }
+                let in_side: bool = app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W
+                let hover_ui: bool = in_side || over_id != 0u64 || app.drag_pane != 0u64
+                if hover_ui || hover_ui_was {
+                    scene.invalidate()
+                }
+                hover_ui_was = hover_ui
+                let want_pointer: bool = app.drag_pane != 0u64 || over_id != 0u64
+                if want_pointer != cursor_pointer {
+                    cursor_pointer = want_pointer
+                    let _ = sh.set_cursor(if want_pointer { ui.PointerCursor.Pointer } else { ui.PointerCursor.Default })
+                }
             }
             if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
                 app.shell.menu_open = false
@@ -2234,9 +2250,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     if tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + gx_titlebar_h(app.shell.pane_style) {
                         drag_pane = r.id
                         app.drag_pane = r.id
+                        app.title_hover = 0u64
                         app.drag_title = gx_layout_pane_title(app.layout, r.id)
                         app.drag_x = tx_pt
                         app.drag_y = ty_pt
+                        app.drag_dx = tx_pt - (side_w + GX_GUTTER + r.x + 12.0)
+                        app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + 6.0 + (gx_titlebar_h(app.shell.pane_style) - 6.0) * 0.5 - GX_TITLE_CHIP_H * 0.5)
                         app.drag_target = 0u64
                         app.drag_hint = ""
                         gx_notice_show(mut app.shell, gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动"), now_ns)
@@ -2319,6 +2338,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     }
                     .None => {},
                 }
+                app.title_hover = gx_title_name_at(app.layout, ux_pt, uy_pt, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style)
                 scene.invalidate()
                 continue
             }
@@ -2523,7 +2543,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             slots = gx_term_dispatch_slots(sh, move slots, bid, mut app, mut bacts, now_ns)
         }
 
-        let want: bool = app.pane.dirty || app.pane.has_pending_snapshot()
+        let want: bool = scene.wants_frame_now() || app.pane.dirty || app.pane.has_pending_snapshot()
         let bn2: u64 = app.behind.len()
         for j in 0..bn2 {
             if app.behind[j].pane.dirty || app.behind[j].pane.has_pending_snapshot() {
