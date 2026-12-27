@@ -60,14 +60,14 @@ test "drawer hit testing distinguishes tabs, rows and outside" {
         _ => assert false,
     }
     // First row sits right under the tabs.
-    let row_y: f32 = GX_DRAWER_HEADER_H + GX_DRAWER_TAB_H + 4.0
+    let row_y: f32 = GX_DRAWER_HEADER_H + GX_DRAWER_TAB_H + 35.0 + 4.0
     match gx_drawer_hit(left + 30.0, row_y, w, h, 0u64, 5u64) {
         .Row { index } => assert index == 0u64,
         _ => assert false,
     }
     // A cursor far below the visible page scrolls the first row index.
     match gx_drawer_hit(left + 30.0, row_y, w, h, 40u64, 50u64) {
-        .Row { index } => assert index == 13u64,
+        .Row { index } => assert index == 14u64,
         _ => assert false,
     }
     // Left of the drawer is outside.

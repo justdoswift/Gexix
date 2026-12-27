@@ -20,6 +20,14 @@ pub struct GxDrawerEntry {
     pub name: str = "",
     pub status: str = "",
     pub dir: bool = false,
+    pub added: u64 = 0u64,
+    pub deleted: u64 = 0u64,
+}
+
+/// One line of a change's unified diff shown inside the drawer.
+pub struct GxDrawerDiffLine {
+    pub kind: str = "",
+    pub text: str = "",
 }
 
 /// What a click in the drawer resolves to.
@@ -39,6 +47,12 @@ pub struct GxDrawer {
     pub entries: Vec<GxDrawerEntry> = Vec.new<GxDrawerEntry>(),
     pub err: str = "",
     pub cursor: u64 = 0u64,
+    /// A change's diff opened over the list.
+    pub diff_open: bool = false,
+    pub diff_path: str = "",
+    pub diff_status: str = "",
+    pub diff_lines: Vec<GxDrawerDiffLine> = Vec.new<GxDrawerDiffLine>(),
+    pub diff_scroll: u64 = 0u64,
 }
 
 /// Parses `git status --porcelain` output into drawer rows: the two status
@@ -118,8 +132,9 @@ pub fn gx_drawer_move(cursor: u64, delta: i64, count: u64) -> u64 {
     wrapped.to_u64()
 }
 
-/// Maps a window point to the drawer's header tab or a list row.
-pub fn gx_drawer_hit(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, count: u64) -> GxDrawerHit {
+/// Maps a window point to the drawer's header tab or a list row, accounting
+/// for the 35 pt changes summary above the Changes rows.
+pub fn gx_drawer_hit_tab(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, count: u64, tab: GxDrawerTab) -> GxDrawerHit {
     let rect: GxSearchRect = gx_drawer_rect(view_w, view_h)
     if x < rect.x || x >= rect.x + rect.w || y < 0.0 || y >= rect.h {
         return .None
@@ -138,10 +153,13 @@ pub fn gx_drawer_hit(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, coun
         }
         return .Tab { tab: .Files }
     }
-    if y >= tab_top + GX_DRAWER_TAB_H && count > 0u64 {
-        let row_y: f32 = y - tab_top - GX_DRAWER_TAB_H
+    let extra: f32 = if tab is GxDrawerTab.Changes { 35.0 } else { 0.0 }
+    let top: f32 = tab_top + GX_DRAWER_TAB_H + extra
+    if y >= top && count > 0u64 {
+        let row_y: f32 = y - top
+        let body_h: f32 = view_h - top
+        let visible: u64 = if body_h <= GX_DRAWER_ROW_H { 1u64 } else { (body_h / GX_DRAWER_ROW_H).to_u64() }
         let seen: u64 = (row_y / GX_DRAWER_ROW_H).to_u64()
-        let visible: u64 = gx_drawer_rows_shown(view_h)
         if seen < visible {
             let first: u64 = gx_drawer_window(cursor, count, visible)
             let index: u64 = first + seen
@@ -153,6 +171,11 @@ pub fn gx_drawer_hit(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, coun
     .None
 }
 
+/// Back-compat hit test for the Changes tab.
+pub fn gx_drawer_hit(x: f32, y: f32, view_w: f32, view_h: f32, cursor: u64, count: u64) -> GxDrawerHit {
+    gx_drawer_hit_tab(x, y, view_w, view_h, cursor, count, .Changes)
+}
+
 /// Reads `dir`'s git changes, or its top-level folder listing when there is no
 /// git repository or the Changes tab is not active. Stores an error string on
 /// failure so the drawer can show why the list is empty.
@@ -161,6 +184,7 @@ pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sy
     d.err = ""
     d.cursor = 0u64
     d.entries.clear()
+    gx_drawer_close_diff(mut d)
     match d.tab {
         .Changes => {
             let checked: (str, bool) = gx_drawer_git_status(dir)
@@ -173,6 +197,12 @@ pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sy
                 return
             }
             d.entries = gx_parse_git_status(text)
+            let num: (str, bool) = gx_drawer_git_numstat(dir)
+            if num.1 && num.0.len > 0u64 {
+                let rows: Vec<GxDrawerEntry> = d.entries.clone()
+                gx_drawer_apply_numstat(mut rows, num.0)
+                d.entries = rows
+            }
         }
         .Files => {
             let listed: Result<Vec<std.sys.DirEntry>, std.sys.IoError> = try {
@@ -215,6 +245,10 @@ pub fn gx_drawer_enter(mut d: GxDrawer, index: u64, lang: GxLang) needs { std.sy
         return
     }
     let e: GxDrawerEntry = d.entries[index].clone()
+    if d.tab is GxDrawerTab.Changes {
+        gx_drawer_open_diff(mut d, index, lang)
+        return
+    }
     if d.tab is GxDrawerTab.Files && e.dir {
         let base: str = gx_drawer_trim_dir(d.dir)
         if e.name == "../" {
@@ -258,14 +292,14 @@ priv fn gx_drawer_open_path(path: str) needs { std.sys.Process } {
     }
 }
 
-/// Runs `git -C dir status --porcelain` and returns its stdout, or "" when it
-/// fails or is not a repository.
-fn gx_drawer_git_status(dir: str) -> (str, bool) needs { std.sys.Process } {
+/// Runs git with `args` in `dir` and returns stdout plus whether it exited cleanly.
+fn gx_drawer_git_output(dir: str, args: Vec<str>) -> (str, bool) needs { std.sys.Process } {
     let cmd: std.sys.Command = std.sys.command("/usr/bin/git")
     cmd.args.push("-C")
     cmd.args.push(dir.clone())
-    cmd.args.push("status")
-    cmd.args.push("--porcelain")
+    for i in 0..args.len() {
+        cmd.args.push(args[i].clone())
+    }
     let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
         .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
     } catch {
@@ -308,6 +342,158 @@ fn gx_drawer_git_status(dir: str) -> (str, bool) needs { std.sys.Process } {
     (out, true)
 }
 
+fn gx_drawer_git_status(dir: str) -> (str, bool) needs { std.sys.Process } {
+    let args: Vec<str> = Vec.new<str>()
+    args.push("status")
+    args.push("--porcelain")
+    gx_drawer_git_output(dir, args)
+}
+
+fn gx_drawer_git_numstat(dir: str) -> (str, bool) needs { std.sys.Process } {
+    let args: Vec<str> = Vec.new<str>()
+    args.push("diff")
+    args.push("--numstat")
+    gx_drawer_git_output(dir, args)
+}
+
+priv fn gx_drawer_parse_u64(s: str) -> u64 {
+    let v: u64 = 0u64
+    for i in 0..s.len {
+        let b: u8 = s.byte(i)
+        if b >= 48u8 && b <= 57u8 {
+            v = v * 10u64 + (b - 48u8).to_u64()
+        }
+    }
+    v
+}
+
+/// Applies `git diff --numstat` line counts onto matching change rows.
+pub fn gx_drawer_apply_numstat(mut entries: Vec<GxDrawerEntry>, raw: str) {
+    for line in raw.split("\n") {
+        let row: str = gx_trim_line_end(line)
+        if row.len == 0u64 {
+            continue
+        }
+        let parts: Vec<str> = row.split("\t")
+        if parts.len() < 3u64 {
+            continue
+        }
+        let added: u64 = gx_drawer_parse_u64(parts[0u64].trim())
+        let deleted: u64 = gx_drawer_parse_u64(parts[1u64].trim())
+        let path: str = parts[2u64].trim().clone()
+        for i in 0..entries.len() {
+            if entries[i].name == path {
+                entries[i].added = added
+                entries[i].deleted = deleted
+            }
+        }
+    }
+}
+
+/// Opens the selected change's unified diff inside the drawer.
+pub fn gx_drawer_open_diff(mut d: GxDrawer, index: u64, lang: GxLang) needs { std.sys.Process, std.sys.Fs } {
+    if index >= d.entries.len() {
+        return
+    }
+    let e: GxDrawerEntry = d.entries[index].clone()
+    d.diff_open = true
+    d.diff_path = e.name.clone()
+    d.diff_status = e.status.clone()
+    d.diff_scroll = 0u64
+    d.diff_lines.clear()
+    let args: Vec<str> = Vec.new<str>()
+    args.push("diff")
+    args.push("--no-color")
+    args.push("--unified=3")
+    args.push("--")
+    args.push(e.name.clone())
+    let got: (str, bool) = gx_drawer_git_output(d.dir, args)
+    let raw: str = got.0
+    if raw.len > 0u64 {
+        let lines: Vec<str> = raw.split("\n")
+        let n: u64 = lines.len()
+        for i in 0..n {
+            let line: str = lines[i].clone()
+            if line.len == 0u64 && i + 1u64 == n {
+                continue
+            }
+            let kind: str = if line.starts_with("+++") || line.starts_with("---") {
+                " "
+            } else if line.starts_with("+") {
+                "+"
+            } else if line.starts_with("-") {
+                "-"
+            } else if line.starts_with("@@") {
+                "@"
+            } else {
+                " "
+            }
+            d.diff_lines.push(GxDrawerDiffLine { kind: kind, text: line })
+            if d.diff_lines.len() >= 4000u64 {
+                break
+            }
+        }
+        return
+    }
+    // Untracked files have no git diff: show the file as added lines.
+    let path: str = if d.dir.len > 0u64 { "${d.dir}/${e.name}" } else { e.name.clone() }
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            d.err = gx_text(lang, "Could not read diff", "无法读取改动")
+            return
+        },
+        std.Malformed { .. } => {
+            d.err = gx_text(lang, "Could not read diff", "无法读取改动")
+            return
+        },
+    }
+    let lines: Vec<str> = text.split("\n")
+    let n: u64 = lines.len()
+    for i in 0..n {
+        let line: str = lines[i].clone()
+        if line.len == 0u64 && i + 1u64 == n {
+            continue
+        }
+        d.diff_lines.push(GxDrawerDiffLine { kind: "+", text: "+${line}" })
+        if d.diff_lines.len() >= 4000u64 {
+            break
+        }
+    }
+}
+
+pub fn gx_drawer_close_diff(mut d: GxDrawer) {
+    d.diff_open = false
+    d.diff_path = ""
+    d.diff_status = ""
+    d.diff_lines.clear()
+    d.diff_scroll = 0u64
+}
+
+/// Whether a point lands on the diff view's back button in the drawer header.
+pub fn gx_drawer_back_hit(x: f32, y: f32, view_w: f32, view_h: f32) -> bool {
+    let r: GxSearchRect = gx_drawer_rect(view_w, view_h)
+    x >= r.x && x < r.x + 44.0 && y >= 0.0 && y < GX_DRAWER_HEADER_H
+}
+
+
+priv fn gx_drawer_status_color(status: str, colors: GxColors) -> ui.Color {
+    if status == "A" || status == "??" {
+        return if colors.light { ui.Color.from_rgb(0x2e7d32u32, 1.0) } else { ui.Color.from_rgb(0x66bb6au32, 1.0) }
+    }
+    if status == "D" {
+        return if colors.light { ui.Color.from_rgb(0xc62828u32, 1.0) } else { ui.Color.from_rgb(0xef5350u32, 1.0) }
+    }
+    if status == "R" || status == "C" {
+        return if colors.light { ui.Color.from_rgb(0x1565c0u32, 1.0) } else { ui.Color.from_rgb(0x64b5f6u32, 1.0) }
+    }
+    if status == "M" {
+        return if colors.light { ui.Color.from_rgb(0xb26a00u32, 1.0) } else { ui.Color.from_rgb(0xffb74du32, 1.0) }
+    }
+    colors.muted
+}
+
 /// Draws the drawer panel over the right side of the window.
 pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
     let t: f32 = v.spring("drawer_open", if d.open { 1.0 } else { 0.0 }, ui.motion.GLIDE)
@@ -317,96 +503,261 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
     let a: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
     let rect: GxSearchRect = gx_drawer_rect(view_w, view_h)
     let slide_x: f32 = rect.x + (1.0 - a) * rect.w
-    let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
+    let use_glass: bool = colors.liquid && !colors.light
+    let panel_bg: ui.Color = if use_glass { gx_glass_paper_tint(colors) } else { colors.bg }
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(panel_bg),
         border_w: 1.0,
-        border: .Some(if colors.liquid { gx_glass_rim_ink(colors, false) } else { colors.border }),
-        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
-        glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, false)) } else { .None },
-        shadow_blur: if colors.liquid { 20.0 } else { 0.0 },
-        shadow_dy: if colors.liquid { 2.0 } else { 0.0 },
-        shadow_alpha: if colors.liquid { 0.10 } else { 0.0 },
+        border: .Some(if use_glass { gx_glass_rim_ink(colors, false) } else { colors.border }),
+        glass: if use_glass { ui.Glass.Surface } else { ui.Glass.Flat },
+        glass_rim: if use_glass { .Some(gx_glass_rim(colors, false)) } else { .None },
+        frost: if use_glass { 0.65 } else { 0.0 },
         clip_children: true,
     })
-    let title_st: ui.StyleId = v.style(ui.Style {
-        color: .Some(colors.text),
-        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD),
+    let sh_wide: ui.StyleId = v.style(ui.Style {
+        radius: 0.0,
+        glass: ui.Glass.Flat,
+        shadow_blur: 24.0,
+        shadow_dy: 0.0,
+        shadow_alpha: if colors.light { 0.16 } else { 0.36 },
     })
-    let tab_on: ui.StyleId = v.style(ui.Style {
-        color: .Some(colors.text),
-        font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
+    let sh_tight: ui.StyleId = v.style(ui.Style {
+        radius: 0.0,
+        glass: ui.Glass.Flat,
+        shadow_blur: 4.0,
+        shadow_dy: 0.0,
+        shadow_alpha: if colors.light { 0.10 } else { 0.24 },
     })
-    let tab_off: ui.StyleId = v.style(ui.Style {
-        color: .Some(colors.subtle),
-        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
-    })
-    let row_st: ui.StyleId = v.style(ui.Style {
-        color: .Some(colors.text),
-        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
-    })
-    let mark_st: ui.StyleId = v.style(ui.Style {
-        color: .Some(colors.muted),
-        font: ui.Font.sized(11.0, ui.FACE_MONO),
-    })
-    let dim_st: ui.StyleId = v.style(ui.Style {
-        color: .Some(colors.subtle),
-        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
-    })
+    let title_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    let tab_on: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
+    let tab_off: ui.StyleId = v.style(ui.Style { color: .Some(colors.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let row_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let dim_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let small_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.muted), font: ui.Font.sized(10.5, ui.FACE_REGULAR) })
+    let mono_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(11.5, ui.FACE_MONO) })
+    let div_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border) })
+    let underline_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.text), radius: 1.0 })
+    let green: ui.Color = if colors.light { ui.Color.from_rgb(0x2e7d32u32, 1.0) } else { ui.Color.from_rgb(0x66bb6au32, 1.0) }
+    let red: ui.Color = if colors.light { ui.Color.from_rgb(0xc62828u32, 1.0) } else { ui.Color.from_rgb(0xef5350u32, 1.0) }
+    let blue: ui.Color = if colors.light { ui.Color.from_rgb(0x1565c0u32, 1.0) } else { ui.Color.from_rgb(0x64b5f6u32, 1.0) }
+    let plus_st: ui.StyleId = v.style(ui.Style { color: .Some(green), font: ui.Font.sized(10.5, ui.FACE_MONO) })
+    let minus_st: ui.StyleId = v.style(ui.Style { color: .Some(red), font: ui.Font.sized(10.5, ui.FACE_MONO) })
+    let hunk_st: ui.StyleId = v.style(ui.Style { color: .Some(blue), font: ui.Font.sized(11.5, ui.FACE_MONO) })
     v.row("drawer_layer", ui.Box { w: .Fill, h: .Fill, justify: .Start }) { mut v =>
         if slide_x > 0.0 {
             v.spacer("drawer_slide", .Fixed { pt: slide_x }, .Fill)
         }
-        v.col("drawer_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Fill, gap: 0.0 }) { mut v =>
-            v.row("drawer_header", ui.Box {
-                w: .Fill,
-                h: .Fixed { pt: GX_DRAWER_HEADER_H },
-                align: .Center,
-                gap: 8.0,
-                justify: .End,
-                pad: ui.Insets { left: 14.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
-            }) { mut v =>
-                v.text("drawer_close", "×", title_st)
-            }
-            v.row("drawer_tabs", ui.Box { w: .Fill, h: .Fixed { pt: GX_DRAWER_TAB_H }, align: .Center }) { mut v =>
-                let changes_st: ui.StyleId = if d.tab is GxDrawerTab.Changes { tab_on } else { tab_off }
-                let files_st: ui.StyleId = if d.tab is GxDrawerTab.Files { tab_on } else { tab_off }
-                v.row("drawer_tab_changes", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.text("drawer_tab_changes_label", gx_text(lang, "Changes", "改动"), changes_st)
-                }
-                v.row("drawer_tab_files", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                    v.text("drawer_tab_files_label", gx_text(lang, "Files", "文件"), files_st)
-                }
-            }
-            if d.err.len > 0u64 {
-                v.text("drawer_error", d.err.clone(), dim_st)
-            } else if d.entries.len() == 0u64 {
-                let empty: str = match d.tab {
-                    .Changes => gx_text(lang, "No changes", "没有改动"),
-                    .Files => gx_text(lang, "Empty folder", "空文件夹"),
-                }
-                v.text("drawer_empty", empty, dim_st)
-            } else {
-                let visible: u64 = gx_drawer_rows_shown(view_h)
-                let first: u64 = gx_drawer_window(d.cursor, d.entries.len(), visible)
-                for i in 0..visible {
-                    let index: u64 = first + i
-                    if index < d.entries.len() {
-                        let e: GxDrawerEntry = d.entries[index].clone()
-                        let selected: bool = index == d.cursor
-                        let bg_st: ui.StyleId = if selected { v.style(ui.Style { bg: .Some(colors.selection), radius: 4.0 }) } else { v.style(ui.Style { radius: 4.0 }) }
-                        v.row("drawer_row_${index}", ui.Box {
-                            style: bg_st,
+        v.col("drawer_shadow_wide", ui.Box { style: sh_wide, w: .Fixed { pt: rect.w }, h: .Fill, gap: 0.0 }) { mut v =>
+            v.col("drawer_shadow_tight", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                v.col("drawer_panel", ui.Box { style: panel_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                    v.row("drawer_header", ui.Box {
+                        w: .Fill,
+                        h: .Fixed { pt: GX_DRAWER_HEADER_H },
+                        align: .Center,
+                        gap: 6.0,
+                        pad: ui.Insets { left: 10.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+                    }) { mut v =>
+                        if d.diff_open {
+                            v.row("drawer_back", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.system_symbol("drawer_back_icon", "chevron.left", 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: colors.muted })
+                            }
+                        }
+                        let head_title: str = if d.diff_open {
+                            d.diff_path.clone()
+                        } else {
+                            match d.tab {
+                                .Changes => gx_text(lang, "Changes", "改动"),
+                                .Files => gx_text(lang, "Files", "文件"),
+                            }
+                        }
+                        v.text_box("drawer_title", head_title, .Fill, .Fixed { pt: 16.0 }, title_st)
+                        v.row("drawer_close_btn", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                            v.system_symbol("drawer_close_icon", "xmark", 11.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: colors.muted })
+                        }
+                    }
+                    v.row("drawer_tabs", ui.Box {
+                        w: .Fill,
+                        h: .Fixed { pt: GX_DRAWER_TAB_H },
+                        align: .Center,
+                        gap: 0.0,
+                        pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+                    }) { mut v =>
+                        let ch_on: bool = d.tab is GxDrawerTab.Changes
+                        v.col("drawer_tab_changes", ui.Box { w: .Fill, h: .Fill, gap: 0.0, align: .Center, justify: .End }) { mut v =>
+                            v.row("drawer_tab_changes_inner", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+                                v.text("drawer_tab_changes_label", gx_text(lang, "Changes", "改动"), if ch_on { tab_on } else { tab_off })
+                                if d.entries.len() > 0u64 {
+                                    v.text("drawer_tab_changes_count", std.text.show<u64>(d.entries.len()), small_st)
+                                }
+                            }
+                            if ch_on {
+                                v.rect("drawer_tab_changes_underline", ui.Box { style: underline_st, w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 2.0 } })
+                            }
+                        }
+                        let fi_on: bool = d.tab is GxDrawerTab.Files
+                        v.col("drawer_tab_files", ui.Box { w: .Fill, h: .Fill, gap: 0.0, align: .Center, justify: .End }) { mut v =>
+                            v.row("drawer_tab_files_inner", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                                v.text("drawer_tab_files_label", gx_text(lang, "Files", "文件"), if fi_on { tab_on } else { tab_off })
+                            }
+                            if fi_on {
+                                v.rect("drawer_tab_files_underline", ui.Box { style: underline_st, w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 2.0 } })
+                            }
+                        }
+                    }
+                    v.rect("drawer_tab_divider", ui.Box { style: div_st, w: .Fill, h: .Fixed { pt: 1.0 } })
+                    if d.diff_open {
+                        v.row("drawer_diff_head", ui.Box {
                             w: .Fill,
-                            h: .Fixed { pt: GX_DRAWER_ROW_H },
+                            h: .Fixed { pt: 30.0 },
                             align: .Center,
                             gap: 8.0,
-                            pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+                            pad: ui.Insets { left: 14.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
                         }) { mut v =>
-                            if e.status.len > 0u64 {
-                                v.text("drawer_row_mark_${index}", e.status.clone(), mark_st)
+                            if d.diff_status.len() > 0u64 {
+                                let sc: ui.Color = gx_drawer_status_color(d.diff_status, colors)
+                                let chip_st: ui.StyleId = v.style(ui.Style { bg: .Some(ui.Color { a: 0.16, ..sc }), radius: 4.0, pad: ui.Insets { left: 5.0, top: 0.0, right: 5.0, bottom: 0.0, specified: true } })
+                                let chip_tx: ui.StyleId = v.style(ui.Style { color: .Some(sc), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+                                v.row("drawer_diff_chip", ui.Box { style: chip_st, w: .Hug, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
+                                    v.text("drawer_diff_chip_text", d.diff_status.clone(), chip_tx)
+                                }
                             }
-                            v.text("drawer_row_name_${index}", e.name.clone(), row_st)
+                            v.text_box("drawer_diff_name", d.diff_path.clone(), .Fill, .Fixed { pt: 16.0 }, row_st)
+                        }
+                        v.rect("drawer_diff_div", ui.Box { style: div_st, w: .Fill, h: .Fixed { pt: 1.0 } })
+                        let line_h: f32 = 18.0
+                        let body_h: f32 = view_h - GX_DRAWER_HEADER_H - GX_DRAWER_TAB_H - 1.0 - 30.0 - 1.0
+                        let visible: u64 = if body_h <= line_h { 1u64 } else { (body_h / line_h).to_u64() }
+                        if d.diff_lines.len() == 0u64 {
+                            v.row("drawer_diff_empty", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.text("drawer_diff_empty_text", gx_text(lang, "No diff", "没有差异"), dim_st)
+                            }
+                        } else {
+                            let first: u64 = gx_drawer_window(d.diff_scroll, d.diff_lines.len(), visible)
+                            for i in 0..visible {
+                                let index: u64 = first + i
+                                if index < d.diff_lines.len() {
+                                    let line: GxDrawerDiffLine = d.diff_lines[index].clone()
+                                    let bg: Option<ui.Color> = if line.kind == "+" {
+                                        .Some(ui.Color { a: 0.12, ..green })
+                                    } else if line.kind == "-" {
+                                        .Some(ui.Color { a: 0.12, ..red })
+                                    } else if line.kind == "@" {
+                                        .Some(ui.Color { a: 0.10, ..blue })
+                                    } else {
+                                        .None
+                                    }
+                                    let line_st: ui.StyleId = v.style(ui.Style { bg: bg })
+                                    let txt_st: ui.StyleId = if line.kind == "@" { hunk_st } else { mono_st }
+                                    v.row("drawer_diff_line_${index}", ui.Box {
+                                        style: line_st,
+                                        w: .Fill,
+                                        h: .Fixed { pt: line_h },
+                                        align: .Center,
+                                        pad: ui.Insets { left: 12.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+                                    }) { mut v =>
+                                        v.text_box("drawer_diff_text_${index}", line.text.clone(), .Fill, .Fixed { pt: 15.0 }, txt_st)
+                                    }
+                                }
+                            }
+                        }
+                    } else if d.err.len > 0u64 {
+                        v.row("drawer_error_row", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, justify: .Center }) { mut v =>
+                            v.text("drawer_error", d.err.clone(), dim_st)
+                        }
+                    } else if d.entries.len() == 0u64 {
+                        let empty: str = match d.tab {
+                            .Changes => gx_text(lang, "No changes", "没有改动"),
+                            .Files => gx_text(lang, "Empty folder", "空文件夹"),
+                        }
+                        v.row("drawer_empty_row", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, justify: .Center }) { mut v =>
+                            v.text("drawer_empty", empty, dim_st)
+                        }
+                    } else if d.tab is GxDrawerTab.Changes {
+                        let total_added: u64 = 0u64
+                        let total_deleted: u64 = 0u64
+                        for i in 0..d.entries.len() {
+                            total_added += d.entries[i].added
+                            total_deleted += d.entries[i].deleted
+                        }
+                        v.row("drawer_summary", ui.Box {
+                            w: .Fill,
+                            h: .Fixed { pt: 34.0 },
+                            align: .Center,
+                            gap: 8.0,
+                            pad: ui.Insets { left: 14.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+                        }) { mut v =>
+                            let files_lbl: str = "${std.text.show<u64>(d.entries.len())} ${gx_text(lang, "files", "个文件")}"
+                            v.text("drawer_summary_count", files_lbl, small_st)
+                            v.spacer("drawer_summary_fill", .Fill, .Fixed { pt: 1.0 })
+                            v.text("drawer_summary_add", "+${std.text.show<u64>(total_added)}", plus_st)
+                            v.text("drawer_summary_del", "−${std.text.show<u64>(total_deleted)}", minus_st)
+                        }
+                        v.rect("drawer_summary_div", ui.Box { style: div_st, w: .Fill, h: .Fixed { pt: 1.0 } })
+                        let body_h: f32 = view_h - GX_DRAWER_HEADER_H - GX_DRAWER_TAB_H - 1.0 - 34.0 - 1.0
+                        let visible: u64 = if body_h <= GX_DRAWER_ROW_H { 1u64 } else { (body_h / GX_DRAWER_ROW_H).to_u64() }
+                        let first: u64 = gx_drawer_window(d.cursor, d.entries.len(), visible)
+                        for i in 0..visible {
+                            let index: u64 = first + i
+                            if index < d.entries.len() {
+                                let e: GxDrawerEntry = d.entries[index].clone()
+                                let selected: bool = index == d.cursor
+                                let row_bg: ui.StyleId = if selected {
+                                    v.style(ui.Style { bg: .Some(colors.selection), radius: 6.0 })
+                                } else {
+                                    v.style(ui.Style { radius: 6.0 })
+                                }
+                                v.row("drawer_row_${index}", ui.Box {
+                                    style: row_bg,
+                                    w: .Fill,
+                                    h: .Fixed { pt: GX_DRAWER_ROW_H },
+                                    align: .Center,
+                                    gap: 8.0,
+                                    pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+                                }) { mut v =>
+                                    if e.status.len() > 0u64 {
+                                        let sc: ui.Color = gx_drawer_status_color(e.status, colors)
+                                        let chip_st: ui.StyleId = v.style(ui.Style { bg: .Some(ui.Color { a: 0.16, ..sc }), radius: 4.0 })
+                                        let chip_tx: ui.StyleId = v.style(ui.Style { color: .Some(sc), font: ui.Font.sized(10.0, ui.FACE_MONO) })
+                                        v.row("drawer_row_chip_${index}", ui.Box { style: chip_st, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
+                                            v.text("drawer_row_mark_${index}", e.status.clone(), chip_tx)
+                                        }
+                                    }
+                                    v.text_box("drawer_row_name_${index}", e.name.clone(), .Fill, .Fixed { pt: 16.0 }, row_st)
+                                    if e.added > 0u64 {
+                                        v.text("drawer_row_add_${index}", "+${std.text.show<u64>(e.added)}", plus_st)
+                                    }
+                                    if e.deleted > 0u64 {
+                                        v.text("drawer_row_del_${index}", "−${std.text.show<u64>(e.deleted)}", minus_st)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        let visible: u64 = gx_drawer_rows_shown(view_h)
+                        let first: u64 = gx_drawer_window(d.cursor, d.entries.len(), visible)
+                        for i in 0..visible {
+                            let index: u64 = first + i
+                            if index < d.entries.len() {
+                                let e: GxDrawerEntry = d.entries[index].clone()
+                                let selected: bool = index == d.cursor
+                                let row_bg: ui.StyleId = if selected {
+                                    v.style(ui.Style { bg: .Some(colors.selection), radius: 6.0 })
+                                } else {
+                                    v.style(ui.Style { radius: 6.0 })
+                                }
+                                v.row("drawer_row_${index}", ui.Box {
+                                    style: row_bg,
+                                    w: .Fill,
+                                    h: .Fixed { pt: GX_DRAWER_ROW_H },
+                                    align: .Center,
+                                    gap: 8.0,
+                                    pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+                                }) { mut v =>
+                                    let icon: str = if e.dir { "folder" } else { "doc.text" }
+                                    v.system_symbol("drawer_row_icon_${index}", icon, 13.0, 12.0, ui.FACE_REGULAR, ui.IconTint.Color { color: if e.dir { colors.muted } else { colors.muted } })
+                                    v.text_box("drawer_row_name_${index}", e.name.clone(), .Fill, .Fixed { pt: 16.0 }, if e.dir { dim_st } else { row_st })
+                                }
+                            }
                         }
                     }
                 }

@@ -1955,23 +1955,37 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 continue
             }
             if app.drawer.open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
-                app.drawer.open = false
+                if app.drawer.diff_open {
+                    gx_drawer_close_diff(mut app.drawer)
+                } else {
+                    app.drawer.open = false
+                }
                 dirty = true
                 continue
             }
             if app.drawer.open && ev.kind == ui.engine.EV_KEY {
                 if ev.a == ui.engine.HOST_KEY_UP {
-                    app.drawer.cursor = gx_drawer_move(app.drawer.cursor, -1i64, app.drawer.entries.len())
+                    if app.drawer.diff_open {
+                        if app.drawer.diff_scroll > 0u64 { app.drawer.diff_scroll -= 1u64 }
+                    } else {
+                        app.drawer.cursor = gx_drawer_move(app.drawer.cursor, -1i64, app.drawer.entries.len())
+                    }
                     dirty = true
                     continue
                 }
                 if ev.a == ui.engine.HOST_KEY_DOWN {
-                    app.drawer.cursor = gx_drawer_move(app.drawer.cursor, 1i64, app.drawer.entries.len())
+                    if app.drawer.diff_open {
+                        if app.drawer.diff_scroll + 1u64 < app.drawer.diff_lines.len() { app.drawer.diff_scroll += 1u64 }
+                    } else {
+                        app.drawer.cursor = gx_drawer_move(app.drawer.cursor, 1i64, app.drawer.entries.len())
+                    }
                     dirty = true
                     continue
                 }
                 if ev.a == 13i32 {
-                    gx_drawer_enter(mut app.drawer, app.drawer.cursor, app.shell.lang)
+                    if !app.drawer.diff_open {
+                        gx_drawer_enter(mut app.drawer, app.drawer.cursor, app.shell.lang)
+                    }
                     dirty = true
                     continue
                 }
@@ -1985,19 +1999,29 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if app.drawer.open && ev.kind == ui.engine.EV_DOWN {
                 let dx_pt: f32 = ev.a.to_f32() / 16.0
                 let dy_pt: f32 = ev.b.to_f32() / 16.0
-                match gx_drawer_hit(dx_pt, dy_pt, app.view_w, app.view_h, app.drawer.cursor, app.drawer.entries.len()) {
+                if app.drawer.diff_open && gx_drawer_back_hit(dx_pt, dy_pt, app.view_w, app.view_h) {
+                    gx_drawer_close_diff(mut app.drawer)
+                    dirty = true
+                    continue
+                }
+                match gx_drawer_hit_tab(dx_pt, dy_pt, app.view_w, app.view_h, app.drawer.cursor, app.drawer.entries.len(), app.drawer.tab) {
                     .Tab { tab } => {
                         if tab != app.drawer.tab {
                             app.drawer.tab = tab
+                            gx_drawer_close_diff(mut app.drawer)
                             gx_drawer_refresh(mut app.drawer, gx_rpc_active_dir(app, opts), app.shell.lang)
                         }
                         dirty = true
                         continue
                     }
                     .Row { index } => {
+                        if app.drawer.diff_open {
+                            dirty = true
+                            continue
+                        }
                         app.drawer.cursor = index
                         gx_drawer_enter(mut app.drawer, index, app.shell.lang)
-                        if app.drawer.tab is GxDrawerTab.Changes {
+                        if app.drawer.tab is GxDrawerTab.Files {
                             gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Opened in default app", "已用系统应用打开"), now_ns)
                         }
                         dirty = true

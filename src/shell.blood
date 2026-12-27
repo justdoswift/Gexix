@@ -7,9 +7,9 @@ pub const GX_SIDEBAR_W: f32 = 240.0
 /// Pane title bar height in points (Compact is 30).
 pub const GX_TITLEBAR_H: f32 = 34.0
 /// Shared window-level center of traffic lights and sidebar header icons.
-pub const GX_CHROME_CENTER_Y: f32 = 25.0
+pub const GX_CHROME_CENTER_Y: f32 = 25.25
 /// Title-bar row center inside a pane card (GUTTER_TOP + this = chrome center).
-pub const GX_TITLEBAR_CENTER_Y: f32 = 17.0
+pub const GX_TITLEBAR_CENTER_Y: f32 = 17.25
 
 /// Pane title bar height for a saved pane style: Compact is 30, Comfortable 34.
 pub fn gx_titlebar_h(style: GxPaneStyle) -> f32 {
@@ -1438,7 +1438,7 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
     match gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll) {
         .ToggleSidebar => gx_text(shell.lang, "Toggle sidebar (⌘B)", "显示/隐藏侧栏 (⌘B)"),
         .Search => gx_text(shell.lang, "Search sessions (⌘K)", "搜索会话 (⌘K)"),
-        .NewSession => gx_text(shell.lang, "New session", "新建会话"),
+        .NewSession => gx_text(shell.lang, "New project", "新建项目"),
         .ToggleMenu => gx_text(shell.lang, "Menu", "菜单"),
         .Stats => gx_text(shell.lang, "Stats", "统计"),
         .Settings => gx_text(shell.lang, "Settings (⌘,)", "设置 (⌘,)"),
