@@ -87,6 +87,37 @@ pub fn gx_resource_panel_inside(x: f32, y: f32, view_w: f32, view_h: f32) -> boo
     x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
 }
 
+pub const GX_RES_FOOTER_H: f32 = 44.0
+pub const GX_RES_RECLAIM_W: f32 = 122.0
+
+priv fn gx_resource_body_h(m: GxResMeter) -> f32 {
+    if m.loading {
+        return 36.0
+    }
+    if m.err.len > 0u64 {
+        return 58.0
+    }
+    let h: f32 = 56.0 + 22.0 + 34.0 + 32.0
+    let pane_h: f32 = if m.panes.len() == 0u64 { 28.0 } else { m.panes.len().to_f32() * 29.0 }
+    let sweet_h: f32 = if m.sweet_panes.len() == 0u64 { 0.0 } else { 32.0 + m.sweet_panes.len().to_f32() * 29.0 }
+    h + pane_h + sweet_h
+}
+
+pub fn gx_resource_reclaim_rect(m: GxResMeter, view_w: f32, view_h: f32) -> GxSearchRect {
+    let r: GxSearchRect = gx_resource_panel_rect(view_w, view_h)
+    let _ = view_h
+    let y: f32 = r.y + 48.0 + gx_resource_body_h(m) + 1.0 + 8.0
+    GxSearchRect { x: r.x + r.w - 15.0 - GX_RES_RECLAIM_W, y: y, w: GX_RES_RECLAIM_W, h: 28.0 }
+}
+
+pub fn gx_resource_reclaim_hit(m: GxResMeter, x: f32, y: f32, view_w: f32, view_h: f32) -> bool {
+    if m.loading || m.err.len > 0u64 {
+        return false
+    }
+    let r: GxSearchRect = gx_resource_reclaim_rect(m, view_w, view_h)
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
 priv fn gx_res_fmt_1(v: f32) -> str {
     let scaled: u64 = (v * 10.0 + 0.5).to_u64()
     "${scaled / 10u64}.${scaled % 10u64}"
@@ -827,9 +858,16 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
                 }
                 let footer_border: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border) })
                 v.rect("res_footer_line", ui.Box { style: footer_border, w: .Fill, h: .Fixed { pt: 1.0 } })
-                v.row("res_footer", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, pad: ui.Insets { left: 15.0, top: 10.0, right: 15.0, bottom: 10.0, specified: true } }) { mut v =>
+                v.row("res_footer", ui.Box { w: .Fill, h: .Fixed { pt: GX_RES_FOOTER_H }, gap: 10.0, align: .Center, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 0.0, specified: true } }) { mut v =>
                     let note_st: ui.StyleId = v.style(ui.Style { color: .Some(colors.muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-                    v.text("res_footer_text", gx_text(lang, "Memory is physical footprint; CPU 100% means one core is fully busy.", "内存为物理占用（footprint）；CPU 100% 表示一个核心满载。"), note_st)
+                    v.text_box("res_footer_text", gx_text(lang, "Memory is physical footprint; CPU 100% means one core is fully busy.", "内存为物理占用（footprint）；CPU 100% 表示一个核心满载。"), .Fill, .Fixed { pt: 32.0 }, note_st)
+                    if !m.loading && m.err.len == 0u64 {
+                        let btn_bg: ui.StyleId = v.style(ui.Style { bg: .Some(colors.selection), radius: 8.0, border_w: 1.0, border: .Some(colors.border), pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true } })
+                        let btn_txt: ui.StyleId = v.style(ui.Style { color: .Some(colors.text), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+                        v.row("res_reclaim_btn", ui.Box { style: btn_bg, w: .Fixed { pt: GX_RES_RECLAIM_W }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }) { mut v =>
+                            v.text("res_reclaim_text", gx_text(lang, "Free idle memory", "释放空闲内存"), btn_txt)
+                        }
+                    }
                 }
             }
         }

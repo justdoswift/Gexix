@@ -60,21 +60,12 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     out
 }
 
-/// The program the RPC channel runs: Pi-Bolt for the default `sweet-bolt`,
-/// `SWEET_PI` for `sweet`, or an explicit program unchanged.
-pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env } {
+/// The program the RPC channel runs: Pi-Bolt for the default `sweet-bolt`
+/// (SWEET_BOLT_PI / valid prebuilt cache / original), `SWEET_PI` for `sweet`,
+/// or an explicit program unchanged.
+pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env, std.sys.Fs } {
     if program == "sweet-bolt" {
-        let base: str = match std.sys.Env.var("SWEET_BOLT_HOME") {
-            .Some(b) => b,
-            .None => match std.sys.Env.var("HOME") {
-                .Some(h) => "${h}/.local/share/sweet-bolt",
-                .None => "",
-            },
-        }
-        if base.len > 0u64 {
-            return "${base}/pi-bolt/pi"
-        }
-        return "pi-bolt"
+        return gx_bolt_pi_path()
     }
     if program == "sweet" {
         return std.sys.Env.var("SWEET_PI") ?? "pi"
@@ -696,6 +687,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     } else {
         ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true }
     }
+    if opts.program == "sweet-bolt" {
+        gx_bolt_sync_harness()
+        gx_bolt_maybe_start_prebuild()
+    }
     // Load the saved settings first: both the appearance and point size drive the window.
     let settings: GxSettings = gx_load_settings(gx_settings_path())
     let light: bool = gx_effective_light(opts.light, settings.appearance)
@@ -1137,6 +1132,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             if app.res_open && ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
                 let rx_pt: f32 = ev.a.to_f32() / 16.0
                 let ry_pt: f32 = ev.b.to_f32() / 16.0
+                if gx_resource_reclaim_hit(app.res, rx_pt, ry_pt, app.view_w, app.view_h) {
+                    gx_notice_show(mut app.shell, gx_text(app.shell.lang, "No idle memory to free", "没有可释放的空闲内存"), now_ns)
+                    dirty = true
+                    continue
+                }
                 if !gx_resource_panel_inside(rx_pt, ry_pt, app.view_w, app.view_h) {
                     let on_gauge: bool = false
                     if app.shell.sidebar_shown && rx_pt >= 0.0 && rx_pt < GX_SIDEBAR_W {

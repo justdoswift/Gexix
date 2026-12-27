@@ -20,3 +20,15 @@ test "bolt version parses pi-bolt.txt" {
     assert gx_bolt_version_from_text("other 1.0") == ""
     assert gx_bolt_version_from_text("") == ""
 }
+
+test "prebuilt key uses short harness hash and manifest must match every field" {
+    assert gx_bolt_prebuilt_key("1.7.3", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") == "1.7.3-0123456789abcdef"
+    assert gx_bolt_prebuilt_key("1.7.3", "abcd") == "1.7.3-abcd"
+    let good: str = "{\"version\":\"1.7.3\",\"harness_hash\":\"abcd\",\"base_size\":123,\"base_mtime_ns\":456}"
+    assert gx_bolt_manifest_matches(good, "1.7.3", "abcd", 123u64, 456u64)
+    assert !gx_bolt_manifest_matches(good, "1.7.4", "abcd", 123u64, 456u64)
+    assert !gx_bolt_manifest_matches(good, "1.7.3", "abce", 123u64, 456u64)
+    assert !gx_bolt_manifest_matches(good, "1.7.3", "abcd", 124u64, 456u64)
+    assert !gx_bolt_manifest_matches(good, "1.7.3", "abcd", 123u64, 457u64)
+    assert !gx_bolt_manifest_matches("not json", "1.7.3", "abcd", 123u64, 456u64)
+}

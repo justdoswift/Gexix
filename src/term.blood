@@ -1309,6 +1309,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, GxResLibc }
 {
     let settings: GxSettings = gx_load_settings(gx_settings_path())
+    if opts.program == "sweet-bolt" {
+        gx_bolt_sync_harness()
+        gx_bolt_maybe_start_prebuild()
+    }
     let light: bool = gx_effective_light(opts.light, settings.appearance)
     let effective_pt: f32 = gx_clamp_font_size(settings.font_size)
     let pane_style: GxPaneStyle = gx_parse_pane_style(settings.pane_style)
@@ -2131,6 +2135,23 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             if app.res_open && ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
                 let rx_pt: f32 = ev.a.to_f32() / 16.0
                 let ry_pt: f32 = ev.b.to_f32() / 16.0
+                if gx_resource_reclaim_hit(app.res, rx_pt, ry_pt, app.view_w, app.view_h) {
+                    let rep: vt.CompressReport = app.pane.compress_now(1024u64)
+                    let freed: u64 = if rep.bytes_before > rep.bytes_after { rep.bytes_before - rep.bytes_after } else { 0u64 }
+                    for item in mut app.behind {
+                        let rj: vt.CompressReport = item.pane.compress_now(1024u64)
+                        if rj.bytes_before > rj.bytes_after {
+                            freed += rj.bytes_before - rj.bytes_after
+                        }
+                    }
+                    if freed > 0u64 {
+                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Freed idle memory", "已释放空闲内存"), now_ns)
+                    } else {
+                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "No idle memory to free", "没有可释放的空闲内存"), now_ns)
+                    }
+                    scene.invalidate()
+                    continue
+                }
                 if !gx_resource_panel_inside(rx_pt, ry_pt, app.view_w, app.view_h) {
                     let on_gauge: bool = false
                     if app.shell.sidebar_shown && rx_pt >= 0.0 && rx_pt < GX_SIDEBAR_W {
