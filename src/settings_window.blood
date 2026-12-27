@@ -190,7 +190,7 @@ priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t:
                     }
                     .None => {},
                 }
-                let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(cbg), radius: 8.0, border_w: if selected { 2.0 } else { 1.0 }, border: .Some(if selected { t.accent } else { ui.Color { a: 0.16, ..cfg } }) })
+                let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(cbg), radius: GX_SW_THEME_RADIUS, corners: ui.CornerShape.Rounded, clip_children: true, border_w: if selected { GX_SW_THEME_RING } else { 1.0 }, border: .Some(if selected { t.accent } else { ui.Color { a: 0.16, ..cfg } }) })
                 let aa_st: ui.StyleId = v.style(ui.Style { color: .Some(cfg), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
                 let badge_st: ui.StyleId = v.style(ui.Style { bg: .Some(bbg), radius: 4.0 })
                 let badge_txt_st: ui.StyleId = v.style(ui.Style { color: .Some(bfg), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
