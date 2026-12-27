@@ -871,7 +871,11 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
                 let list_top: f32 = GX_SIDE_HEADER_H + menu_h + GX_SIDE_LIST_TOP
                 let list_bottom: f32 = if shell.win_h > 0.0 { shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H - 1.0 } else { 0.0 }
                 let viewport: f32 = if shell.win_h > 0.0 && list_bottom > list_top { list_bottom - list_top } else { 0.0 }
-                let virt: bool = viewport > 0.0
+                // Draw every group at its real height. The virtual-list path could
+                // mis-size the scroll content after a wheel scroll and leave the
+                // whole sidebar blank; 15 projects / a few dozen rows do not need it.
+                let virt: bool = false
+                let _ = viewport
                 let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) && shell.sidebar_scroll > 0.0 { shell.sidebar_scroll } else { 0.0 }
                 let cursor: f32 = 0.0
                 for gi in 0..shell.groups.len() {
