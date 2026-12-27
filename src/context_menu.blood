@@ -95,7 +95,7 @@ pub fn gx_context_item_at(m: GxContextMenu, px: f32, py: f32, view_w: f32, view_
 /// Draws the menu overlay in a root stack so callers can layer it over everything.
 pub fn gx_draw_context_menu(m: GxContextMenu, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
     let is_open: bool = m.open && m.items.len() > 0u64
-    let t: f32 = v.spring("context_menu_open", if is_open { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+    let t: f32 = v.spring("context_menu_open", if is_open { 1.0 } else { 0.0 }, motion.SWIFT)
     if !is_open && t <= 0.001 {
         return
     }
@@ -158,7 +158,7 @@ pub fn gx_draw_context_menu(m: GxContextMenu, colors: GxColors, view_w: f32, vie
 pub fn gx_draw_notice(text: str, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
     let _ = view_w;
     let _ = view_h;
-    if text.len == 0u64 {
+    if text.len() == 0u64 {
         return
     }
     let st: ui.StyleId = v.style(ui.Style {
@@ -211,7 +211,7 @@ pub fn gx_draw_tooltip_right(text: str, ax: f32, ay: f32, aw: f32, ah: f32, colo
 }
 
 priv fn gx_draw_tooltip_place(text: str, ax: f32, ay: f32, aw: f32, ah: f32, place: GxTipPlace, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
-    if text.len == 0u64 {
+    if text.len() == 0u64 {
         return
     }
     let tip_w: f32 = gx_title_label_w(text) + 24.0

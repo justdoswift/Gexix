@@ -48,14 +48,14 @@ test "a nested split still hits the right leaf and the divider gap misses" {
     let _ = gx_layout_split(mut l, .Row)
     let _ = gx_layout_split(mut l, .Col)
     // Right column holds leaf 2 on top and leaf 3 below its horizontal gap.
-    assert gx_layout_hit(l, 1000.0, 600.0, 800.0, 100.0) is Option.Some(2u64)
-    assert gx_layout_hit(l, 1000.0, 600.0, 800.0, 500.0) is Option.Some(3u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 800.0, 100.0) is .Some(2u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 800.0, 500.0) is .Some(3u64)
     // Left leaf 1 spans the full height.
-    assert gx_layout_hit(l, 1000.0, 600.0, 100.0, 50.0) is Option.Some(1u64)
-    assert gx_layout_hit(l, 1000.0, 600.0, 100.0, 550.0) is Option.Some(1u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 100.0, 50.0) is .Some(1u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 100.0, 550.0) is .Some(1u64)
     // The vertical gap between the columns misses, as does the right column's gap.
-    assert gx_layout_hit(l, 1000.0, 600.0, 500.0, 300.0) is Option.None
-    assert gx_layout_hit(l, 1000.0, 600.0, 800.0, 300.0) is Option.None
+    assert gx_layout_hit(l, 1000.0, 600.0, 500.0, 300.0) is .None
+    assert gx_layout_hit(l, 1000.0, 600.0, 800.0, 300.0) is .None
 }
 
 test "focus switches state between three panes without losing drafts" {

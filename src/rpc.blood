@@ -30,12 +30,6 @@ pub fn GxRpc.open(program: str, args: Vec<str>, cwd: str) -> GxRpc
     GxRpc { child: move child, buf: std.bytes.Bytes.with_capacity(gx_READ_BUF_CAP), next_id: 1u64 }
 }
 
-/// Allocates the next request id.
-pub fn GxRpc.take_id(mut r: GxRpc) -> u64 {
-    let id: u64 = r.next_id
-    r.next_id += 1u64
-    id
-}
 
 /// Writes one already-encoded JSON line, appending the newline.
 pub fn GxRpc.send_line(mut r: GxRpc, line: str) fails { std.sys.IoError } {
@@ -86,9 +80,9 @@ pub fn gx_take_lines(mut buf: std.bytes.Bytes, mut out: Vec<str>) -> u64 {
     let at: u64 = 0u64
     let count: u64 = 0u64
     let running: bool = true
-    while running && at < view.len {
-        let nl: u64 = std.bytes.find_byte(view, at, view.len, 10u8)
-        if nl >= view.len {
+    while running && at < view.len() {
+        let nl: u64 = std.bytes.find_byte(view, at, view.len(), 10u8)
+        if nl >= view.len() {
             running = false
         } else {
             let end: u64 = if nl > at && view[nl - 1u64] == 13u8 { nl - 1u64 } else { nl }

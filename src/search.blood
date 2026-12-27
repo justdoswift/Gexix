@@ -41,15 +41,15 @@ pub fn gx_search_fold(query: str) -> str {
 /// Whether `haystack` contains `needle_lower` (already folded). An empty needle
 /// matches everything, as Gexi's filter does.
 pub fn gx_search_has(haystack: str, needle_lower: str) -> bool {
-    let n: u64 = needle_lower.len
+    let n: u64 = needle_lower.len()
     if n == 0u64 {
         return true
     }
     let lower: str = std.text.ascii_lower_str(haystack)
-    if n > lower.len {
+    if n > lower.len() {
         return false
     }
-    let last: u64 = lower.len - n
+    let last: u64 = lower.len() - n
     for i in 0..=last {
         // A byte window is only comparable when both ends fall on character
         // boundaries; a CJK character spans several bytes.
@@ -70,7 +70,7 @@ pub fn gx_search_hits(shell: GxShell, query: str) -> Vec<GxSearchHit> {
         let project_hit: bool = gx_search_has(g.title, q)
         for ri in 0..g.rows.len() {
             let r: GxSideRow = g.rows[ri]
-            let title: str = if r.title.len > 0u64 { r.title.clone() } else { r.id.clone() }
+            let title: str = if r.title.len() > 0u64 { r.title.clone() } else { r.id.clone() }
             if project_hit || gx_search_has(title, q) || gx_search_has(r.id, q) {
                 out.push(GxSearchHit {
                     group: gi,
@@ -184,7 +184,7 @@ pub fn gx_search_inside(win_w: f32, win_h: f32, count: u64, x: f32, y: f32) -> b
 
 /// The query after one backspace, dropping the last Unicode scalar value.
 pub fn gx_search_backspace(query: str) -> str {
-    let n: u64 = query.len
+    let n: u64 = query.len()
     if n == 0u64 {
         return ""
     }

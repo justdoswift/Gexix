@@ -18,7 +18,7 @@ pub struct GxMdBlock {
 
 /// Drops a trailing line feed, which a fenced block always carries before its fence.
 priv fn gx_md_trim_newline(move s: str) -> str {
-    let mut_len: u64 = s.len
+    let mut_len: u64 = s.len()
     if mut_len > 0u64 && s.byte(mut_len - 1u64) == 10u8 {
         return s[0u64..mut_len - 1u64].clone()
     }
@@ -47,20 +47,20 @@ priv fn gx_md_collect(batch: md.Batch, mut inlines: md.Inlines, mut out: Vec<GxM
         match batch.events[i] {
             .Heading { level, text } => {
                 let body: str = gx_md_inline_text(mut inlines, text.slice(batch.text))
-                if body.len > 0u64 {
+                if body.len() > 0u64 {
                     out.push(GxMdBlock { kind: .Heading { level }, text: body })
                 }
             }
             .Para { text, .. } => {
                 let body: str = gx_md_inline_text(mut inlines, text.slice(batch.text))
-                if body.len > 0u64 {
+                if body.len() > 0u64 {
                     let kind: GxMdKind = if md.is_tight_para(batch.events, i) { .Item } else { .Para }
                     out.push(GxMdBlock { kind: kind, text: body })
                 }
             }
             .Code { text, .. } => {
                 let body: str = gx_md_trim_newline(std.text.from_utf8_lossy(text.slice(batch.text)))
-                if body.len > 0u64 {
+                if body.len() > 0u64 {
                     out.push(GxMdBlock { kind: .Code, text: body })
                 }
             }
@@ -73,7 +73,7 @@ priv fn gx_md_collect(batch: md.Batch, mut inlines: md.Inlines, mut out: Vec<GxM
 /// whatever blocks came before the problem, so a streaming reply never blanks out.
 pub fn gx_md_blocks(src: str) -> Vec<GxMdBlock> {
     let out: Vec<GxMdBlock> = Vec.new<GxMdBlock>()
-    if src.len == 0u64 {
+    if src.len() == 0u64 {
         return out
     }
     md.parse_events(src, md.Flavor.Gfm, |batch, mut inlines| {

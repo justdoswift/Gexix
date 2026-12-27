@@ -25,11 +25,6 @@ pub struct GxModelsPayload {
     pub models: Vec<GxModel> = Vec.new<GxModel>()
 }
 
-/// `data` of `get_available_thinking_levels`.
-@derive(std.Json)
-pub struct GxLevelsPayload {
-    pub levels: Vec<str> = Vec.new<str>()
-}
 
 /// A whole `get_state` response line (envelope fields plus `data`).
 @derive(std.Json)
@@ -46,12 +41,6 @@ pub struct GxModelsFrame {
     pub data: GxModelsPayload = GxModelsPayload {}
 }
 
-/// A whole `get_available_thinking_levels` response line.
-@derive(std.Json)
-pub struct GxLevelsFrame {
-    pub success: bool = false
-    pub data: GxLevelsPayload = GxLevelsPayload {}
-}
 
 /// The envelope every frame carries, whatever its kind.
 @derive(std.Json)

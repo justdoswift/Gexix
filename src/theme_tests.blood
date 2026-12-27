@@ -2,7 +2,7 @@
 namespace gexix
 
 priv fn gx_test_hex_ok(s: str) -> bool {
-    if s.len != 7u64 || s.byte(0u64) != '#' {
+    if s.len() != 7u64 || s.byte(0u64) != '#' {
         return false
     }
     for i in 1u64..7u64 {

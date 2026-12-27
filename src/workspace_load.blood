@@ -12,7 +12,7 @@ pub fn gx_default_workspace_path() -> str needs { std.sys.Env } {
 /// Reads `path` and parses it. A missing or malformed file yields the demo shell so
 /// the window still opens; reading never writes to Gexi's state.
 pub fn gx_load_shell(path: str) -> GxShell needs { std.sys.Fs, std.os.Libc } {
-    if path.len == 0u64 {
+    if path.len() == 0u64 {
         return gx_demo_shell()
     }
     // A missing layout is normal (Gexi never ran here); a malformed one is worth
@@ -32,7 +32,7 @@ pub fn gx_load_shell(path: str) -> GxShell needs { std.sys.Fs, std.os.Libc } {
             ""
         },
     }
-    if text.len == 0u64 {
+    if text.len() == 0u64 {
         return gx_demo_shell()
     }
     let parsed: Option<GxShell> = try {
@@ -56,7 +56,7 @@ pub fn gx_load_shell(path: str) -> GxShell needs { std.sys.Fs, std.os.Libc } {
 
 /// The sidebar for a run: an explicit `--workspace`, else Gexi's own layout file.
 pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
-    let path: str = if opts.workspace.len > 0u64 {
+    let path: str = if opts.workspace.len() > 0u64 {
         opts.workspace.clone()
     } else {
         gx_default_workspace_path()
@@ -75,8 +75,8 @@ pub fn gx_shell_toggle_group(mut shell: GxShell, index: u64) needs { std.sys.Fs,
     let now_collapsed: bool = !shell.groups[index].collapsed
     shell.groups[index].collapsed = now_collapsed
     if !now_collapsed && shell.groups[index].rows.len() == 0u64 {
-        let path: str = if shell.workspace_path.len > 0u64 { shell.workspace_path.clone() } else { gx_default_workspace_path() }
-        if path.len == 0u64 {
+        let path: str = if shell.workspace_path.len() > 0u64 { shell.workspace_path.clone() } else { gx_default_workspace_path() }
+        if path.len() == 0u64 {
             return
         }
         let text: str = try {
@@ -94,7 +94,7 @@ pub fn gx_shell_toggle_group(mut shell: GxShell, index: u64) needs { std.sys.Fs,
                 ""
             },
         }
-        if text.len == 0u64 {
+        if text.len() == 0u64 {
             return
         }
         let rows: Option<Vec<GxSideRow>> = try {

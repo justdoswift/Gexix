@@ -14,7 +14,7 @@ pub fn gx_custom_projects_path() -> str needs { std.sys.Env } {
 pub fn gx_load_custom_projects() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let out: Vec<str> = Vec.new<str>()
     let path: str = gx_custom_projects_path()
-    if path.len == 0u64 {
+    if path.len() == 0u64 {
         return out
     }
     let text: str = try {
@@ -26,7 +26,7 @@ pub fn gx_load_custom_projects() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let parts: Vec<str> = text.split("\n")
     for i in 0..parts.len() {
         let d: str = parts[i].trim().clone()
-        if d.len > 0u64 && !gx_custom_list_has(out, d) {
+        if d.len() > 0u64 && !gx_custom_list_has(out, d) {
             out.push(d)
         }
     }
@@ -44,11 +44,11 @@ priv fn gx_custom_list_has(list: Vec<str>, dir: str) -> bool {
 
 pub fn gx_add_custom_project(dir: str) needs { std.sys.Env, std.sys.Fs } {
     let d: str = dir.trim().clone()
-    if d.len == 0u64 {
+    if d.len() == 0u64 {
         return
     }
     let path: str = gx_custom_projects_path()
-    if path.len == 0u64 {
+    if path.len() == 0u64 {
         return
     }
     let existing: Vec<str> = gx_load_custom_projects()
@@ -63,7 +63,7 @@ pub fn gx_add_custom_project(dir: str) needs { std.sys.Env, std.sys.Fs } {
     text.push(d)
     text.push("\n")
     let parent: str = gx_parent_dir(path)
-    if parent.len > 0u64 {
+    if parent.len() > 0u64 {
         let made: Result<(), std.sys.IoError> = try {
             std.sys.Fs.make_dir_all(parent)?
             .Ok(())
@@ -94,7 +94,7 @@ pub fn gx_merge_custom_projects(mut shell: GxShell) needs { std.sys.Env, std.sys
         }
         if !found {
             let heading: str = gx_base_name(d)
-            shell.groups.push(GxSideGroup { title: if heading.len > 0u64 { heading } else { d.clone() }, dir: d, collapsed: false })
+            shell.groups.push(GxSideGroup { title: if heading.len() > 0u64 { heading } else { d.clone() }, dir: d, collapsed: false })
         }
     }
 }
@@ -123,11 +123,11 @@ pub fn gx_pick_project_folder(lang: GxLang) -> str needs { std.sys.Process } {
     match move closed {
         .Ok(out) => {
             let p: str = out.stdout.trim().clone()
-            if p.len == 0u64 {
+            if p.len() == 0u64 {
                 return ""
             }
             // POSIX path of a folder ends with "/"; trim it except for root.
-            let end: u64 = p.len
+            let end: u64 = p.len()
             if end > 1u64 && p.byte(end - 1u64) == 47u8 {
                 return p[0u64..end - 1u64].clone()
             }

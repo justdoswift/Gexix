@@ -63,7 +63,7 @@ pub fn gx_path_base_name(path: str) -> str {
     let trimmed: str = path.trim().clone()
     let cut: u64 = 0u64
     let found: bool = false
-    let i: u64 = trimmed.len
+    let i: u64 = trimmed.len()
     while i > 0u64 && !found {
         i -= 1u64
         if trimmed.byte(i) == 47u8 {
@@ -71,7 +71,7 @@ pub fn gx_path_base_name(path: str) -> str {
             found = true
         }
     }
-    trimmed[cut..trimmed.len].clone()
+    trimmed[cut..trimmed.len()].clone()
 }
 
 /// Whether the file extension is one the model reads as an image.
@@ -124,7 +124,7 @@ pub fn gx_base64(data: [u8]) -> str {
         out.push(alphabet[a3..a3 + 1u64].clone())
         i += 3u64
     }
-    let rem: u64 = data.len - i
+    let rem: u64 = data.len() - i
     if rem == 1u64 {
         let n: u64 = data[i].to_u64() << 16u64
         let a0: u64 = (n >> 18u64) & 63u64
@@ -147,12 +147,12 @@ pub fn gx_base64(data: [u8]) -> str {
 
 /// The trailing `@query` being typed: its text and the byte offset of the '@'.
 pub fn gx_mention_query(draft: str) -> Option<(str, u64)> {
-    if draft.len == 0u64 {
+    if draft.len() == 0u64 {
         return .None
     }
     let at: i64 = -1i64
     let i: u64 = 0u64
-    while i < draft.len {
+    while i < draft.len() {
         if draft.byte(i) == 64u8 {
             at = i.to_i64()
         }
@@ -168,7 +168,7 @@ pub fn gx_mention_query(draft: str) -> Option<(str, u64)> {
             return .None
         }
     }
-    let query: str = draft[pos + 1u64..draft.len].clone()
+    let query: str = draft[pos + 1u64..draft.len()].clone()
     if query.contains(" ") || query.contains("\n") || query.contains("\t") {
         return .None
     }
@@ -183,11 +183,11 @@ pub fn gx_mention_candidates(shell: GxShell, query: str) -> Vec<str> {
         let rows: Vec<GxSideRow> = shell.groups[g].rows.clone()
         for r in 0..rows.len() {
             let title: str = rows[r].title.clone()
-            if title.len == 0u64 {
+            if title.len() == 0u64 {
                 continue
             }
             let lower: str = std.text.ascii_lower_str(title)
-            if q.len == 0u64 || lower.contains(q) {
+            if q.len() == 0u64 || lower.contains(q) {
                 out.push(title)
                 if out.len() >= 6u64 {
                     return out
@@ -210,7 +210,7 @@ pub fn gx_complete_mention(draft: str, shell: GxShell) -> Option<str> {
             }
             let title: str = matches[0u64].clone()
             let head: str = draft[0u64..pos].clone()
-            let tail: str = draft[pos..draft.len].clone()
+            let tail: str = draft[pos..draft.len()].clone()
             let _ = tail
             .Some("${head}@${title} ")
         }
@@ -226,7 +226,7 @@ pub fn gx_prompt_with_attachments(text: str, atts: Vec<GxAttachment>) -> str {
     for i in 0..atts.len() {
         let a: GxAttachment = atts[i].clone()
         if a.image {
-            if image_names.len > 0u64 {
+            if image_names.len() > 0u64 {
                 image_names.push(", ")
             }
             image_names.push(a.name)
@@ -234,10 +234,10 @@ pub fn gx_prompt_with_attachments(text: str, atts: Vec<GxAttachment>) -> str {
             file_lines.push("\n- ${a.name}: ${a.path}")
         }
     }
-    if file_lines.len > 0u64 {
+    if file_lines.len() > 0u64 {
         out.push("\n\nAttached files:${file_lines}")
     }
-    if image_names.len > 0u64 {
+    if image_names.len() > 0u64 {
         out.push("\n\nAttached images: ${image_names}")
     }
     out
@@ -251,7 +251,7 @@ pub fn gx_parse_command(text: str) -> GxCommand {
     }
     let parts: Vec<str> = body.split(" ")
     let name: str = if parts.len() > 0u64 { parts[0].clone() } else { "" }
-    let rest: str = if body.len > name.len { body[name.len()..].trim().clone() } else { "" }
+    let rest: str = if body.len() > name.len() { body[name.len()..].trim().clone() } else { "" }
     if name == "/compact" {
         return .Compact
     }
@@ -262,25 +262,25 @@ pub fn gx_parse_command(text: str) -> GxCommand {
         return .Abort
     }
     if name == "/steer" {
-        if rest.len > 0u64 {
+        if rest.len() > 0u64 {
             return .Steer { message: rest.clone() }
         }
         return .Unknown { name: move name }
     }
     if name == "/follow" || name == "/followup" {
-        if rest.len > 0u64 {
+        if rest.len() > 0u64 {
             return .FollowUp { message: rest.clone() }
         }
         return .Unknown { name: move name }
     }
     if name == "/think" || name == "/thinking" {
-        if rest.len > 0u64 {
+        if rest.len() > 0u64 {
             return .Think { level: rest.clone() }
         }
         return .Unknown { name: move name }
     }
     if name == "/attach" {
-        if rest.len > 0u64 {
+        if rest.len() > 0u64 {
             return .Attach { path: rest.clone() }
         }
         return .Unknown { name: move name }
@@ -304,7 +304,7 @@ pub struct GxComposer {
 /// Adds a file to the composer unless the same path is already attached.
 pub fn GxComposer.add_attachment(mut c: GxComposer, path: str) -> bool {
     let clean: str = path.trim().clone()
-    if clean.len == 0u64 {
+    if clean.len() == 0u64 {
         return false
     }
     for i in 0..c.attachments.len() {
@@ -332,11 +332,11 @@ pub fn GxComposer.ready(c: GxComposer) -> str {
 pub fn GxComposer.insert(mut c: GxComposer, text: str) {
     let clean: str = ""
     let i: u64 = 0u64
-    while i < text.len {
+    while i < text.len() {
         // Step forward to the next character boundary; the first byte of a
         // multi-byte scalar is followed by zero or more continuation bytes.
         let next: u64 = i + 1u64
-        while next < text.len && !text.is_char_boundary(next) {
+        while next < text.len() && !text.is_char_boundary(next) {
             next += 1u64
         }
         let b: u8 = text.byte(i)
@@ -346,19 +346,19 @@ pub fn GxComposer.insert(mut c: GxComposer, text: str) {
         }
         i = next
     }
-    if clean.len == 0u64 {
+    if clean.len() == 0u64 {
         return
     }
-    let at: u64 = if c.cursor <= c.draft.len { c.draft.floor_char_boundary(c.cursor) } else { c.draft.len }
+    let at: u64 = if c.cursor <= c.draft.len() { c.draft.floor_char_boundary(c.cursor) } else { c.draft.len() }
     let left: str = c.draft[0..at].clone()
-    let right: str = c.draft[at..c.draft.len].clone()
+    let right: str = c.draft[at..c.draft.len()].clone()
     c.draft = "${left}${clean}${right}"
-    c.cursor = at + clean.len
+    c.cursor = at + clean.len()
 }
 
 /// Removes the last character, respecting UTF-8 boundaries.
 pub fn GxComposer.backspace(mut c: GxComposer) {
-    let n: u64 = c.draft.len
+    let n: u64 = c.draft.len()
     if n == 0u64 || c.cursor == 0u64 {
         return
     }
@@ -372,7 +372,7 @@ pub fn GxComposer.backspace(mut c: GxComposer) {
 
 /// Deletes the character after the cursor.
 pub fn GxComposer.delete_forward(mut c: GxComposer) {
-    let n: u64 = c.draft.len
+    let n: u64 = c.draft.len()
     if c.cursor >= n {
         return
     }
@@ -391,13 +391,13 @@ pub fn GxComposer.move_left(mut c: GxComposer) {
     if c.cursor == 0u64 {
         return
     }
-    let cur: u64 = if c.cursor > c.draft.len { c.draft.len } else { c.cursor }
+    let cur: u64 = if c.cursor > c.draft.len() { c.draft.len() } else { c.cursor }
     c.cursor = c.draft.floor_char_boundary(cur - 1u64)
 }
 
 /// Moves the cursor one character right.
 pub fn GxComposer.move_right(mut c: GxComposer) {
-    let n: u64 = c.draft.len
+    let n: u64 = c.draft.len()
     if c.cursor >= n {
         return
     }
@@ -423,7 +423,7 @@ pub fn GxComposer.history_prev(mut c: GxComposer) {
     c.history_cursor += 1u64
     let idx: u64 = c.history.len() - c.history_cursor
     c.draft = c.history[idx].clone()
-    c.cursor = c.draft.len
+    c.cursor = c.draft.len()
 }
 
 /// Moves back toward the draft after history recall; past the newest entry the
@@ -439,7 +439,7 @@ pub fn GxComposer.history_next(mut c: GxComposer) {
     } else {
         let idx: u64 = c.history.len() - c.history_cursor
         c.draft = c.history[idx].clone()
-        c.cursor = c.draft.len
+        c.cursor = c.draft.len()
     }
 }
 
@@ -473,16 +473,16 @@ pub fn GxComposer.apply(mut c: GxComposer, edit: GxEdit) -> Option<str> {
             .None
         }
         .End => {
-            c.cursor = c.draft.len
+            c.cursor = c.draft.len()
             .None
         }
         .Submit => {
             let text: str = c.ready()
-            if text.len > 0u64 {
+            if text.len() > 0u64 {
                 c.history.push(text.clone())
             }
             c.clear()
-            if text.len == 0u64 {
+            if text.len() == 0u64 {
                 .None
             } else {
                 .Some(text)
@@ -493,9 +493,9 @@ pub fn GxComposer.apply(mut c: GxComposer, edit: GxEdit) -> Option<str> {
             .None
         }
         .Newline => {
-            let at: u64 = if c.cursor <= c.draft.len { c.draft.floor_char_boundary(c.cursor) } else { c.draft.len }
+            let at: u64 = if c.cursor <= c.draft.len() { c.draft.floor_char_boundary(c.cursor) } else { c.draft.len() }
             let left: str = c.draft[0..at].clone()
-            let right: str = c.draft[at..c.draft.len].clone()
+            let right: str = c.draft[at..c.draft.len()].clone()
             c.draft = "${left}\n${right}"
             c.cursor = at + 1u64
             .None

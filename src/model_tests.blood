@@ -10,7 +10,7 @@ test "decodes a real get_state frame" {
     assert frame.data.thinkingLevel == "off"
     assert frame.data.messageCount == 0u64
     assert frame.data.isStreaming == false
-    assert frame.data.sessionId.len > 0u64
+    assert frame.data.sessionId.len() > 0u64
     match frame.data.model {
         .Some(m) => {
             assert m.id == "probe-model"

@@ -297,18 +297,6 @@ priv fn gx_layout_set_session_id(mut l: GxLayout, id: u64, session_id: str) -> b
     true
 }
 
-/// Updates only the cwd of leaf `id`.
-priv fn gx_layout_set_cwd(mut l: GxLayout, id: u64, cwd: str) -> bool {
-    let at: u64 = gx_layout_node_index(l, id)
-    if at == GX_PANE_NO_NODE {
-        return false
-    }
-    if l.nodes[at].cwd != cwd {
-        l.nodes[at].cwd = cwd.clone()
-        l.rev += 1u64
-    }
-    true
-}
 
 /// Title and session of the pane `id`; empty strings when it is gone.
 priv fn gx_layout_pane_title(l: GxLayout, id: u64) -> str {
@@ -656,25 +644,6 @@ pub enum GxDropZone {
     Center,
 }
 
-/// The inner index pair of a two-leaf root split, or `.None` for any other shape.
-priv fn gx_layout_root_pair(l: GxLayout) -> Option<(u64, u64)> {
-    if l.root >= l.nodes.len() {
-        return .None
-    }
-    let root: GxPaneNode = l.nodes[l.root]
-    if root.leaf {
-        return .None
-    }
-    if root.first >= l.nodes.len() || root.second >= l.nodes.len() {
-        return .None
-    }
-    let a: GxPaneNode = l.nodes[root.first]
-    let b: GxPaneNode = l.nodes[root.second]
-    if !a.leaf || !b.leaf {
-        return .None
-    }
-    .Some((root.first, root.second))
-}
 
 /// Which zone a canvas point falls in on the pane `target_id`: the nearest
 /// edge wins while it is within 30% of the pane, otherwise the center.

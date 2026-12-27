@@ -100,11 +100,6 @@ pub fn GxTranscript.streaming_index(t: GxTranscript) -> Option<u64> {
     .None
 }
 
-/// The `type` of a JSONL event line, or empty when the line is not an object.
-pub fn gx_event_type(line: str) -> str fails { std.json.Bad } {
-    let c: std.json.Cursor = std.json.Cursor.new(line)
-    c.opt_str("type")? ?? ""
-}
 
 /// Reads the `assistantMessageEvent` sub-object's type and delta.
 priv fn gx_assistant_delta(mut ev: std.json.Cursor) -> (str, str) fails { std.json.Bad } {
@@ -129,7 +124,7 @@ priv fn gx_apply_delta(mut t: GxTranscript, kind: str, delta: str, mut open_ix: 
     let ix: u64 = if open_ix == NO_INDEX { t.begin_assistant() } else { open_ix }
     if is_text {
         t.messages[ix].text.push(delta)
-        let len_now: u64 = t.messages[ix].text.len
+        let len_now: u64 = t.messages[ix].text.len()
         if len_now >= t.messages[ix].blocks_len + GX_MD_STREAM_STEP {
             let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix].text)
             t.messages[ix].blocks = cached
@@ -149,7 +144,7 @@ priv fn gx_flat_line(s: str) -> str {
     let cleaned: str = s.replace("\n", " ").replace("\r", " ").replace("\t", " ")
     let parts: Vec<str> = Vec.new<str>()
     for part in cleaned.split(" ") {
-        if part.len > 0u64 {
+        if part.len() > 0u64 {
             parts.push(part.clone())
         }
     }
@@ -158,20 +153,20 @@ priv fn gx_flat_line(s: str) -> str {
 
 /// Clips to `max_chars` Unicode scalars, adding an ellipsis when cut.
 pub fn gx_clip_chars(s: str, max_chars: u64) -> str {
-    if s.len == 0u64 {
+    if s.len() == 0u64 {
         return ""
     }
     let i: u64 = 0u64
     let n: u64 = 0u64
-    while i < s.len && n < max_chars {
+    while i < s.len() && n < max_chars {
         let next: u64 = i + 1u64
-        while next < s.len && !s.is_char_boundary(next) {
+        while next < s.len() && !s.is_char_boundary(next) {
             next += 1u64
         }
         i = next
         n += 1u64
     }
-    if i >= s.len {
+    if i >= s.len() {
         return s.clone()
     }
     let head: str = s[0u64..i].clone()
@@ -187,7 +182,7 @@ pub fn gx_tool_summary(args: std.json.Cursor) -> str fails { std.json.Bad } {
         match v {
             .Some(raw) => {
                 let flat: str = gx_flat_line(raw)
-                if flat.len > 0u64 {
+                if flat.len() > 0u64 {
                     return gx_clip_chars(flat, 60u64)
                 }
             }
@@ -211,7 +206,7 @@ pub fn gx_parse_checklist(c: std.json.Cursor) -> Option<Vec<GxCheckItem>> fails 
                     .Some(item) => {
                         let raw_text: str = item.opt_str("text")? ?? ""
                         let text: str = raw_text.trim().clone()
-                        if text.len > 0u64 {
+                        if text.len() > 0u64 {
                             let raw_status: str = item.opt_str("status")? ?? ""
                             let status: str = if raw_status == "completed" || raw_status == "in_progress" {
                                 raw_status
@@ -280,7 +275,7 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                         // A missing content reads as empty, which never overwrites the delta text.
                         let cc: std.json.Cursor = m.opt_field("content")? ?? std.json.Cursor.new("\"\"")
                         let complete: str = gx_content_text(mut cc)?
-                        if complete.len > 0u64 {
+                        if complete.len() > 0u64 {
                             t.messages[ix_now].text = complete
                         }
                         let stop: str = m.opt_str("stopReason")? ?? ""
@@ -290,7 +285,7 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                         } else {
                             let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix_now].text)
                             t.messages[ix_now].blocks = cached
-                            t.messages[ix_now].blocks_len = t.messages[ix_now].text.len
+                            t.messages[ix_now].blocks_len = t.messages[ix_now].text.len()
                             // Blocks carry the rendered text; drop the markdown source.
                             if t.messages[ix_now].blocks.len() > 0u64 {
                                 t.messages[ix_now].text = ""
@@ -305,7 +300,7 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
         }
     } else if kind == "tool_execution_start" {
         let parent: str = ev.opt_str("parentToolCallId")? ?? ""
-        if parent.len == 0u64 {
+        if parent.len() == 0u64 {
             let tool_name: str = ev.opt_str("toolName")? ?? ""
             let call_id: str = ev.opt_str("toolCallId")? ?? ""
             let args_cur: Option<std.json.Cursor> = ev.opt_field("args")?
@@ -335,7 +330,7 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
         }
     } else if kind == "tool_execution_end" {
         let parent: str = ev.opt_str("parentToolCallId")? ?? ""
-        if parent.len == 0u64 {
+        if parent.len() == 0u64 {
             let tool_name: str = ev.opt_str("toolName")? ?? ""
             let call_id: str = ev.opt_str("toolCallId")? ?? ""
             let is_err: bool = ev.opt_bool("isError")? ?? false
@@ -381,7 +376,7 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
             match ev.opt_field("data")? {
                 .Some(data) => {
                     let sid: str = data.opt_str("sessionId")? ?? ""
-                    if sid.len > 0u64 {
+                    if sid.len() > 0u64 {
                         t.session_id = sid.clone()
                     }
                 }
@@ -391,10 +386,10 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
     } else if kind == "agent_end" || kind == "turn_end" {
         if ix != NO_INDEX {
             t.messages[ix].streaming = false
-            if t.messages[ix].blocks.len() == 0u64 && t.messages[ix].text.len > 0u64 {
+            if t.messages[ix].blocks.len() == 0u64 && t.messages[ix].text.len() > 0u64 {
                 let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix].text)
                 t.messages[ix].blocks = cached
-                t.messages[ix].blocks_len = t.messages[ix].text.len
+                t.messages[ix].blocks_len = t.messages[ix].text.len()
             }
             if t.messages[ix].blocks.len() > 0u64 {
                 t.messages[ix].text = ""
@@ -402,7 +397,7 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
             ix = NO_INDEX
         }
     }
-    if kind.len > 0u64 {
+    if kind.len() > 0u64 {
         t.rev += 1u64
     }
     ix
@@ -454,7 +449,7 @@ pub fn gx_apply_history_message(mut t: GxTranscript, msg: std.json.Cursor) -> bo
     if role == "user" {
         let cc: std.json.Cursor = msg.opt_field("content")? ?? std.json.Cursor.new("\"\"")
         let text: str = gx_content_text(mut cc)?
-        if text.len > 0u64 {
+        if text.len() > 0u64 {
             t.push_user(text)
             return true
         }
@@ -503,9 +498,9 @@ pub fn gx_apply_history_message(mut t: GxTranscript, msg: std.json.Cursor) -> bo
         let stop: str = msg.opt_str("stopReason")? ?? ""
         let failed: bool = stop == "error"
         let err_text: str = if failed { msg.opt_str("errorMessage")? ?? "" } else { "" }
-        if text.len > 0u64 || thinking.len > 0u64 || failed {
+        if text.len() > 0u64 || thinking.len() > 0u64 || failed {
             let blocks: Vec<GxMdBlock> = if failed { Vec.new<GxMdBlock>() } else { gx_md_blocks(text) }
-            let blocks_len: u64 = text.len
+            let blocks_len: u64 = text.len()
             let kept_text: str = if blocks.len() > 0u64 { "" } else { text.clone() }
             t.messages.push(GxMessage {
                 role: .Assistant,
@@ -549,7 +544,7 @@ pub fn gx_apply_history_message(mut t: GxTranscript, msg: std.json.Cursor) -> bo
 /// messages (session header, model changes, a partial first line) are skipped.
 pub fn gx_load_history_text(mut t: GxTranscript, text: str) {
     for line in text.split("\n") {
-        if line.len == 0u64 {
+        if line.len() == 0u64 {
             continue
         }
         let parsed: Option<bool> = try {

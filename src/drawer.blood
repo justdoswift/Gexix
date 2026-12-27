@@ -58,7 +58,7 @@ pub struct GxDrawer {
 /// Parses `git status --porcelain` output into drawer rows: the two status
 /// columns, then the path (for renames "old -> new" keeps the new path).
 priv fn gx_trim_line_end(line: str) -> str {
-    let end: u64 = line.len
+    let end: u64 = line.len()
     while end > 0u64 {
         let b: u8 = line.byte(end - 1u64)
         if b == 32u8 || b == 13u8 || b == 10u8 || b == 9u8 {
@@ -75,18 +75,18 @@ pub fn gx_parse_git_status(raw: str) -> Vec<GxDrawerEntry> {
     for line in raw.split("\n") {
         // Porcelain columns are fixed width: only trailing whitespace goes.
         let row: str = gx_trim_line_end(line)
-        if row.len < 4u64 {
+        if row.len() < 4u64 {
             continue
         }
         let code: str = row[0u64..2u64].clone()
-        let path: str = row[3u64..row.len].clone()
+        let path: str = row[3u64..row.len()].clone()
         if code.contains("R") || code.contains("C") {
-            let arrow: u64 = path.find(" -> ") ?? path.len
-            if arrow < path.len {
-                path = path[arrow + 4u64..path.len].clone()
+            let arrow: u64 = path.find(" -> ") ?? path.len()
+            if arrow < path.len() {
+                path = path[arrow + 4u64..path.len()].clone()
             }
         }
-        let mark: str = if code.trim().len > 0u64 { code.trim().clone() } else { "?" }
+        let mark: str = if code.trim().len() > 0u64 { code.trim().clone() } else { "?" }
         out.push(GxDrawerEntry { name: path.clone(), status: mark, dir: false })
     }
     out
@@ -193,12 +193,12 @@ pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sy
                 d.err = gx_text(lang, "Could not read git changes", "无法读取改动")
                 return
             }
-            if text.len == 0u64 {
+            if text.len() == 0u64 {
                 return
             }
             d.entries = gx_parse_git_status(text)
             let num: (str, bool) = gx_drawer_git_numstat(dir)
-            if num.1 && num.0.len > 0u64 {
+            if num.1 && num.0.len() > 0u64 {
                 let rows: Vec<GxDrawerEntry> = d.entries.clone()
                 gx_drawer_apply_numstat(mut rows, num.0)
                 d.entries = rows
@@ -212,7 +212,7 @@ pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sy
             }
             match move listed {
                 .Ok(found) => {
-                    if dir.len > 1u64 {
+                    if dir.len() > 1u64 {
                         d.entries.push(GxDrawerEntry { name: "../", status: "", dir: true })
                     }
                     for i in 0..found.len() {
@@ -232,7 +232,7 @@ pub fn gx_drawer_refresh(mut d: GxDrawer, dir: str, lang: GxLang) needs { std.sy
 
 /// Strips trailing slashes from a directory path, keeping "/" itself.
 pub fn gx_drawer_trim_dir(path: str) -> str {
-    let end: u64 = path.len
+    let end: u64 = path.len()
     while end > 1u64 && path.byte(end - 1u64) == 47u8 {
         end -= 1u64
     }
@@ -266,7 +266,7 @@ pub fn gx_drawer_enter(mut d: GxDrawer, index: u64, lang: GxLang) needs { std.sy
         gx_drawer_refresh(mut d, dir_now, lang)
         return
     }
-    let path: str = if d.dir.len > 0u64 { "${d.dir}/${e.name}" } else { e.name.clone() }
+    let path: str = if d.dir.len() > 0u64 { "${d.dir}/${e.name}" } else { e.name.clone() }
     gx_drawer_open_path(path)
 }
 
@@ -358,7 +358,7 @@ fn gx_drawer_git_numstat(dir: str) -> (str, bool) needs { std.sys.Process } {
 
 priv fn gx_drawer_parse_u64(s: str) -> u64 {
     let v: u64 = 0u64
-    for i in 0..s.len {
+    for i in 0..s.len() {
         let b: u8 = s.byte(i)
         if b >= 48u8 && b <= 57u8 {
             v = v * 10u64 + (b - 48u8).to_u64()
@@ -371,7 +371,7 @@ priv fn gx_drawer_parse_u64(s: str) -> u64 {
 pub fn gx_drawer_apply_numstat(mut entries: Vec<GxDrawerEntry>, raw: str) {
     for line in raw.split("\n") {
         let row: str = gx_trim_line_end(line)
-        if row.len == 0u64 {
+        if row.len() == 0u64 {
             continue
         }
         let parts: Vec<str> = row.split("\t")
@@ -409,12 +409,12 @@ pub fn gx_drawer_open_diff(mut d: GxDrawer, index: u64, lang: GxLang) needs { st
     args.push(e.name.clone())
     let got: (str, bool) = gx_drawer_git_output(d.dir, args)
     let raw: str = got.0
-    if raw.len > 0u64 {
+    if raw.len() > 0u64 {
         let lines: Vec<str> = raw.split("\n")
         let n: u64 = lines.len()
         for i in 0..n {
             let line: str = lines[i].clone()
-            if line.len == 0u64 && i + 1u64 == n {
+            if line.len() == 0u64 && i + 1u64 == n {
                 continue
             }
             let kind: str = if line.starts_with("+++") || line.starts_with("---") {
@@ -436,7 +436,7 @@ pub fn gx_drawer_open_diff(mut d: GxDrawer, index: u64, lang: GxLang) needs { st
         return
     }
     // Untracked files have no git diff: show the file as added lines.
-    let path: str = if d.dir.len > 0u64 { "${d.dir}/${e.name}" } else { e.name.clone() }
+    let path: str = if d.dir.len() > 0u64 { "${d.dir}/${e.name}" } else { e.name.clone() }
     let text: str = try {
         std.sys.Fs.read_text(path)?
     } catch {
@@ -453,7 +453,7 @@ pub fn gx_drawer_open_diff(mut d: GxDrawer, index: u64, lang: GxLang) needs { st
     let n: u64 = lines.len()
     for i in 0..n {
         let line: str = lines[i].clone()
-        if line.len == 0u64 && i + 1u64 == n {
+        if line.len() == 0u64 && i + 1u64 == n {
             continue
         }
         d.diff_lines.push(GxDrawerDiffLine { kind: "+", text: "+${line}" })
@@ -496,7 +496,7 @@ priv fn gx_drawer_status_color(status: str, colors: GxColors) -> ui.Color {
 
 /// Draws the drawer panel over the right side of the window.
 pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
-    let t: f32 = v.spring("drawer_open", if d.open { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    let t: f32 = v.spring("drawer_open", if d.open { 1.0 } else { 0.0 }, motion.GLIDE)
     if !d.open && t <= 0.001 {
         return
     }
@@ -660,7 +660,7 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
                                 }
                             }
                         }
-                    } else if d.err.len > 0u64 {
+                    } else if d.err.len() > 0u64 {
                         v.row("drawer_error_row", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, justify: .Center }) { mut v =>
                             v.text("drawer_error", d.err.clone(), dim_st)
                         }

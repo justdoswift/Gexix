@@ -42,7 +42,7 @@ pub fn run_probe(program: str, cwd: str) -> u8
     // get_state response shows up or the budget runs out.
     let line: str = ""
     let rounds: u64 = 0u64
-    while line.len == 0u64 && rounds < 50u64 {
+    while line.len() == 0u64 && rounds < 50u64 {
         let got: Result<u64, std.sys.IoError> = try {
             .Ok(GxRpc.poll(mut rpc, mut lines, 100_000_000u64)?)
         } catch {
@@ -54,14 +54,14 @@ pub fn run_probe(program: str, cwd: str) -> u8
         }
         for i in 0..lines.len() {
             let candidate: GxStateFrame = std.json.decode<GxStateFrame>(lines[i]) ?? GxStateFrame {}
-            if candidate.command == "get_state" && line.len == 0u64 {
+            if candidate.command == "get_state" && line.len() == 0u64 {
                 line = lines[i].clone()
             }
         }
         rounds += 1u64
     }
     let _ = GxRpc.close(move rpc)
-    if line.len == 0u64 {
+    if line.len() == 0u64 {
         gx_log("gexix: rpc-probe got no reply\n")
         return 1u8
     }

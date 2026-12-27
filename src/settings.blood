@@ -164,7 +164,7 @@ pub fn gx_settings_path() -> str needs { std.sys.Env } {
 /// Reads settings from `path`, returning defaults when the file is missing,
 /// unreadable or malformed. A damaged file never blocks the window.
 pub fn gx_load_settings(path: str) -> GxSettings needs { std.sys.Fs, std.os.Libc } {
-    if path.len == 0u64 {
+    if path.len() == 0u64 {
         return GxSettings.defaults()
     }
     let text: str = try {
@@ -182,7 +182,7 @@ pub fn gx_load_settings(path: str) -> GxSettings needs { std.sys.Fs, std.os.Libc
             ""
         },
     }
-    if text.len == 0u64 {
+    if text.len() == 0u64 {
         return GxSettings.defaults()
     }
     let parsed: Option<GxSettings> = try {
@@ -201,11 +201,11 @@ pub fn gx_load_settings(path: str) -> GxSettings needs { std.sys.Fs, std.os.Libc
 
 /// Writes settings to `path`, creating the folder. Returns false on failure.
 pub fn gx_save_settings(path: str, s: GxSettings) -> bool needs { std.sys.Fs, std.os.Libc } {
-    if path.len == 0u64 {
+    if path.len() == 0u64 {
         return false
     }
     let parent: str = gx_parent_dir(path)
-    if parent.len > 0u64 {
+    if parent.len() > 0u64 {
         let made: Result<(), std.sys.IoError> = try {
             std.sys.Fs.make_dir_all(parent)?
             .Ok(())
@@ -238,8 +238,8 @@ pub fn gx_save_settings(path: str, s: GxSettings) -> bool needs { std.sys.Fs, st
 
 /// The folder part of a path, or empty when there is none.
 pub fn gx_parent_dir(path: str) -> str {
-    let at: u64 = path.len
-    let i: u64 = path.len
+    let at: u64 = path.len()
+    let i: u64 = path.len()
     let found: u64 = 0u64
     let hit: bool = false
     while i > 0u64 {

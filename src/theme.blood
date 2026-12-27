@@ -254,7 +254,7 @@ priv fn gx_srgb_hex(hex: u32) -> ui.terminal.Srgb {
 
 /// Terminal palette for an appearance, honoring a Rex theme pick when present.
 pub fn gx_terminal_palette_for(light: bool, theme_name: str) -> ui.terminal.Theme {
-    let lookup: str = if theme_name.len == 0u64 && light { "Coastal Linen" } else { theme_name.clone() }
+    let lookup: str = if theme_name.len() == 0u64 && light { "Coastal Linen" } else { theme_name.clone() }
     match gx_rex_theme_for(lookup) {
         .Some(t) => {
             if t.dark == !light {

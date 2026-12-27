@@ -88,12 +88,12 @@ pub fn gx_role_label(role: GxRole, lang: GxLang) -> str {
 /// Body text for one message: the answer, or the error when the turn failed.
 pub fn gx_message_body(m: GxMessage) -> str {
     if m.failed {
-        if m.error_text.len > 0u64 {
+        if m.error_text.len() > 0u64 {
             return "error: ${m.error_text}"
         }
         return "error"
     }
-    if m.text.len > 0u64 {
+    if m.text.len() > 0u64 {
         return m.text.clone()
     }
     if m.blocks.len() > 0u64 {
@@ -128,7 +128,7 @@ priv fn gx_markdown_body(blocks: Vec<GxMdBlock>, body_st: ui.StyleId, code_st: u
 
 /// Draws one tool call: name and argument summary with its status, then the result.
 priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId, lang: GxLang, i: u64, mut v: ui.View<u8>) {
-    let head: str = if tool.args.len > 0u64 { "${tool.name} · ${tool.args}" } else { tool.name.clone() }
+    let head: str = if tool.args.len() > 0u64 { "${tool.name} · ${tool.args}" } else { tool.name.clone() }
     let status: str = if !tool.finished {
         gx_text(lang, "running…", "运行中…")
     } else if tool.is_error {
@@ -138,13 +138,13 @@ priv fn gx_tool_block(tool: GxToolCall, head_st: ui.StyleId, dim_st: ui.StyleId,
     } else {
         ""
     }
-    let title: str = if status.len > 0u64 { "${head}  ${status}" } else { head }
+    let title: str = if status.len() > 0u64 { "${head}  ${status}" } else { head }
     let result: str = gx_clip_chars(tool.result, 600u64)
     let ink: ui.StyleId = if tool.is_error { head_st } else { dim_st }
     let tool_st: ui.StyleId = v.style(ui.Style { fade_enter: true, enter_dy: 4.0 })
     v.col("tool_${i}", ui.Box { style: tool_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.text("tool_head_${i}", title, head_st)
-        if result.len > 0u64 {
+        if result.len() > 0u64 {
             v.text("tool_result_${i}", result, ink)
         }
     }
@@ -183,18 +183,18 @@ priv fn gx_checklist_panel(checklist: Vec<GxCheckItem>, base: u64, head_st: ui.S
 
 /// Draws one message: role above its thinking and body.
 pub fn gx_message_matches(m: GxMessage, query: str) -> bool {
-    if query.len == 0u64 {
+    if query.len() == 0u64 {
         return false
     }
     if m.failed {
-        if m.error_text.len > 0u64 {
+        if m.error_text.len() > 0u64 {
             if "error: ${m.error_text}".contains(query) {
                 return true
             }
         } else if "error".contains(query) {
             return true
         }
-    } else if m.text.len > 0u64 {
+    } else if m.text.len() > 0u64 {
         if m.text.contains(query) {
             return true
         }
@@ -213,7 +213,7 @@ pub fn gx_message_matches(m: GxMessage, query: str) -> bool {
 /// Indices of messages whose text or thinking contains `query`.
 pub fn gx_find_matches(t: GxTranscript, query: str) -> Vec<u64> {
     let out: Vec<u64> = Vec.new<u64>()
-    if query.len == 0u64 {
+    if query.len() == 0u64 {
         return out
     }
     for i in 0..t.messages.len() {
@@ -239,22 +239,22 @@ priv fn gx_message_block(
     let head: str = gx_role_label(m.role, lang)
     v.col("msg_${i}", ui.Box { style: box_st, w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.text("msg_head_${i}", head, head_st)
-        if m.thinking.len > 0u64 {
+        if m.thinking.len() > 0u64 {
             v.text("msg_think_${i}", m.thinking, dim_st)
         }
         if m.failed {
-            let err: str = if m.error_text.len > 0u64 { "error: ${m.error_text}" } else { "error" }
+            let err: str = if m.error_text.len() > 0u64 { "error: ${m.error_text}" } else { "error" }
             v.text("msg_body_${i}", err, body_st)
         } else if m.role is GxRole.Assistant && m.blocks.len() > 0u64 {
             gx_markdown_body(m.blocks, body_st, code_st, title_st, i, mut v)
-        } else if m.role is GxRole.Assistant && m.text.len > 0u64 {
+        } else if m.role is GxRole.Assistant && m.text.len() > 0u64 {
             let live_blocks: Vec<GxMdBlock> = gx_md_blocks(m.text)
             if live_blocks.len() > 0u64 {
                 gx_markdown_body(live_blocks, body_st, code_st, title_st, i, mut v)
             } else {
                 v.text("msg_body_${i}", m.text, body_st)
             }
-        } else if m.text.len > 0u64 {
+        } else if m.text.len() > 0u64 {
             v.text("msg_body_${i}", m.text, body_st)
         } else if m.streaming {
             v.text("msg_body_${i}", "...", body_st)
@@ -374,12 +374,12 @@ priv fn gx_render_transcript(
                 }
                 .None => {},
             }
-            let empty: bool = composer.draft.len == 0u64
-            let caret_at: u64 = if composer.cursor <= composer.draft.len { composer.draft.floor_char_boundary(composer.cursor) } else { composer.draft.len }
-            let shown: str = if empty { gx_text(lang, "Type a message…", "输入消息…") } else { "> ${composer.draft[0u64..caret_at]}▏${composer.draft[caret_at..composer.draft.len]}" }
+            let empty: bool = composer.draft.len() == 0u64
+            let caret_at: u64 = if composer.cursor <= composer.draft.len() { composer.draft.floor_char_boundary(composer.cursor) } else { composer.draft.len() }
+            let shown: str = if empty { gx_text(lang, "Type a message…", "输入消息…") } else { "> ${composer.draft[0u64..caret_at]}▏${composer.draft[caret_at..composer.draft.len()]}" }
             let ink: ui.StyleId = if empty { dim_st } else { body_st }
             v.text("prompt${suf}", shown, ink)
-            if status.len > 0u64 && status != "ready" {
+            if status.len() > 0u64 && status != "ready" {
                 v.text("status${suf}", status, dim_st)
             }
         }
@@ -420,7 +420,7 @@ priv fn gx_draw_shell_tree(app: GxRpcApp, mut v: ui.View<u8>) {
     let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
     let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg })
     let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true } })
-    let side_t: f32 = v.spring("sidebar_slide", if shell.sidebar_shown { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    let side_t: f32 = v.spring("sidebar_slide", if shell.sidebar_shown { 1.0 } else { 0.0 }, motion.GLIDE)
     let side_a: f32 = if side_t < 0.0 { 0.0 } else if side_t > 1.0 { 1.0 } else { side_t }
     let side_w: f32 = GX_SIDEBAR_W * side_a
     v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
@@ -561,7 +561,7 @@ priv fn gx_draw_pane_leaf(
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
         let pane_path: view str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd } else { "" }
         let btn_hover: u8 = if app.hover_pane == id { app.hover_title_btn } else { 0u8 }
-        let side_t: f32 = v.spring("sidebar_slide", if app.shell.sidebar_shown { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+        let side_t: f32 = v.spring("sidebar_slide", if app.shell.sidebar_shown { 1.0 } else { 0.0 }, motion.GLIDE)
         let side_a: f32 = if side_t < 0.0 { 0.0 } else if side_t > 1.0 { 1.0 } else { side_t }
         let under_left: f32 = 12.0 + (GX_TITLE_UNDER_CHROME_LEFT - 12.0) * (1.0 - side_a)
         let title_left: f32 = if !app.shell.sidebar_shown {
@@ -574,7 +574,7 @@ priv fn gx_draw_pane_leaf(
         let blurred: bool = !focused && app.hover_pane != id && app.drag_pane != id
         let scale: f32 = gx_font_scale(app.settings.font_size)
         v.stack("pane_body_${id}", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            let blur_t: f32 = if c.liquid { v.spring("rpc_pane_blur_${id}", if blurred { 1.0 } else { 0.0 }, ui.motion.SETTLE) } else { 0.0 }
+            let blur_t: f32 = if c.liquid { v.spring("rpc_pane_blur_${id}", if blurred { 1.0 } else { 0.0 }, motion.SETTLE) } else { 0.0 }
             if focused {
                 gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, app.sel_anchor, app.sel_focus, app.find_query, mut v)
             } else {
@@ -729,7 +729,7 @@ pub fn gx_search_palette(
         v.col("search_panel", ui.Box { style: panel_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.row("search_field", ui.Box { w: .Fill, h: .Fixed { pt: GX_SEARCH_FIELD_H }, align: .Center, gap: 8.0, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } }) { mut v =>
                 v.system_symbol("search_field_icon", "magnifyingglass", 14.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: colors.muted })
-                let empty: bool = query.len == 0u64
+                let empty: bool = query.len() == 0u64
                 if empty {
                     v.text("search_prompt", gx_text(lang, "Search sessions…", "搜索会话…"), dim_st)
                 } else {
@@ -791,7 +791,7 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
         }
         if !app.show_settings && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open && !app.res_open {
             let side_tip: str = gx_sidebar_tip(app.shell)
-            if side_tip.len > 0u64 {
+            if side_tip.len() > 0u64 {
                 match gx_sidebar_tip_rect(app.shell) {
                     .Some(r) => if gx_sidebar_tip_right(app.shell) {
                         gx_draw_tooltip_right(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v)
@@ -814,7 +814,7 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
             gx_draw_drag_ghost(app.drag_title, app.drag_hint, app.drag_x - app.drag_dx, app.drag_y - app.drag_dy, app.colors, app.view_w, app.view_h, mut v)
         }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
-        if app.shell.notice.len > 0u64 {
+        if app.shell.notice.len() > 0u64 {
             gx_draw_notice(app.shell.notice, app.colors, app.view_w, app.view_h, mut v)
         }
     })
@@ -866,13 +866,13 @@ pub fn gx_find_palette(
         color: .Some(colors.muted),
         font: ui.Font.sized(11.5, ui.FACE_REGULAR),
     })
-    let shown: str = if query.len == 0u64 {
+    let shown: str = if query.len() == 0u64 {
         gx_text(lang, "Find in conversation… (Enter next, Esc close)", "查找对话内容…（回车下一个，Esc 关闭）")
     } else {
         let pos: u64 = if count == 0u64 { 0u64 } else if cursor >= count { count } else { cursor + 1u64 }
         "${query}   ${pos}/${count}"
     }
-    let ink_st: ui.StyleId = if query.len == 0u64 { dim } else { ink }
+    let ink_st: ui.StyleId = if query.len() == 0u64 { dim } else { ink }
     v.stack("find_layer", ui.Box { style: layer_st, w: .Fill, h: .Fill }, |mut v| {
         v.col("find_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.spacer("find_top", .Fill, .Fixed { pt: 56.0 })

@@ -63,7 +63,6 @@ pub const GX_SIDE_ROW_PITCH: f32 = 38.0
 pub const GX_SIDE_ROW_RADIUS: f32 = 16.0
 /// Session rows step in from the group heading; the glyph slot sits first.
 pub const GX_SIDE_INDENT: f32 = 28.0
-pub const GX_SIDE_MARK: f32 = 18.0
 /// Air between two project groups.
 pub const GX_SIDE_GROUP_SPACING: f32 = 8.0
 /// Footer: a hairline over a 22 pt icon row with 8 pt under it.
@@ -526,7 +525,7 @@ pub fn gx_side_agent_is_sweet(agent: str) -> bool {
 
 /// SF Symbol fallback for non-Sweet agent rows (and headless Sweet rows).
 pub fn gx_side_agent_symbol(agent: str) -> str {
-    if agent.len == 0u64 {
+    if agent.len() == 0u64 {
         return "terminal"
     }
     if gx_side_agent_is_sweet(agent) {
@@ -571,7 +570,7 @@ priv fn gx_draw_side_row<Msg>(
         font: ui.Font.sized(13.0, ui.FACE_REGULAR),
     })
     // The row shows the title the workspace gave it, falling back to the row number.
-    let shown: str = if row.title.len > 0u64 {
+    let shown: str = if row.title.len() > 0u64 {
         row.title.clone()
     } else {
         "session ${mark}"
@@ -591,7 +590,7 @@ priv fn gx_draw_side_row<Msg>(
         }) { mut v =>
             let mark_key: str = "side_row_mark_${mark}"
             let glyph_key: str = "side_row_glyph_${mark}"
-            let is_agent: bool = row.agent.len > 0u64
+            let is_agent: bool = row.agent.len() > 0u64
             let is_sweet: bool = gx_side_agent_is_sweet(row.agent)
             let mark_st: ui.StyleId = v.style(ui.Style {
                 bg: if selected && !is_agent { .Some(c.text) } else { .None },
@@ -925,14 +924,14 @@ pub fn gx_shell_select(mut shell: GxShell, group: u64, row: u64) -> str {
 /// Selects the sidebar row whose session id is `id`, returning the title it
 /// now shows. An empty or unknown id changes nothing and returns "".
 pub fn gx_shell_apply_selection(mut shell: GxShell, id: str) -> str {
-    if id.len == 0u64 {
+    if id.len() == 0u64 {
         return ""
     }
     for gi in 0..shell.groups.len() {
         let rows_len: u64 = shell.groups[gi].rows.len()
         for ri in 0..rows_len {
             let row_id: str = shell.groups[gi].rows[ri].id.clone()
-            if row_id.len > 0u64 && row_id == id {
+            if row_id.len() > 0u64 && row_id == id {
                 let _ = gx_shell_select(mut shell, gi, ri)
                 return gx_selected_title(shell)
             }
@@ -944,7 +943,7 @@ pub fn gx_shell_apply_selection(mut shell: GxShell, id: str) -> str {
 /// Copies the selected row title/directory into the first pane's title bar.
 pub fn gx_shell_sync_pane_title(mut shell: GxShell) {
     let title: str = gx_selected_title(shell)
-    if title.len == 0u64 {
+    if title.len() == 0u64 {
         return
     }
     let dir: str = gx_selected_dir(shell)
@@ -953,7 +952,7 @@ pub fn gx_shell_sync_pane_title(mut shell: GxShell) {
         return
     }
     shell.panes[0u64].title = title
-    if dir.len > 0u64 {
+    if dir.len() > 0u64 {
         shell.panes[0u64].path = dir
     }
 }
@@ -978,7 +977,7 @@ pub fn gx_selected_resume(shell: GxShell) -> str {
         let g: GxSideGroup = shell.groups[gi]
         for ri in 0..g.rows.len() {
             let r: GxSideRow = g.rows[ri]
-            if r.selected && r.resume.len > 0u64 {
+            if r.selected && r.resume.len() > 0u64 {
                 return r.resume.clone()
             }
         }
@@ -994,10 +993,10 @@ pub fn gx_selected_dir(shell: GxShell) -> str {
         for ri in 0..g.rows.len() {
             let r: GxSideRow = g.rows[ri]
             if r.selected {
-                if r.dir.len > 0u64 {
+                if r.dir.len() > 0u64 {
                     return r.dir.clone()
                 }
-                if g.dir.len > 0u64 {
+                if g.dir.len() > 0u64 {
                     return g.dir.clone()
                 }
                 return ""
@@ -1013,7 +1012,7 @@ pub fn gx_selected_title(shell: GxShell) -> str {
         let g: GxSideGroup = shell.groups[gi]
         for ri in 0..g.rows.len() {
             let r: GxSideRow = g.rows[ri]
-            if r.selected && r.title.len > 0u64 {
+            if r.selected && r.title.len() > 0u64 {
                 return r.title.clone()
             }
         }
@@ -1071,9 +1070,9 @@ pub const GX_TITLEBAR_MAX_CHARS: u64 = 24u64
 priv fn gx_char_end(text: str, n: u64) -> u64 {
     let i: u64 = 0u64
     let seen: u64 = 0u64
-    while i < text.len && seen < n {
+    while i < text.len() && seen < n {
         i += 1u64
-        while i < text.len && !text.is_char_boundary(i) {
+        while i < text.len() && !text.is_char_boundary(i) {
             i += 1u64
         }
         seen += 1u64
@@ -1086,7 +1085,7 @@ pub fn gx_truncate_title(title: str, max_chars: u64) -> str {
     if max_chars == 0u64 {
         return ""
     }
-    if gx_char_end(title, max_chars) >= title.len {
+    if gx_char_end(title, max_chars) >= title.len() {
         return title.clone()
     }
     if max_chars == 1u64 {
@@ -1105,7 +1104,7 @@ pub const GX_TITLE_CHIP_PAD: f32 = 7.0
 pub fn gx_title_label_w(text: str) -> f32 {
     let w: f32 = 0.0
     let i: u64 = 0u64
-    while i < text.len {
+    while i < text.len() {
         let b: u8 = text.byte(i)
         if b < 128u8 {
             w += 6.9
@@ -1113,7 +1112,7 @@ pub fn gx_title_label_w(text: str) -> f32 {
         } else {
             w += 12.6
             i += 1u64
-            while i < text.len && (text.byte(i) & 192u8) == 128u8 {
+            while i < text.len() && (text.byte(i) & 192u8) == 128u8 {
                 i += 1u64
             }
         }
@@ -1313,7 +1312,7 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str,
 pub fn gx_draw_drag_ghost(title: str, hint: str, x: f32, y: f32, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
     let shown: str = gx_truncate_title(title, 26)
     let tw: f32 = 36.0 + gx_title_label_w(shown)
-    let hw: f32 = if hint.len > 0u64 { 16.0 + gx_title_label_w(hint) } else { 0.0 }
+    let hw: f32 = if hint.len() > 0u64 { 16.0 + gx_title_label_w(hint) } else { 0.0 }
     let w: f32 = tw + hw
     let ww: f32 = if w > 360.0 { 360.0 } else if w < 92.0 { 92.0 } else { w }
     let tx: f32 = if x + ww > view_w - 8.0 { view_w - ww - 8.0 } else { x }
@@ -1344,7 +1343,7 @@ pub fn gx_draw_drag_ghost(title: str, hint: str, x: f32, y: f32, colors: GxColor
                 v.row("drag_ghost_box", ui.Box { style: st, w: .Fixed { pt: ww }, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0 }) { mut v =>
                     v.system_symbol("drag_ghost_icon", "terminal", 12.5, 11.0, ui.FACE_REGULAR, ui.IconTint.Color { color: colors.muted })
                     v.text("drag_ghost_title", shown, ink)
-                    if hint.len > 0u64 {
+                    if hint.len() > 0u64 {
                         v.text("drag_ghost_hint", hint, dim)
                     }
                 }
@@ -1447,7 +1446,7 @@ pub fn gx_draw_drop_target(l: GxLayout, target_id: u64, zone: GxDropZone, view_w
 /// Draws the floating sidebar toggle beside the traffic lights while the
 /// sidebar is hidden, so the sidebar can always be brought back.
 pub fn gx_draw_sidebar_toggle_float<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
-    let t: f32 = v.spring("sidebar_toggle_show", if shell.sidebar_shown { 0.0 } else { 1.0 }, ui.motion.GLIDE)
+    let t: f32 = v.spring("sidebar_toggle_show", if shell.sidebar_shown { 0.0 } else { 1.0 }, motion.GLIDE)
     if shell.sidebar_shown || t <= 0.001 {
         return
     }
@@ -1494,7 +1493,7 @@ pub fn gx_draw_shell<Msg>(
     })
     let sh_wide: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 1u32) } else { ui.Style {} })
     let sh_tight: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 0u32) } else { ui.Style {} })
-    let side_t: f32 = v.spring("sidebar_slide", if shell.sidebar_shown { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    let side_t: f32 = v.spring("sidebar_slide", if shell.sidebar_shown { 1.0 } else { 0.0 }, motion.GLIDE)
     let side_a: f32 = if side_t < 0.0 { 0.0 } else if side_t > 1.0 { 1.0 } else { side_t }
     let side_w: f32 = GX_SIDEBAR_W * side_a
     let title_left: f32 = 12.0 + (GX_TITLE_UNDER_CHROME_LEFT - 12.0) * (1.0 - side_a)
@@ -1736,7 +1735,7 @@ pub fn gx_notice_unsupported_feature(mut shell: GxShell, lang: GxLang, feature: 
 
 /// Clears an expired toast; returns true when it changed.
 pub fn gx_notice_tick(mut shell: GxShell, now_ns: u64) -> bool {
-    if shell.notice.len > 0u64 && now_ns >= shell.notice_until_ns {
+    if shell.notice.len() > 0u64 && now_ns >= shell.notice_until_ns {
         shell.notice = ""
         shell.notice_until_ns = 0u64
         return true
@@ -1784,9 +1783,9 @@ pub fn gx_session_id_from_name(name: str) -> str {
     if !name.ends_with(".jsonl") {
         return ""
     }
-    let stem: str = name[0u64..name.len - 6u64].clone()
+    let stem: str = name[0u64..name.len() - 6u64].clone()
     let cut: i64 = -1i64
-    for i in 0..stem.len {
+    for i in 0..stem.len() {
         if stem.byte(i) == 95u8 {
             cut = i.to_i64()
         }
@@ -1794,12 +1793,12 @@ pub fn gx_session_id_from_name(name: str) -> str {
     if cut < 0i64 {
         return ""
     }
-    stem[cut.to_u64() + 1u64..stem.len].clone()
+    stem[cut.to_u64() + 1u64..stem.len()].clone()
 }
 
 /// Cache file for the session id -> path index under Gexix's own data dir.
 pub fn gx_session_index_path_in(home: str) -> str {
-    if home.len == 0u64 {
+    if home.len() == 0u64 {
         return ""
     }
     "${home}/Library/Application Support/Gexix/session-index.txt"
@@ -1821,7 +1820,7 @@ priv fn gx_session_scan_dir(dir: str, depth: u64, mut out: Vec<str>) needs { std
         } else if e.kind is std.sys.FileKind.File {
             if e.name.ends_with(".jsonl") {
                 let id: str = gx_session_id_from_name(e.name)
-                if id.len > 0u64 {
+                if id.len() > 0u64 {
                     out.push("${id}\t${dir}/${e.name}")
                 }
             }
@@ -1830,11 +1829,11 @@ priv fn gx_session_scan_dir(dir: str, depth: u64, mut out: Vec<str>) needs { std
 }
 
 priv fn gx_session_index_write(cache_path: str, lines: Vec<str>) needs { std.sys.Fs, std.os.Libc } {
-    if cache_path.len == 0u64 {
+    if cache_path.len() == 0u64 {
         return
     }
     let parent: str = gx_parent_dir(cache_path)
-    if parent.len > 0u64 {
+    if parent.len() > 0u64 {
         let made: Result<(), std.sys.IoError> = try {
             std.sys.Fs.make_dir_all(parent)?
             .Ok(())
@@ -1856,11 +1855,11 @@ priv fn gx_session_index_write(cache_path: str, lines: Vec<str>) needs { std.sys
 /// Path of the session file for `id` under `home`, or "" when none exists.
 /// Uses the cached id -> path index and rescans once on a miss.
 pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.Libc } {
-    if id.len == 0u64 || home.len == 0u64 {
+    if id.len() == 0u64 || home.len() == 0u64 {
         return ""
     }
     let cache_path: str = gx_session_index_path_in(home)
-    if cache_path.len > 0u64 {
+    if cache_path.len() > 0u64 {
         let cached: str = try {
             std.sys.Fs.read_text(cache_path)?
         } catch {
@@ -1876,10 +1875,10 @@ pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.
                 ""
             },
         }
-        if cached.len > 0u64 {
+        if cached.len() > 0u64 {
             for line in cached.split("\n") {
                 let tab: i64 = -1i64
-                for i in 0..line.len {
+                for i in 0..line.len() {
                     if line.byte(i) == 9u8 {
                         tab = i.to_i64()
                         break
@@ -1888,7 +1887,7 @@ pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.
                 if tab > 0i64 {
                     let line_id: str = line[0u64..tab.to_u64()].clone()
                     if line_id.contains(id) {
-                        let path: str = line[tab.to_u64() + 1u64..line.len].clone()
+                        let path: str = line[tab.to_u64() + 1u64..line.len()].clone()
                         let ok: bool = try {
                             std.sys.Fs.exists(path)?
                         } catch {
@@ -1909,7 +1908,7 @@ pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.
     for i in 0..lines.len() {
         let line: str = lines[i]
         let tab: i64 = -1i64
-        for k in 0..line.len {
+        for k in 0..line.len() {
             if line.byte(k) == 9u8 {
                 tab = k.to_i64()
                 break
@@ -1917,8 +1916,8 @@ pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.
         }
         if tab > 0i64 {
             let line_id: str = line[0u64..tab.to_u64()].clone()
-            if line_id.contains(id) && found.len == 0u64 {
-                found = line[tab.to_u64() + 1u64..line.len].clone()
+            if line_id.contains(id) && found.len() == 0u64 {
+                found = line[tab.to_u64() + 1u64..line.len()].clone()
             }
         }
     }
@@ -1928,22 +1927,22 @@ pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.
 
 /// Whether Sweet can resume `id` under `home`.
 pub fn gx_session_exists_in(home: str, id: str) -> bool needs { std.sys.Fs, std.os.Libc } {
-    if id.len == 0u64 {
+    if id.len() == 0u64 {
         return false
     }
-    if home.len == 0u64 {
+    if home.len() == 0u64 {
         return true
     }
-    gx_session_path_in(home, id).len > 0u64
+    gx_session_path_in(home, id).len() > 0u64
 }
 
 /// Whether Sweet can successfully resume `id` from ~/.pi/agent/sessions.
 pub fn gx_sweet_session_exists(id: str) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
-    if id.len == 0u64 {
+    if id.len() == 0u64 {
         return false
     }
     let home: str = std.sys.Env.var("HOME") ?? ""
-    if home.len == 0u64 {
+    if home.len() == 0u64 {
         return true
     }
     gx_session_exists_in(home, id)
@@ -1965,14 +1964,14 @@ priv fn gx_git_branch_from_head(head: str) -> str {
     let line: str = head.trim()
     let prefix: str = "ref: refs/heads/"
     if line.starts_with(prefix) {
-        return line[prefix.len..line.len].clone()
+        return line[prefix.len()..line.len()].clone()
     }
     ""
 }
 
 /// Current git branch for `dir`, or "" when it is not a repository.
 pub fn gx_git_branch(dir: str) -> str needs { std.sys.Fs } {
-    if dir.len == 0u64 {
+    if dir.len() == 0u64 {
         return ""
     }
     let git_path: str = "${dir}/.git"
@@ -1984,7 +1983,7 @@ pub fn gx_git_branch(dir: str) -> str needs { std.sys.Fs } {
     if link_opt is .Some(raw) {
         let link: str = raw.trim()
         if link.starts_with("gitdir: ") {
-            let target: str = link[8u64..link.len].trim()
+            let target: str = link[8u64..link.len()].trim()
             let full: str = if target.starts_with("/") { target } else { "${dir}/${target}" }
             let head_opt: Option<str> = gx_read_text_optional("${full}/HEAD")
             if head_opt is .Some(head) {

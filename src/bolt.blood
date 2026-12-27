@@ -12,10 +12,10 @@ pub struct GxBoltInfo {
 /// Canonical Bolt root: SWEET_BOLT_HOME when set, else ~/.local/share/sweet-bolt.
 pub fn gx_bolt_base_dir(home: str, env_home: str) -> str {
     let v: str = env_home.trim()
-    if v.len > 0u64 {
+    if v.len() > 0u64 {
         return v.clone()
     }
-    if home.len > 0u64 {
+    if home.len() > 0u64 {
         return "${home}/.local/share/sweet-bolt"
     }
     ""
@@ -24,10 +24,10 @@ pub fn gx_bolt_base_dir(home: str, env_home: str) -> str {
 /// Pi-Bolt executable: SWEET_BOLT_PI override, else <base>/pi-bolt/pi.
 pub fn gx_bolt_executable(base: str, env_pi: str) -> str {
     let p: str = env_pi.trim()
-    if p.len > 0u64 {
+    if p.len() > 0u64 {
         return p.clone()
     }
-    if base.len == 0u64 {
+    if base.len() == 0u64 {
         return "pi-bolt"
     }
     "${base}/pi-bolt/pi"
@@ -43,7 +43,7 @@ pub fn gx_bolt_version_from_text(text: str) -> str {
     let clean: Vec<str> = Vec.new<str>()
     for f in fields {
         let v: str = f.trim()
-        if v.len > 0u64 {
+        if v.len() > 0u64 {
             clean.push(v.clone())
         }
     }
@@ -64,14 +64,14 @@ pub fn gx_bolt_info() -> GxBoltInfo needs { std.sys.Env, std.sys.Fs, std.os.Libc
     } catch {
         std.sys.IoError { .. } => false,
     }
-    let harness: bool = if base.len > 0u64 {
+    let harness: bool = if base.len() > 0u64 {
         try {
             std.sys.Fs.exists("${base}/harness/extensions")?
         } catch {
             std.sys.IoError { .. } => false,
         }
     } else { false }
-    let version: str = if base.len > 0u64 {
+    let version: str = if base.len() > 0u64 {
         let text: str = try {
             std.sys.Fs.read_text("${base}/pi-bolt/pi-bolt.txt")?
         } catch {
@@ -96,7 +96,7 @@ pub fn gx_bolt_info() -> GxBoltInfo needs { std.sys.Env, std.sys.Fs, std.os.Libc
 /// Directory part of a path: what Gexi's filepath.Dir gives.
 priv fn gx_bolt_dirname(path: str) -> str {
     let cut: i64 = -1i64
-    for i in 0..path.len {
+    for i in 0..path.len() {
         if path.byte(i) == 47u8 {
             cut = i.to_i64()
         }
@@ -134,7 +134,7 @@ priv fn gx_bolt_is_exec(path: str) -> bool needs { std.sys.Fs } {
 
 /// Sorted .ts extensions under <base>/harness/extensions, hashed like Gexi.
 pub fn gx_bolt_harness_hash(base: str) -> Option<str> needs { std.sys.Fs } {
-    if base.len == 0u64 {
+    if base.len() == 0u64 {
         return .None
     }
     let dir: str = "${base}/harness/extensions"
@@ -169,7 +169,7 @@ pub fn gx_bolt_harness_hash(base: str) -> Option<str> needs { std.sys.Fs } {
     let data: Vec<u8> = Vec.new<u8>()
     for i in 0..names.len() {
         let name: str = names[i].clone()
-        for k in 0..name.len {
+        for k in 0..name.len() {
             data.push(name.byte(k))
         }
         data.push(0u8)
@@ -179,7 +179,7 @@ pub fn gx_bolt_harness_hash(base: str) -> Option<str> needs { std.sys.Fs } {
             std.sys.IoError { .. } => return .None,
             std.Malformed { .. } => return .None,
         }
-        for k in 0..text.len {
+        for k in 0..text.len() {
             data.push(text.byte(k))
         }
         data.push(0u8)
@@ -188,7 +188,7 @@ pub fn gx_bolt_harness_hash(base: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 pub fn gx_bolt_prebuilt_key(version: str, hash: str) -> str {
-    let short: str = if hash.len > 16u64 { hash[0u64..16u64].clone() } else { hash.clone() }
+    let short: str = if hash.len() > 16u64 { hash[0u64..16u64].clone() } else { hash.clone() }
     "${version}-${short}"
 }
 
@@ -223,7 +223,7 @@ pub fn gx_bolt_prebuilt_path(base: str, original_pi: str) -> str needs { std.sys
         std.Malformed { .. } => return "",
     }
     let version: str = gx_bolt_version_from_text(vtext)
-    if version.len == 0u64 {
+    if version.len() == 0u64 {
         return ""
     }
     let hash: str = match gx_bolt_harness_hash(base) {
@@ -256,11 +256,11 @@ pub fn gx_bolt_pi_path() -> str needs { std.sys.Env, std.sys.Fs } {
     let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
     let base: str = gx_bolt_base_dir(home, env_home)
     let orig: str = gx_bolt_executable(base, env_pi)
-    if base.len == 0u64 || env_pi.trim().len > 0u64 {
+    if base.len() == 0u64 || env_pi.trim().len() > 0u64 {
         return orig
     }
     let pre: str = gx_bolt_prebuilt_path(base, orig)
-    if pre.len > 0u64 {
+    if pre.len() > 0u64 {
         return pre
     }
     orig
@@ -269,18 +269,18 @@ pub fn gx_bolt_pi_path() -> str needs { std.sys.Env, std.sys.Fs } {
 /// Installed Sweet CLI path, same order as Gexi's sweetExecutable().
 pub fn gx_bolt_sweet_executable(home: str) -> str needs { std.sys.Env, std.sys.Fs } {
     let env_bin: str = std.sys.Env.var("SWEET_BIN") ?? ""
-    if env_bin.trim().len > 0u64 {
+    if env_bin.trim().len() > 0u64 {
         return env_bin.trim().clone()
     }
     let root: str = std.sys.Env.var("SWEET_INSTALL_ROOT") ?? ""
-    if root.trim().len > 0u64 {
+    if root.trim().len() > 0u64 {
         let cand: str = "${root.trim()}/current/bin/sweet"
         match gx_bolt_exec_stat(cand) {
             .Some(_) => return cand,
             .None => return "sweet",
         }
     }
-    if home.len > 0u64 {
+    if home.len() > 0u64 {
         let c1: str = "${home}/.local/share/sweet/current/bin/sweet"
         match gx_bolt_exec_stat(c1) {
             .Some(_) => return c1,
@@ -300,14 +300,14 @@ pub fn gx_bolt_sync_harness() needs { std.sys.Env, std.sys.Fs, std.sys.Process }
     let home: str = std.sys.Env.var("HOME") ?? ""
     let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
     let base: str = gx_bolt_base_dir(home, env_home)
-    if base.len == 0u64 {
+    if base.len() == 0u64 {
         return
     }
     if !gx_bolt_is_exec("${base}/pi-bolt/pi") {
         return
     }
     let bin: str = gx_bolt_sweet_executable(home)
-    if bin.len == 0u64 {
+    if bin.len() == 0u64 {
         return
     }
     let true_bin: str = "/usr/bin/true"
@@ -346,20 +346,20 @@ pub fn gx_bolt_maybe_start_prebuild() needs { std.sys.Env, std.sys.Fs, std.sys.P
         return
     }
     let env_pi: str = std.sys.Env.var("SWEET_BOLT_PI") ?? ""
-    if env_pi.trim().len > 0u64 {
+    if env_pi.trim().len() > 0u64 {
         return
     }
     let home: str = std.sys.Env.var("HOME") ?? ""
     let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
     let base: str = gx_bolt_base_dir(home, env_home)
-    if base.len == 0u64 {
+    if base.len() == 0u64 {
         return
     }
     let orig: str = "${base}/pi-bolt/pi"
     if !gx_bolt_is_exec(orig) {
         return
     }
-    if gx_bolt_prebuilt_path(base, orig).len > 0u64 {
+    if gx_bolt_prebuilt_path(base, orig).len() > 0u64 {
         return
     }
     let vtext: str = try {
@@ -373,7 +373,7 @@ pub fn gx_bolt_maybe_start_prebuild() needs { std.sys.Env, std.sys.Fs, std.sys.P
         .Some(h) => h,
         .None => return,
     }
-    if version.len == 0u64 {
+    if version.len() == 0u64 {
         return
     }
     let key: str = gx_bolt_prebuilt_key(version, hash)
@@ -389,7 +389,7 @@ pub fn gx_bolt_maybe_start_prebuild() needs { std.sys.Env, std.sys.Fs, std.sys.P
         .None => {},
     }
     let bin: str = gx_bolt_sweet_executable(home)
-    if bin.len == 0u64 {
+    if bin.len() == 0u64 {
         return
     }
     let cmd: std.sys.Command = std.sys.command("/bin/sh")

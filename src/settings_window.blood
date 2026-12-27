@@ -400,7 +400,7 @@ priv fn gx_sw_row(field: GxSettingRow, row_ix: u64, s: GxSettings, lang: GxLang,
             }
             let sw_st: ui.StyleId = if on { if row_hover { on_hover_st } else { on_st } } else if row_hover { off_hover_st } else { off_st }
             v.row("sw_switch_${key}", ui.Box { style: sw_st, w: .Fixed { pt: 40.0 }, h: .Fixed { pt: 24.0 }, align: .Center, gap: 0.0, pad: ui.Insets { left: 2.0, top: 2.0, right: 2.0, bottom: 2.0, specified: true } }) { mut v =>
-                let slide: f32 = v.spring("sw_knob_${key}", if on { 1.0 } else { 0.0 }, ui.motion.SNAP)
+                let slide: f32 = v.spring("sw_knob_${key}", if on { 1.0 } else { 0.0 }, motion.SNAP)
                 let left_w: f32 = 16.0 * slide
                 let right_w: f32 = 16.0 - left_w
                 if left_w > 0.0 {
@@ -437,15 +437,6 @@ priv fn gx_sw_card(tab: GxSettingsTab, start: u64, count: u64, s: GxSettings, la
     }
 }
 
-priv fn gx_sw_section(label: str, count: u64, s: GxSettings, lang: GxLang, hov: GxSwHover, t: GxSwTheme, mut v: ui.View<u8>) {
-    // Section label and card are laid out with fixed spacers to match the hit geometry.
-    let lab_st: ui.StyleId = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
-    v.row("sw_section_${label}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
-        v.text("sw_section_label_${label}", label, lab_st)
-    }
-    v.spacer("sw_section_gap_${label}", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
-    gx_sw_card(.General, 0u64, count, s, lang, hov, t, mut v)
-}
 
 /// Owns the Settings window that lives inside the same process as the main window.
 pub struct GxSettingsHost {
@@ -702,8 +693,8 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
             section = gx_text(lang, "Bolt", "Bolt")
             rows.push(GxInfoRow { label: gx_text(lang, "Runtime", "运行时"), value: "Pi-Bolt · sweet-bolt" })
             rows.push(GxInfoRow { label: gx_text(lang, "Status", "状态"), value: if app.bolt_installed { gx_text(lang, "Installed", "已安装") } else { gx_text(lang, "Not found", "未检测到") } })
-            rows.push(GxInfoRow { label: gx_text(lang, "Version", "版本"), value: if app.bolt_version.len > 0u64 { app.bolt_version.clone() } else { "—" } })
-            rows.push(GxInfoRow { label: gx_text(lang, "Executable", "可执行文件"), value: if app.bolt_path.len > 0u64 { app.bolt_path.clone() } else { "—" } })
+            rows.push(GxInfoRow { label: gx_text(lang, "Version", "版本"), value: if app.bolt_version.len() > 0u64 { app.bolt_version.clone() } else { "—" } })
+            rows.push(GxInfoRow { label: gx_text(lang, "Executable", "可执行文件"), value: if app.bolt_path.len() > 0u64 { app.bolt_path.clone() } else { "—" } })
             rows.push(GxInfoRow { label: gx_text(lang, "Harness", "Harness"), value: if app.bolt_harness { gx_text(lang, "Ready", "已就绪") } else { gx_text(lang, "Not found", "未检测到") } })
             note = gx_text(lang, "Only the Bolt runtime is supported. Gexix drives it through a terminal PTY.", "仅支持 Bolt 运行时，Gexix 通过终端 PTY 驱动。")
         }
@@ -742,14 +733,14 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
     let muted: ui.Color = t.muted
     let lab_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
     let note_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
-    if section.len > 0u64 {
+    if section.len() > 0u64 {
         v.row("sw_info_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
             v.text("sw_info_lab_text", section, lab_st)
         }
         v.spacer("sw_info_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
     }
     gx_sw_info_card(gx_sw_key_tab(app.tab), rows, t, mut v)
-    if note.len > 0u64 {
+    if note.len() > 0u64 {
         v.spacer("sw_info_note_gap", .Fill, .Fixed { pt: 12.0 })
         v.row("sw_info_note", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, align: .Center }) { mut v =>
             v.text("sw_info_note_text", note, note_st)

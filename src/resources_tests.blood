@@ -60,7 +60,7 @@ test "tree accounting claims terminal and Sweet trees before Gexix itself" {
         gx_test_proc(104u64, 103u64, 5u64 * mb, 0.1, 0.1, "pi"),
     ]
     let meter: GxResMeter = gx_res_build_meter(mut procs, Vec.new<(u64, f64)>(), 0u64, 100u64)
-    assert !meter.loading && meter.err.len == 0u64
+    assert !meter.loading && meter.err.len() == 0u64
     assert meter.app_procs == 1u64
     assert meter.app_mem == 20u64 * mb
     assert meter.panes.len() == 1u64
@@ -99,7 +99,7 @@ test "async ps sample completes and reports footprint-backed totals" {
             match gx_res_sample_step(mut sample, std.sys.Clock.now()) {
                 .Ready(m) => {
                     assert !m.loading
-                    assert m.err.len == 0u64
+                    assert m.err.len() == 0u64
                     assert m.total_procs >= 1u64
                     assert m.app_procs >= 1u64
                     assert m.app_procs <= m.total_procs

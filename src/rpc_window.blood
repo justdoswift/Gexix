@@ -22,7 +22,7 @@ priv fn gx_rpc_is_exec(path: str) -> bool needs { std.sys.Fs } {
 priv fn gx_rpc_cua_driver_on_path() -> bool needs { std.sys.Env, std.sys.Fs } {
     let path: str = std.sys.Env.var("PATH") ?? ""
     for dir in path.split(":") {
-        if dir.len == 0u64 {
+        if dir.len() == 0u64 {
             continue
         }
         if gx_rpc_is_exec("${dir}/cua-driver") {
@@ -67,7 +67,7 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
         },
     }
     let out: Vec<str> = Vec.new<str>()
-    if dir.len == 0u64 {
+    if dir.len() == 0u64 {
         return out
     }
     for i in 0..names.len() {
@@ -247,13 +247,13 @@ priv fn gx_slot_open(id: u64, program: str, args: Vec<str>, cwd: str) -> (GxRpcS
 
 /// Copies backend session ids reported by get_state back onto their layout leaves.
 priv fn gx_rpc_sync_sessions(mut app: GxRpcApp) {
-    if app.transcript.session_id.len > 0u64 {
+    if app.transcript.session_id.len() > 0u64 {
         let _ = gx_layout_set_session_id(mut app.layout, app.layout.focused, app.transcript.session_id)
     }
     for j in 0..app.behind.len() {
         let id: u64 = app.behind[j].id
         let sid: str = app.behind[j].transcript.session_id.clone()
-        if sid.len > 0u64 {
+        if sid.len() > 0u64 {
             let _ = gx_layout_set_session_id(mut app.layout, id, sid)
         }
     }
@@ -531,13 +531,13 @@ priv fn gx_rpc_launch_args(opts: GxOptions) -> Vec<str> needs { std.sys.Env, std
 
 /// Working directory an RPC pane's child starts in.
 priv fn gx_rpc_cwd(opts: GxOptions) -> str {
-    if opts.cwd.len > 0u64 { opts.cwd.clone() } else { "." }
+    if opts.cwd.len() > 0u64 { opts.cwd.clone() } else { "." }
 }
 
 /// Working directory of the current sidebar selection, falling back to opts.cwd.
 priv fn gx_rpc_active_dir(app: GxRpcApp, opts: GxOptions) -> str {
     let d: str = gx_selected_dir(app.shell)
-    if d.len > 0u64 {
+    if d.len() > 0u64 {
         return d
     }
     gx_rpc_cwd(opts)
@@ -559,7 +559,7 @@ priv fn gx_rpc_session_args(opts: GxOptions, resume: str) -> Vec<str> needs { st
             out.push(a)
         }
     }
-    if resume.len > 0u64 && gx_sweet_session_exists(resume) {
+    if resume.len() > 0u64 && gx_sweet_session_exists(resume) {
         out.push("--session")
         out.push(resume.clone())
     }
@@ -656,7 +656,7 @@ priv fn gx_rpc_selected_text(app: GxRpcApp) -> str {
     let i: u64 = lo.to_u64()
     let end: u64 = hi.to_u64()
     while i <= end && i < app.transcript.messages.len() {
-        if out.len > 0u64 {
+        if out.len() > 0u64 {
             out.push("\n\n")
         }
         let m: GxMessage = app.transcript.messages[i]
@@ -670,15 +670,15 @@ priv fn gx_rpc_selected_text(app: GxRpcApp) -> str {
 /// does not replay history events, so the Blood UI reads the session JSONL
 /// itself; only the last few MB are read so huge sessions stay bounded.
 priv fn gx_load_history(mut t: GxTranscript, resume: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
-    if resume.len == 0u64 {
+    if resume.len() == 0u64 {
         return
     }
     let home: str = std.sys.Env.var("HOME") ?? ""
-    if home.len == 0u64 {
+    if home.len() == 0u64 {
         return
     }
     let path: str = gx_session_path_in(home, resume)
-    if path.len == 0u64 {
+    if path.len() == 0u64 {
         return
     }
     let cmd: std.sys.Command = std.sys.command("/usr/bin/tail")
@@ -825,7 +825,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         let sweet_id: ui.ImageId = gx_sweet_logo_upload(mut sh)
         shell.sweet_icon = if sweet_id.is_none() { .None } else { .Some(sweet_id) }
     }
-    if saved_state.selected_session.len > 0u64 {
+    if saved_state.selected_session.len() > 0u64 {
         let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
     }
     shell.menu_settings = true
@@ -833,22 +833,22 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     shell.pane_style = gx_parse_pane_style(settings.pane_style)
     if shell.panes.len() == 0u64 {
         let picked: str = gx_selected_title(shell)
-        let pane_title: str = if picked.len > 0u64 { picked } else { opts.title.clone() }
+        let pane_title: str = if picked.len() > 0u64 { picked } else { opts.title.clone() }
         let pane: GxPane = GxPane { title: pane_title }
         shell.panes.push(pane)
     }
     let program: str = gx_rpc_program(opts.program)
     let startup_resume: str = gx_selected_resume(shell)
     let startup_dir: str = gx_selected_dir(shell)
-    let cwd: str = if startup_dir.len > 0u64 { startup_dir } else { gx_rpc_cwd(opts) }
+    let cwd: str = if startup_dir.len() > 0u64 { startup_dir } else { gx_rpc_cwd(opts) }
     if shell.panes.len() == 0u64 {
-        let pane_title: str = if startup_resume.len > 0u64 { gx_selected_title(shell) } else { opts.title.clone() }
+        let pane_title: str = if startup_resume.len() > 0u64 { gx_selected_title(shell) } else { opts.title.clone() }
         shell.panes.push(GxPane { title: pane_title, path: cwd.clone(), branch: gx_git_branch(cwd) })
     } else {
-        if shell.panes[0u64].path.len == 0u64 {
+        if shell.panes[0u64].path.len() == 0u64 {
             shell.panes[0u64].path = cwd.clone()
         }
-        if shell.panes[0u64].branch.len == 0u64 {
+        if shell.panes[0u64].branch.len() == 0u64 {
             shell.panes[0u64].branch = gx_git_branch(cwd)
         }
     }
@@ -903,7 +903,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                     let node_ix: u64 = gx_layout_node_index(restored, id)
                     let leaf_resume: str = if node_ix != GX_PANE_NO_NODE { restored.nodes[node_ix].session_id.clone() } else { "" }
-                    let leaf_cwd: str = if node_ix != GX_PANE_NO_NODE && restored.nodes[node_ix].cwd.len > 0u64 { restored.nodes[node_ix].cwd } else { cwd }
+                    let leaf_cwd: str = if node_ix != GX_PANE_NO_NODE && restored.nodes[node_ix].cwd.len() > 0u64 { restored.nodes[node_ix].cwd } else { cwd }
                     let (slots_next, opened) = gx_slots_open(move slots, id, gx_rpc_program(opts.program), gx_rpc_session_args(opts, leaf_resume), leaf_cwd)
                     slots = slots_next
                     if !opened {
@@ -928,7 +928,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     let fnix: u64 = gx_layout_node_index(restored, restored.focused)
                     let fr: str = if fnix != GX_PANE_NO_NODE { restored.nodes[fnix].session_id.clone() } else { "" }
                     app.layout = restored
-                    if fr.len > 0u64 {
+                    if fr.len() > 0u64 {
                         app.transcript = GxTranscript {}
                         gx_load_history(mut app.transcript, fr)
                     }
@@ -963,7 +963,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let cursor_y: f32 = 0.0
     let settings_host: GxSettingsHost = if headless { gx_settings_host_headless() } else { gx_settings_host_new() }
 
-    if opts.prompt.len > 0u64 {
+    if opts.prompt.len() > 0u64 {
         app.transcript.push_user(opts.prompt.clone())
         let line: str = gx_encode_prompt(opts.prompt)
         let (slots_next, _sent) = gx_slots_send(move slots, app.layout.focused, line, mut app)
@@ -1166,7 +1166,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     let title_c: str = gx_selected_title(app.shell)
                                     let resume_c: str = gx_selected_resume(app.shell)
                                     let sel_dir_c: str = gx_selected_dir(app.shell)
-                                    let sel_cwd_c: str = if sel_dir_c.len > 0u64 { sel_dir_c } else { gx_rpc_cwd(opts) }
+                                    let sel_cwd_c: str = if sel_dir_c.len() > 0u64 { sel_dir_c } else { gx_rpc_cwd(opts) }
                                     let status_c: str = gx_text(app.shell.lang, "session opened", "会话已打开")
                                     let (slots_next_c, switched_c) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume_c, cwd: sel_cwd_c, title: title_c, status: status_c })
                                     slots = slots_next_c
@@ -1215,7 +1215,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         .Row { index } => {
                             let entry: GxDrawerEntry = app.drawer.entries[index].clone()
                             let dir_c: str = app.drawer.dir.clone()
-                            let path_c: str = if dir_c.len > 0u64 { "${dir_c}/${entry.name}" } else { entry.name.clone() }
+                            let path_c: str = if dir_c.len() > 0u64 { "${dir_c}/${entry.name}" } else { entry.name.clone() }
                             app.context.add(gx_text(app.shell.lang, "Open", "打开"), .OpenDrawerEntry, "", 0u64, 0u64, index)
                             app.context.add(gx_text(app.shell.lang, "Copy path", "复制路径"), .CopyText, path_c, 0u64, 0u64, 0u64)
                             app.context.add(gx_text(app.shell.lang, "Refresh", "刷新"), .RefreshDrawer, "", 0u64, 0u64, 0u64)
@@ -1303,7 +1303,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             gx_shell_clear_selection(mut app.shell)
                             gx_rpc_remember(mut app, "")
                             app.show_settings = false
-                            let dir_i: str = if index < app.shell.groups.len() && app.shell.groups[index].dir.len > 0u64 { app.shell.groups[index].dir.clone() } else { gx_rpc_active_dir(app, opts) }
+                            let dir_i: str = if index < app.shell.groups.len() && app.shell.groups[index].dir.len() > 0u64 { app.shell.groups[index].dir.clone() } else { gx_rpc_active_dir(app, opts) }
                             let title: str = gx_text(app.shell.lang, "New session", "新会话")
                             let status: str = gx_text(app.shell.lang, "new session", "新会话")
                             let (slots_next_g, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: dir_i, title: title, status: status })
@@ -1355,7 +1355,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         .NewSession => {
                             app.shell.menu_open = false
                             let picked_dir: str = gx_pick_project_folder(app.shell.lang)
-                            if picked_dir.len > 0u64 {
+                            if picked_dir.len() > 0u64 {
                                 gx_add_custom_project(picked_dir)
                                 let title: str = gx_text(app.shell.lang, "New session", "新会话")
                                 let status: str = gx_text(app.shell.lang, "new session", "新会话")
@@ -1411,7 +1411,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             let title: str = gx_selected_title(app.shell)
                             let resume: str = gx_selected_resume(app.shell)
                             let sel_dir: str = gx_selected_dir(app.shell)
-                            let sel_cwd: str = if sel_dir.len > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
+                            let sel_cwd: str = if sel_dir.len() > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
                             let status: str = gx_text(app.shell.lang, "session opened", "会话已打开")
                             let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume, cwd: sel_cwd, title: title, status: status })
                             slots = slots_next
@@ -1684,7 +1684,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             let title: str = gx_selected_title(app.shell)
                             let resume: str = gx_selected_resume(app.shell)
                             let sel_dir: str = gx_selected_dir(app.shell)
-                            let sel_cwd: str = if sel_dir.len > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
+                            let sel_cwd: str = if sel_dir.len() > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
                             let status: str = gx_text(app.shell.lang, "session opened", "会话已打开")
                             let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume, cwd: sel_cwd, title: title, status: status })
                             slots = slots_next
@@ -1712,7 +1712,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let title: str = gx_selected_title(app.shell)
                                 let resume: str = gx_selected_resume(app.shell)
                                 let sel_dir: str = gx_selected_dir(app.shell)
-                                let sel_cwd: str = if sel_dir.len > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
+                                let sel_cwd: str = if sel_dir.len() > 0u64 { sel_dir } else { gx_rpc_cwd(opts) }
                                 let status: str = gx_text(app.shell.lang, "session opened", "会话已打开")
                                 let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: resume, cwd: sel_cwd, title: title, status: status })
                                 slots = slots_next
@@ -1822,7 +1822,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             }
             if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 99i32 {
                 let text: str = gx_rpc_selected_text(app)
-                if text.len > 0u64 {
+                if text.len() > 0u64 {
                     let _ = sh.clipboard_write(text)
                     app.status = gx_text(app.shell.lang, "copied", "已复制")
                 }
@@ -2174,7 +2174,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             // so the host's composition buffer does not pile up.
             if ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT {
                 let ime: str = gx_ime_text(sh, ev.kind, mut ime_buf)
-                if ev.kind == ui.engine.EV_COMMIT && ime.len > 0u64 {
+                if ev.kind == ui.engine.EV_COMMIT && ime.len() > 0u64 {
                     app.composer.insert(ime)
                     dirty = true
                 }

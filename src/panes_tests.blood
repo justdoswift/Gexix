@@ -149,12 +149,12 @@ test "a point hits the pane under it and misses the gap" {
     let l: GxLayout = gx_layout_single("a")
     let _ = gx_layout_split(mut l, .Row)
     // 1000 wide: left 0..496, gap 496..504, right 504..1000.
-    assert gx_layout_hit(l, 1000.0, 600.0, 10.0, 10.0) is Option.Some(1u64)
-    assert gx_layout_hit(l, 1000.0, 600.0, 600.0, 10.0) is Option.Some(2u64)
-    assert gx_layout_hit(l, 1000.0, 600.0, 500.0, 10.0) is Option.None
-    assert gx_layout_hit(l, 1000.0, 600.0, 1000.0, 10.0) is Option.None
+    assert gx_layout_hit(l, 1000.0, 600.0, 10.0, 10.0) is .Some(1u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 600.0, 10.0) is .Some(2u64)
+    assert gx_layout_hit(l, 1000.0, 600.0, 500.0, 10.0) is .None
+    assert gx_layout_hit(l, 1000.0, 600.0, 1000.0, 10.0) is .None
     let nan: f32 = 0.0 / 0.0
-    assert gx_layout_hit(l, 1000.0, 600.0, nan, 10.0) is Option.None
+    assert gx_layout_hit(l, 1000.0, 600.0, nan, 10.0) is .None
 }
 
 test "a pane's title and session can be updated" {
@@ -209,14 +209,14 @@ test "the divider sits in the gap between the two children" {
 
 test "a single pane or a zoomed split has no divider" {
     let one: GxLayout = gx_layout_single("solo")
-    assert gx_layout_divider_rect(one, 1000.0, 600.0) is Option.None
+    assert gx_layout_divider_rect(one, 1000.0, 600.0) is .None
     assert !gx_layout_divider_hit(one, 1000.0, 600.0, 500.0, 300.0, 4.0)
-    assert gx_layout_drag_ratio(one, 1000.0, 600.0, 500.0, 300.0) is Option.None
+    assert gx_layout_drag_ratio(one, 1000.0, 600.0, 500.0, 300.0) is .None
     assert !gx_layout_set_ratio(mut one, 0.3)
     let z: GxLayout = gx_layout_single("a")
     let _ = gx_layout_split(mut z, .Row)
     let _ = gx_layout_toggle_zoom(mut z)
-    assert gx_layout_divider_rect(z, 1000.0, 600.0) is Option.None
+    assert gx_layout_divider_rect(z, 1000.0, 600.0) is .None
     assert !gx_layout_set_ratio(mut z, 0.3)
 }
 
@@ -256,7 +256,7 @@ test "dragging the divider sets the ratio and clamps at both ends" {
     let quarter: f32 = gx_layout_drag_ratio(c, 1000.0, 600.0, 10.0, 148.0) ?? 0.0
     assert quarter == 0.25
     let nan: f32 = 0.0 / 0.0
-    assert gx_layout_drag_ratio(l, 1000.0, 600.0, nan, 0.0) is Option.None
+    assert gx_layout_drag_ratio(l, 1000.0, 600.0, nan, 0.0) is .None
 }
 
 test "setting the ratio redraws the cards at the new share" {
@@ -308,7 +308,7 @@ test "a snapshot of a single pane is one leaf node with its title" {
     assert s.focused == s.root
     assert !s.zoomed
     // One pane is nothing to rebuild on launch.
-    assert gx_layout_restore(s) is Option.None
+    assert gx_layout_restore(s) is .None
 }
 
 test "a snapshot round-trips through restore with every field intact" {
@@ -355,7 +355,7 @@ test "a snapshot round-trips through restore with every field intact" {
 
 test "restoring an unsplit layout yields nothing to rebuild" {
     let s: GxSavedLayout = GxSavedLayout.defaults()
-    assert gx_layout_restore(s) is Option.None
+    assert gx_layout_restore(s) is .None
 }
 
 test "dropping a title bar on the other pane's right moves it to the right slot" {
@@ -447,10 +447,10 @@ test "the drop zone is the nearest edge within 30 percent, else the center" {
         .None => assert false,
     }
     // Points outside the pane and unknown ids give no zone.
-    assert gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 100.0, 300.0) is Option.None
-    assert gx_layout_drop_zone(l, 1000.0, 600.0, 9u64, 750.0, 300.0) is Option.None
+    assert gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, 100.0, 300.0) is .None
+    assert gx_layout_drop_zone(l, 1000.0, 600.0, 9u64, 750.0, 300.0) is .None
     let nan: f32 = 0.0 / 0.0
-    assert gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, nan, 300.0) is Option.None
+    assert gx_layout_drop_zone(l, 1000.0, 600.0, 2u64, nan, 300.0) is .None
 }
 
 test "drop hints name the zone for the status line" {
@@ -532,8 +532,8 @@ test "every split in a three-pane tree has its own divider" {
         .None => assert false,
     }
     // Away from both gaps there is nothing to grab.
-    assert gx_layout_divider_at(l, 1000.0, 600.0, 100.0, 600.0, 4.0) is Option.None
-    assert gx_layout_divider_at(l, 1000.0, 600.0, 300.0, 100.0, 4.0) is Option.None
+    assert gx_layout_divider_at(l, 1000.0, 600.0, 100.0, 600.0, 4.0) is .None
+    assert gx_layout_divider_at(l, 1000.0, 600.0, 300.0, 100.0, 4.0) is .None
 }
 
 test "dragging a nested divider moves only that split's children" {

@@ -5,7 +5,7 @@ namespace gexix
 /// The folder's last path component, which names a project with no label.
 pub fn gx_base_name(dir: str) -> str {
     let path: str = dir.trim()
-    let end: u64 = path.len
+    let end: u64 = path.len()
     while end > 0u64 && path.byte(end - 1u64) == 47u8 {
         end -= 1u64
     }
@@ -107,7 +107,7 @@ priv fn gx_first_pane_command(c: std.json.Cursor, depth: u64) -> str fails { std
                         let next: Option<std.json.Cursor> = cur.next_elem()?
                         match next {
                             .Some(part) => {
-                                if out.len > 0u64 {
+                                if out.len() > 0u64 {
                                     out.push(" ")
                                 }
                                 out.push(part.as_str()?)
@@ -128,7 +128,7 @@ priv fn gx_first_pane_command(c: std.json.Cursor, depth: u64) -> str fails { std
 priv fn gx_unquote(raw: str) -> str {
     let s: str = raw.trim().clone()
     let a: u64 = 0u64
-    let b: u64 = s.len
+    let b: u64 = s.len()
     while a < b && (s.byte(a) == 39u8 || s.byte(a) == 34u8 || s.byte(a) == 96u8) {
         a += 1u64
     }
@@ -147,13 +147,13 @@ pub fn gx_resume_from_command(command: str) -> str {
         let part: str = parts[i].trim().clone()
         if part == "--session" && i + 1u64 < parts.len() {
             let id: str = gx_unquote(parts[i + 1u64].clone())
-            if id.len > 0u64 {
+            if id.len() > 0u64 {
                 return id
             }
         }
         if part.starts_with("--session=") {
-            let id: str = gx_unquote(part[10u64..part.len].clone())
-            if id.len > 0u64 {
+            let id: str = gx_unquote(part[10u64..part.len()].clone())
+            if id.len() > 0u64 {
                 return id
             }
         }
@@ -167,16 +167,16 @@ priv fn gx_agent_word_char(b: u8) -> bool {
 }
 
 priv fn gx_agent_has_word(command: str, word: str) -> bool {
-    let wl: u64 = word.len
-    if wl == 0u64 || command.len < wl {
+    let wl: u64 = word.len()
+    if wl == 0u64 || command.len() < wl {
         return false
     }
     let i: u64 = 0u64
-    while i + wl <= command.len {
+    while i + wl <= command.len() {
         if command[i..i + wl] == word {
             let before_ok: bool = i == 0u64 || !gx_agent_word_char(command.byte(i - 1u64))
             let after_idx: u64 = i + wl
-            let after_ok: bool = after_idx >= command.len || (!gx_agent_word_char(command.byte(after_idx)) && command.byte(after_idx) != 45u8)
+            let after_ok: bool = after_idx >= command.len() || (!gx_agent_word_char(command.byte(after_idx)) && command.byte(after_idx) != 45u8)
             if before_ok && after_ok {
                 return true
             }
@@ -188,7 +188,7 @@ priv fn gx_agent_has_word(command: str, word: str) -> bool {
 
 /// Agent kind named by a saved pane command; empty for a plain shell/terminal.
 pub fn gx_agent_from_command(command: str) -> str {
-    if command.len == 0u64 {
+    if command.len() == 0u64 {
         return ""
     }
     if gx_agent_has_word(command, "sweet-bolt") { return "sweet-bolt" }
@@ -237,12 +237,12 @@ priv fn gx_first_pane_agent(c: std.json.Cursor, depth: u64) -> str fails { std.j
             }
             let ak: str = p.opt_str("agentKind")? ?? ""
             let trimmed: str = ak.trim()
-            if trimmed.len > 0u64 && gx_agent_known(trimmed) {
+            if trimmed.len() > 0u64 && gx_agent_known(trimmed) {
                 return trimmed.clone()
             }
             let cmd: str = gx_first_pane_command(c, depth)?
             let detected: str = gx_agent_from_command(cmd)
-            if detected.len > 0u64 {
+            if detected.len() > 0u64 {
                 return detected
             }
             ""
@@ -263,9 +263,9 @@ priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: st
     let root: Option<std.json.Cursor> = c.opt_field("root")?
     match root {
         .Some(r) => {
-            if title.len == 0u64 {
+            if title.len() == 0u64 {
                 let pane_label: str = gx_first_pane_label(r, 0u64)?
-                if pane_label.len > 0u64 {
+                if pane_label.len() > 0u64 {
                     title = pane_label
                 }
             }
@@ -273,13 +273,13 @@ priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: st
             resume = gx_resume_from_command(command)
             agent = gx_first_pane_agent(r, 0u64)?
             let pane_dir: str = gx_first_pane_dir(r, 0u64)?
-            if pane_dir.len > 0u64 {
+            if pane_dir.len() > 0u64 {
                 dir = pane_dir
             }
         }
         .None => {},
     }
-    if title.len == 0u64 {
+    if title.len() == 0u64 {
         title = fallback_title.clone()
     }
     GxSideRow { selected: id == selected_id, id: id, title: title, resume: resume, dir: dir, agent: agent }
@@ -293,7 +293,7 @@ priv fn gx_read_project(c: std.json.Cursor, selected_id: str, force_rows: bool) 
 {
     let dir: str = c.opt_str("dir")? ?? ""
     let label: str = c.opt_str("label")? ?? ""
-    let heading: str = if label.len > 0u64 { label } else { gx_base_name(dir) }
+    let heading: str = if label.len() > 0u64 { label } else { gx_base_name(dir) }
     let collapsed: bool = c.opt_bool("collapsed")? ?? false
     let group: GxSideGroup = GxSideGroup { title: heading.clone(), dir: dir.clone(), collapsed: collapsed }
     if collapsed && !force_rows {

@@ -91,18 +91,6 @@ pub const GX_RES_FOOTER_H: f32 = 44.0
 pub const GX_RES_RECLAIM_W: f32 = 24.0
 pub const GX_RES_LIVE_W: f32 = 26.0
 
-priv fn gx_resource_body_h(m: GxResMeter) -> f32 {
-    if m.loading {
-        return 36.0
-    }
-    if m.err.len > 0u64 {
-        return 58.0
-    }
-    let h: f32 = 56.0 + 22.0 + 34.0 + 32.0
-    let pane_h: f32 = if m.panes.len() == 0u64 { 28.0 } else { m.panes.len().to_f32() * 29.0 }
-    let sweet_h: f32 = if m.sweet_panes.len() == 0u64 { 0.0 } else { 32.0 + m.sweet_panes.len().to_f32() * 29.0 }
-    h + pane_h + sweet_h
-}
 
 pub fn gx_resource_reclaim_rect(m: GxResMeter, view_w: f32, view_h: f32) -> GxSearchRect {
     let r: GxSearchRect = gx_resource_panel_rect(view_w, view_h)
@@ -113,7 +101,7 @@ pub fn gx_resource_reclaim_rect(m: GxResMeter, view_w: f32, view_h: f32) -> GxSe
 }
 
 pub fn gx_resource_reclaim_hit(m: GxResMeter, x: f32, y: f32, view_w: f32, view_h: f32) -> bool {
-    if m.loading || m.err.len > 0u64 {
+    if m.loading || m.err.len() > 0u64 {
         return false
     }
     let r: GxSearchRect = gx_resource_reclaim_rect(m, view_w, view_h)
@@ -149,9 +137,6 @@ pub fn gx_format_cpu(cpu: f32) -> str {
     "${gx_res_fmt_1(cpu)}%"
 }
 
-pub fn gx_format_count(n: u64) -> str {
-    std.text.show<u64>(n)
-}
 
 priv fn gx_u64_has(v: Vec<u64>, x: u64) -> bool {
     for i in 0..v.len() {
@@ -164,7 +149,7 @@ priv fn gx_u64_has(v: Vec<u64>, x: u64) -> bool {
 
 priv fn gx_parse_u64(s: str) -> u64 {
     let out: u64 = 0u64
-    for i in 0..s.len {
+    for i in 0..s.len() {
         let b: u8 = s.byte(i)
         if b >= 48u8 && b <= 57u8 {
             out = out * 10u64 + (b - 48u8).to_u64()
@@ -180,7 +165,7 @@ priv fn gx_parse_f32(s: str) -> f32 {
     let frac: u64 = 0u64
     let scale: f32 = 1.0
     let seen_dot: bool = false
-    for i in 0..s.len {
+    for i in 0..s.len() {
         let b: u8 = s.byte(i)
         if b == 46u8 {
             seen_dot = true
@@ -203,7 +188,7 @@ priv fn gx_parse_f64(s: str) -> f64 {
     let frac: u64 = 0u64
     let scale: f64 = 1.0
     let seen_dot: bool = false
-    for i in 0..s.len {
+    for i in 0..s.len() {
         let b: u8 = s.byte(i)
         if b == 46u8 {
             seen_dot = true
@@ -223,17 +208,17 @@ priv fn gx_parse_f64(s: str) -> f64 {
 priv fn gx_parse_cpu_time(s: str) -> f64 {
     let body: str = s.clone()
     let days: f64 = 0.0
-    for i in 0..body.len {
+    for i in 0..body.len() {
         if body.byte(i) == 45u8 {
             days = gx_parse_f64(body[0u64..i])
-            body = body[i + 1u64..body.len].clone()
+            body = body[i + 1u64..body.len()].clone()
             break
         }
     }
     let vals: Vec<f64> = Vec.new<f64>()
     let start: u64 = 0u64
-    for i in 0..body.len + 1u64 {
-        if i == body.len || body.byte(i) == 58u8 {
+    for i in 0..body.len() + 1u64 {
+        if i == body.len() || body.byte(i) == 58u8 {
             if i > start {
                 vals.push(gx_parse_f64(body[start..i]))
             }
@@ -251,7 +236,7 @@ priv fn gx_parse_cpu_time(s: str) -> f64 {
 }
 
 priv fn gx_res_base_name(args: str) -> str {
-    let n: u64 = args.len
+    let n: u64 = args.len()
     let start: u64 = 0u64
     while start < n && (args.byte(start) == 32u8 || args.byte(start) == 9u8) {
         start += 1u64
@@ -279,7 +264,7 @@ priv fn gx_res_base_name(args: str) -> str {
 }
 
 priv fn gx_next_token(s: str, from: u64) -> (u64, u64) {
-    let n: u64 = s.len
+    let n: u64 = s.len()
     let a: u64 = from
     while a < n && (s.byte(a) == 32u8 || s.byte(a) == 9u8) {
         a += 1u64
@@ -295,7 +280,7 @@ pub fn gx_parse_ps_output(raw: str) -> Vec<GxResProc> {
     let out: Vec<GxResProc> = Vec.new<GxResProc>()
     for line in std.text.split_views(raw, "\n") {
         let line_start: u64 = 0u64
-        let line_end: u64 = line.len
+        let line_end: u64 = line.len()
         while line_start < line_end && (line.byte(line_start) == 32u8 || line.byte(line_start) == 9u8 || line.byte(line_start) == 13u8) {
             line_start += 1u64
         }
@@ -356,7 +341,7 @@ pub fn gx_parse_ps_output(raw: str) -> Vec<GxResProc> {
 
 priv fn gx_res_kernel_of(args: str) -> str {
     let found: str = ""
-    let n: u64 = args.len
+    let n: u64 = args.len()
     let pos: u64 = 0u64
     while pos < n {
         let (a, b) = gx_next_token(args, pos)
@@ -369,7 +354,7 @@ priv fn gx_res_kernel_of(args: str) -> str {
             return "pig"
         }
         if base == "pi" || base == "pi.mjs" || base == "pi.js" || tok.contains("pi-coding-agent") {
-            if found.len == 0u64 {
+            if found.len() == 0u64 {
                 found = "pi"
             }
         }
@@ -428,11 +413,11 @@ priv fn gx_res_collect_tree(procs: Vec<GxResProc>, root: u64, mut claimed: Vec<u
                 let k: str = gx_res_kernel_of(procs[i].args)
                 if k == "pig" {
                     kernel = "pig"
-                } else if k == "pi" && kernel.len == 0u64 {
+                } else if k == "pi" && kernel.len() == 0u64 {
                     kernel = "pi"
                 }
                 let ag: str = gx_res_agent_of(procs[i].args, k)
-                if agent.len == 0u64 && ag.len > 0u64 {
+                if agent.len() == 0u64 && ag.len() > 0u64 {
                     agent = ag
                 }
             }
@@ -527,7 +512,7 @@ pub fn gx_res_build_meter(mut procs: Vec<GxResProc>, prev_cpu: Vec<(u64, f64)>, 
             }
             let args: str = procs[i].args.clone()
             let base: str = gx_res_base_name(args)
-            let title: str = if base.len > 0u64 { base.clone() } else { "进程" }
+            let title: str = if base.len() > 0u64 { base.clone() } else { "进程" }
             let detail: str = "PID ${child_pid} · ${sub.procs} 个进程"
             let row: GxResRow = GxResRow {
                 title: title,
@@ -726,12 +711,12 @@ priv fn gx_res_metric(key: str, value: str, ratio: f32, cw: f32, color: ui.Color
 }
 
 priv fn gx_res_agent_text(agent: str) -> str {
-    if agent.len > 0u64 { agent.clone() } else { "—" }
+    if agent.len() > 0u64 { agent.clone() } else { "—" }
 }
 
 /// Draws the resource usage popover under the sidebar gauge button.
 pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lang: GxLang, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
-    let t: f32 = v.spring("res_panel_open", if open { 1.0 } else { 0.0 }, ui.motion.SETTLE)
+    let t: f32 = v.spring("res_panel_open", if open { 1.0 } else { 0.0 }, motion.SETTLE)
     if !open && t <= 0.001 {
         return
     }
@@ -790,7 +775,7 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
                     }
                     v.text("res_title", gx_text(lang, "Resource usage", "资源占用"), title_st)
                     v.spacer("res_header_fill", .Fill, .Fixed { pt: 1.0 })
-                    if !m.loading && m.err.len == 0u64 {
+                    if !m.loading && m.err.len() == 0u64 {
                         let reclaim_bg: ui.StyleId = v.style(ui.Style { bg: .Some(colors.hover), radius: 7.0 })
                         v.row("res_reclaim_btn", ui.Box { style: reclaim_bg, w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
                             v.system_symbol("res_reclaim_icon", "arrow.clockwise", 13.0, 12.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: colors.muted })
@@ -804,7 +789,7 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
                     v.row("res_loading_row", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, align: .Center, pad: pad15 }) { mut v =>
                         v.text("res_loading", gx_text(lang, "Sampling…", "采样中…"), muted_st)
                     }
-                } else if m.err.len > 0u64 {
+                } else if m.err.len() > 0u64 {
                     v.col("res_err_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 15.0, top: 0.0, right: 15.0, bottom: 14.0, specified: true } }) { mut v =>
                         v.text("res_err_title", gx_text(lang, "Could not read process usage", "无法读取进程占用"), row_st)
                         v.text("res_err", m.err, muted_st)

@@ -170,7 +170,7 @@ test "tool results are capped in memory" {
     }
     let line: str = "{\"type\":\"tool_execution_end\",\"toolCallId\":\"c1\",\"toolName\":\"bash\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"${big}\"}]},\"isError\":false}"
     let _ = gx_feed(mut t, line, NO_INDEX) ?? NO_INDEX
-    assert t.tools[0u64].result.len <= GX_TOOL_RESULT_MAX_CHARS + 4u64
+    assert t.tools[0u64].result.len() <= GX_TOOL_RESULT_MAX_CHARS + 4u64
 }
 
 test "transcript trim drops oldest messages and shifts tool anchors" {

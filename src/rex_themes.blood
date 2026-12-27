@@ -1188,7 +1188,7 @@ pub fn gx_rex_theme_names(dark: bool) -> Vec<str> {
 }
 
 pub fn gx_theme_valid(name: str, dark: bool) -> bool {
-    if name.len == 0u64 {
+    if name.len() == 0u64 {
         return true
     }
     match gx_rex_theme_for(name) {
@@ -1229,7 +1229,7 @@ pub fn gx_active_theme_name(s: GxSettings, light: bool) -> str {
 }
 
 pub fn gx_theme_display_name(name: str, lang: GxLang) -> str {
-    if name.len == 0u64 {
+    if name.len() == 0u64 {
         return gx_text(lang, "Default", "默认")
     }
     name.clone()
