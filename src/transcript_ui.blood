@@ -54,6 +54,8 @@ pub struct GxRpcApp {
     pub context: GxContextMenu = GxContextMenu {},
     /// Right-hand Files/Changes drawer.
     pub drawer: GxDrawer = GxDrawer {},
+    /// Last desktop notification timestamp, for 10s throttling.
+    pub notify_at_ns: u64 = 0u64,
     /// Resource usage popover: open flag and last sample time.
     pub res_open: bool = false,
     pub res: GxResMeter = GxResMeter {},

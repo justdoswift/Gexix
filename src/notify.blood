@@ -1,0 +1,59 @@
+/// Desktop notifications for agent events, and the Settings test banner.
+/// Uses macOS's osascript display notification so no extra helper is needed.
+namespace gexix
+
+pub const GX_NOTIFY_THROTTLE_NS: u64 = 10_000_000_000u64
+
+priv fn gx_notify_spawn(title: str, subtitle: str, body: str) needs { std.sys.Process } {
+    let t: str = if title.len > 0u64 { title.clone() } else { "Gexix" }
+    let s: str = if subtitle.len > 0u64 { subtitle.clone() } else { "Gexix" }
+    let b: str = if body.len > 0u64 { body.clone() } else { t.clone() }
+    let cmd: std.sys.Command = std.sys.command("/bin/sh")
+    cmd.args.push("-c")
+    cmd.args.push("/usr/bin/osascript -e 'on run argv' -e 'display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)' -e 'end run' \"$1\" \"$2\" \"$3\" >/dev/null 2>&1 &")
+    cmd.args.push("sh")
+    cmd.args.push(t)
+    cmd.args.push(s)
+    cmd.args.push(b)
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    let child: std.sys.IoChild = match move spawned {
+        .Ok(c) => c,
+        .Err(_) => return,
+    }
+    let _ = try {
+        std.sys.IoChild.wait_within(mut child, 2_000_000_000u64)?
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    std.sys.IoChild.abort(move child)
+}
+
+/// Title shown on a notification for a Gexi event kind.
+pub fn gx_notify_event_title(kind: str, lang: GxLang) -> str {
+    if kind == "turn.end" {
+        return gx_text(lang, "Turn finished", "本轮完成")
+    }
+    if kind == "needs-input" {
+        return gx_text(lang, "Needs your approval", "需要你确认")
+    }
+    gx_text(lang, "Agent", "代理")
+}
+
+/// Sends a desktop banner for an agent event (turn finished / waiting input).
+pub fn gx_notify_event(kind: str, subtitle: str, body: str, lang: GxLang) needs { std.sys.Process } {
+    let title: str = gx_notify_event_title(kind, lang)
+    gx_notify_spawn(title, subtitle, body)
+}
+
+/// Sends the Settings "Test notification" banner.
+pub fn gx_notify_test(lang: GxLang) needs { std.sys.Process } {
+    gx_notify_spawn(
+        gx_text(lang, "Test notification", "测试通知"),
+        gx_text(lang, "Gexix", "Gexix"),
+        gx_text(lang, "If this banner shows up, agent events can reach you.", "如果你看到这条横幅，说明代理事件可以送达。"),
+    )
+}

@@ -315,7 +315,25 @@ priv fn gx_slots_send(move slots: Vec<GxRpcSlot>, id: u64, line: str, mut app: G
 /// Drains every channel into the transcript of the pane it serves: the focused
 /// pane's transcript is the app's own, the others live in `behind`. Returns the
 /// updated list, whether any transcript grew, and whether any turn is open.
-priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxRpcSlot>, bool, bool) needs { std.sys.Process, std.os.Libc } {
+priv fn gx_rpc_notify_finished(mut app: GxRpcApp, sid: u64) needs { std.sys.Process, std.sys.Clock } {
+    if !app.settings.desktop_notifications {
+        return
+    }
+    let now_ns: u64 = std.sys.Clock.now()
+    if now_ns < app.notify_at_ns + GX_NOTIFY_THROTTLE_NS {
+        return
+    }
+    app.notify_at_ns = now_ns
+    let _ = sid
+    let title: str = if app.shell.panes.len() > 0u64 {
+        app.shell.panes[0u64].title.clone()
+    } else {
+        "Gexix"
+    }
+    gx_notify_event("turn.end", title, title, app.shell.lang)
+}
+
+priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxRpcSlot>, bool, bool) needs { std.sys.Process, std.os.Libc, std.sys.Clock } {
     let out: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
     let n: u64 = slots.len()
     let changed: bool = false
@@ -325,8 +343,12 @@ priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxR
         if ok {
             let sid: u64 = slot.id
             if sid == app.layout.focused {
+                let was_open: bool = slot.open_ix != NO_INDEX
                 let before: u64 = app.transcript.messages.len() + app.transcript.tools.len()
                 let (next, _ix) = gx_slot_poll(move slot, mut app.transcript)
+                if was_open && next.open_ix == NO_INDEX {
+                    gx_rpc_notify_finished(mut app, sid)
+                }
                 if next.open_ix != NO_INDEX {
                     streaming = true
                 }
@@ -337,8 +359,12 @@ priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxR
             } else {
                 let j: u64 = gx_behind_index(app, sid)
                 if j < app.behind.len() {
+                    let was_open: bool = slot.open_ix != NO_INDEX
                     let before: u64 = app.behind[j].transcript.messages.len() + app.behind[j].transcript.tools.len()
                     let (next, _ix) = gx_slot_poll(move slot, mut app.behind[j].transcript)
+                    if was_open && next.open_ix == NO_INDEX {
+                        gx_rpc_notify_finished(mut app, sid)
+                    }
                     if next.open_ix != NO_INDEX {
                         streaming = true
                     }
@@ -1218,10 +1244,6 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 app.res = GxResMeter {}
                                 app.res_at_ns = 0u64
                             }
-                            dirty = true
-                        }
-                        .Remote => {
-                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Remote control", "远程控制"), now_ns)
                             dirty = true
                         }
                         .Settings => {

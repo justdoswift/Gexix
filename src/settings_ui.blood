@@ -14,6 +14,8 @@ pub enum GxSettingRow {
     ThemeLight,
     ThemeDark,
     Language,
+    DesktopNotifications,
+    NotificationsTest,
 }
 
 /// Height of one settings row in points.
@@ -66,6 +68,8 @@ pub fn gx_setting_label(row: GxSettingRow, lang: GxLang) -> str {
         .ThemeLight => gx_text(lang, "Light theme", "浅色主题"),
         .ThemeDark => gx_text(lang, "Dark theme", "深色主题"),
         .Language => gx_text(lang, "Language", "语言"),
+        .DesktopNotifications => gx_text(lang, "Desktop notifications", "桌面通知"),
+        .NotificationsTest => gx_text(lang, "Test notification", "测试通知"),
     }
 }
 
@@ -89,6 +93,8 @@ pub fn gx_setting_value(s: GxSettings, row: GxSettingRow) -> str {
         .ThemeLight => gx_theme_display_name(s.theme_light, lang),
         .ThemeDark => gx_theme_display_name(s.theme_dark, lang),
         .Language => gx_locale_label(s.locale, lang),
+        .DesktopNotifications => if s.desktop_notifications { gx_text(lang, "On", "开") } else { gx_text(lang, "Off", "关") },
+        .NotificationsTest => gx_text(lang, "Send test", "发送测试"),
     }
 }
 
@@ -133,6 +139,8 @@ pub fn gx_setting_apply(move s: GxSettings, row: GxSettingRow) -> GxSettings {
         .ThemeLight => out.theme_light = gx_theme_cycle(out.theme_light, false, 1i64),
         .ThemeDark => out.theme_dark = gx_theme_cycle(out.theme_dark, true, 1i64),
         .Language => out.locale = gx_next_locale(out.locale),
+        .DesktopNotifications => out.desktop_notifications = !out.desktop_notifications,
+        .NotificationsTest => {},
     }
     out
 }
@@ -210,7 +218,6 @@ pub enum GxSettingsTab {
     Agent,
     Themes,
     Notifications,
-    Remote,
     Permissions,
     Keyboard,
     Worktrees,
@@ -225,7 +232,7 @@ pub const GX_SET_TAB_TOP: f32 = 38.0
 pub const GX_SET_TAB_H: f32 = 32.0
 pub const GX_SET_TAB_GAP: f32 = 1.0
 pub const GX_SET_TAB_PAD: f32 = 8.0
-pub const GX_SET_TAB_COUNT: u64 = 11u64
+pub const GX_SET_TAB_COUNT: u64 = 10u64
 pub const GX_SET_FORM_PAD_X: f32 = 22.0
 pub const GX_SET_FORM_PAD_TOP: f32 = 28.0
 pub const GX_SET_FORM_PAD_BOTTOM: f32 = 20.0
@@ -255,11 +262,10 @@ pub fn gx_settings_tab_at(index: u64) -> GxSettingsTab {
         2u64 => .Agent,
         3u64 => .Themes,
         4u64 => .Notifications,
-        5u64 => .Remote,
-        6u64 => .Permissions,
-        7u64 => .Keyboard,
-        8u64 => .Worktrees,
-        9u64 => .Archive,
+        5u64 => .Permissions,
+        6u64 => .Keyboard,
+        7u64 => .Worktrees,
+        8u64 => .Archive,
         _ => .Advanced,
     }
 }
@@ -271,12 +277,11 @@ pub fn gx_settings_tab_index(tab: GxSettingsTab) -> u64 {
         .Agent => 2u64,
         .Themes => 3u64,
         .Notifications => 4u64,
-        .Remote => 5u64,
-        .Permissions => 6u64,
-        .Keyboard => 7u64,
-        .Worktrees => 8u64,
-        .Archive => 9u64,
-        .Advanced => 10u64,
+        .Permissions => 5u64,
+        .Keyboard => 6u64,
+        .Worktrees => 7u64,
+        .Archive => 8u64,
+        .Advanced => 9u64,
     }
 }
 
@@ -287,7 +292,6 @@ pub fn gx_settings_tab_label(tab: GxSettingsTab, lang: GxLang) -> str {
         .Agent => "Agent",
         .Themes => gx_text(lang, "Themes", "主题"),
         .Notifications => gx_text(lang, "Notifications", "通知"),
-        .Remote => gx_text(lang, "Remote", "远程"),
         .Permissions => gx_text(lang, "Permissions", "权限"),
         .Keyboard => gx_text(lang, "Keyboard", "键盘"),
         .Worktrees => gx_text(lang, "Worktrees", "工作树"),
@@ -303,7 +307,6 @@ pub fn gx_settings_tab_icon(tab: GxSettingsTab) -> str {
         .Agent => "leaf",
         .Themes => "paintpalette",
         .Notifications => "bell",
-        .Remote => "display",
         .Permissions => "lock",
         .Keyboard => "keyboard",
         .Worktrees => "arrow.triangle.branch",
@@ -353,6 +356,11 @@ pub fn gx_settings_tab_field(tab: GxSettingsTab, index: u64) -> Option<GxSetting
             3u64 => .Some(.ThemeDark),
             _ => .None,
         },
+        .Notifications => match index {
+            0u64 => .Some(.DesktopNotifications),
+            1u64 => .Some(.NotificationsTest),
+            _ => .None,
+        },
         .Advanced => match index {
             0u64 => .Some(.FontSize),
             _ => .None,
@@ -384,6 +392,11 @@ pub fn gx_settings_row_rect(tab: GxSettingsTab, index: u64, view_w: f32, view_h:
                 let y: f32 = base + GX_SET_ROW_H + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP
                 .Some(GxSearchRect { x: x, y: y, w: w, h: GX_SET_ROW_H })
             }
+            _ => .None,
+        },
+        .Notifications => match index {
+            0u64 => .Some(GxSearchRect { x: x, y: base, w: w, h: GX_SET_ROW_H }),
+            1u64 => .Some(GxSearchRect { x: x, y: base + GX_SET_ROW_H, w: w, h: GX_SET_ROW_H }),
             _ => .None,
         },
         .Advanced => match index {

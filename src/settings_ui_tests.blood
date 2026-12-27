@@ -135,3 +135,20 @@ test "a window click maps through the page offset" {
     let title: f32 = 20.0 - gx_setting_page_offset_y()
     assert gx_setting_hit(title, GX_SETTING_TOP, GX_SETTING_ROW_H, 6u64) is .None
 }
+
+
+test "desktop notifications default on, toggle off/on, and notification page rows map" {
+    let s: GxSettings = GxSettings.defaults()
+    assert s.desktop_notifications
+    assert gx_setting_value(s, .DesktopNotifications) == "开"
+    s = gx_setting_apply(move s, .DesktopNotifications)
+    assert !s.desktop_notifications
+    assert gx_setting_value(s, .DesktopNotifications) == "关"
+    s = gx_setting_apply(move s, .DesktopNotifications)
+    assert s.desktop_notifications
+    assert gx_settings_tab_at(4u64) is GxSettingsTab.Notifications
+    assert gx_settings_tab_field(.Notifications, 0u64) == .Some(GxSettingRow.DesktopNotifications)
+    assert gx_settings_tab_field(.Notifications, 1u64) == .Some(GxSettingRow.NotificationsTest)
+    assert gx_setting_label(.NotificationsTest, .Zh) == "测试通知"
+    assert gx_setting_value(GxSettings { locale: "en" }, .NotificationsTest) == "Send test"
+}

@@ -158,6 +158,8 @@ struct GxApp {
     hover_pane: u64 = 0u64,
     /// Titlebar action under the pointer (0 none, 1 split row, 2 split col, 3 close).
     hover_title_btn: u8 = 0u8,
+    /// Last desktop notification timestamp, for 10s throttling.
+    notify_at_ns: u64 = 0u64,
 }
 
 /// Grid size of pane `id` inside a layout tree for the current window/sidebar/style.
@@ -837,7 +839,7 @@ priv fn gx_dispatch(
     mut app: GxApp,
     mut acts: Vec<ui.terminal.PaneAction>,
     now_ns: u64,
-) needs { pty.PtySys, std.os.Libc, ui.WindowHost } {
+) needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Process } {
     if acts.len() == 0u64 {
         return
     }
@@ -858,7 +860,15 @@ priv fn gx_dispatch(
                 }
             }
             .CopyText(text) => { let _ = sh.clipboard_write(text) }
-            .Bell => { let _ = sh.haptic(ui.HAPTIC_GENERIC) }
+            .Bell => {
+                let _ = sh.haptic(ui.HAPTIC_GENERIC)
+                if app.settings.desktop_notifications && now_ns >= app.notify_at_ns + GX_NOTIFY_THROTTLE_NS {
+                    app.notify_at_ns = now_ns
+                    let title: str = gx_selected_title(app.shell)
+                    let body: str = if title.len > 0u64 { title.clone() } else { "Gexix" }
+                    gx_notify_event("turn.end", body, body, app.shell.lang)
+                }
+            }
             .TitleChanged(raw) => { let _ = sh.set_title(raw) }
             .RequestPaste => {
                 match sh.clipboard_read() {
@@ -1056,7 +1066,7 @@ priv fn gx_term_dispatch_slots(
     mut app: GxApp,
     mut acts: Vec<ui.terminal.PaneAction>,
     now_ns: u64,
-) -> Vec<GxTermSlot> needs { pty.PtySys, std.os.Libc, ui.WindowHost } {
+) -> Vec<GxTermSlot> needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Process } {
     if acts.len() == 0u64 {
         return slots
     }
@@ -1141,7 +1151,15 @@ priv fn gx_term_dispatch_slots(
                 slots = out
             }
             .CopyText(text) => { let _ = sh.clipboard_write(text) }
-            .Bell => { let _ = sh.haptic(ui.HAPTIC_GENERIC) }
+            .Bell => {
+                let _ = sh.haptic(ui.HAPTIC_GENERIC)
+                if app.settings.desktop_notifications && now_ns >= app.notify_at_ns + GX_NOTIFY_THROTTLE_NS {
+                    app.notify_at_ns = now_ns
+                    let title: str = gx_selected_title(app.shell)
+                    let body: str = if title.len > 0u64 { title.clone() } else { "Gexix" }
+                    gx_notify_event("turn.end", body, body, app.shell.lang)
+                }
+            }
             .TitleChanged(raw) => { let _ = sh.set_title(raw) }
             .RequestPaste => {
                 match sh.clipboard_read() {
@@ -1241,7 +1259,7 @@ priv fn gx_term_reflow(
     metrics: ui.terminal.CellMetrics,
     effective_pt: f32,
     now_ns: u64,
-) -> (Vec<GxTermSlot>, vt.GridSize) needs { pty.PtySys, std.os.Libc, ui.WindowHost } {
+) -> (Vec<GxTermSlot>, vt.GridSize) needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Process } {
     let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
     let canvas_w: f32 = app.view_w - side_w - GX_CANVAS_INSET_X
     let canvas_h: f32 = app.view_h - GX_CANVAS_INSET_Y
@@ -2232,10 +2250,6 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             }
                             scene.invalidate()
                         }
-                        .Remote => {
-                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Remote control", "远程控制"), now_ns)
-                            scene.invalidate()
-                        }
                         .Settings => {
                             app.shell.menu_open = false
                             app.show_stats = false
@@ -2803,7 +2817,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
 
 /// Runs Sweet offscreen, paints one frame, and writes it as a PNG.
 pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process }
 {
     let settings: GxSettings = gx_load_settings(gx_settings_path())
     let light: bool = gx_effective_light(opts.light, settings.appearance)

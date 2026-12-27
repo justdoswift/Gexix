@@ -39,6 +39,8 @@ priv fn gx_sw_field_ord(f: GxSettingRow) -> i64 {
         .ThemeLight => 7i64,
         .ThemeDark => 8i64,
         .Language => 6i64,
+        .DesktopNotifications => 9i64,
+        .NotificationsTest => 10i64,
     }
 }
 
@@ -233,6 +235,8 @@ priv fn gx_sw_key(row: GxSettingRow) -> str {
         .ThemeLight => "theme_light",
         .ThemeDark => "theme_dark",
         .Language => "language",
+        .DesktopNotifications => "desktop_notifications",
+        .NotificationsTest => "notifications_test",
     }
 }
 
@@ -381,11 +385,18 @@ priv fn gx_sw_row(field: GxSettingRow, row_ix: u64, s: GxSettings, lang: GxLang,
                 v.text("sw_lang_text", gx_setting_value(s, field), val_st)
                 v.system_symbol("sw_lang_chevron", "chevron.up.chevron.down", 12.0, 10.0, ui.FACE_REGULAR, ui.IconTint.Color { color: muted })
             }
+        } else if field == .NotificationsTest {
+            let send_bg: ui.StyleId = v.style(ui.Style { bg: .Some(if row_hover { t.btn_hover_bg } else { t.track }), radius: 8.0, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true } })
+            let send_txt: ui.StyleId = v.style(ui.Style { color: .Some(if row_hover { text } else { muted }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+            v.row("sw_notify_test_btn", ui.Box { style: send_bg, w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                v.text("sw_notify_test_label", gx_setting_value(s, field), send_txt)
+            }
         } else {
             let on: bool = match field {
                 .Sidebar => !s.sidebar_collapsed,
                 .Animations => s.animations,
                 .LiquidGlass => s.liquid_glass,
+                .DesktopNotifications => s.desktop_notifications,
                 _ => false,
             }
             let sw_st: ui.StyleId = if on { if row_hover { on_hover_st } else { on_st } } else if row_hover { off_hover_st } else { off_st }
@@ -552,15 +563,20 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                     h.dirty = true
                 }
                 .Row { field } => {
-                    h.app.settings = gx_setting_apply(move h.app.settings, field)
-                    let _ = gx_save_settings(path, h.app.settings)
-                    let light: bool = gx_effective_light(false, h.app.settings.appearance)
-                    let active_theme: str = gx_active_theme_name(h.app.settings, light)
-                    let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
-                    let _ = h.win.set_glass(gx_glass_knobs_theme(hc, h.app.settings.liquid_glass))
-                    h.scene.prefer(gx_motion_for(h.app.settings.animations))
-                    h.dirty = true
-                    h.changed = true
+                    if field == .NotificationsTest {
+                        gx_notify_test(gx_lang_for(h.app.settings.locale))
+                        h.dirty = true
+                    } else {
+                        h.app.settings = gx_setting_apply(move h.app.settings, field)
+                        let _ = gx_save_settings(path, h.app.settings)
+                        let light: bool = gx_effective_light(false, h.app.settings.appearance)
+                        let active_theme: str = gx_active_theme_name(h.app.settings, light)
+                        let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
+                        let _ = h.win.set_glass(gx_glass_knobs_theme(hc, h.app.settings.liquid_glass))
+                        h.scene.prefer(gx_motion_for(h.app.settings.animations))
+                        h.dirty = true
+                        h.changed = true
+                    }
                 }
                 .Select { field, value } => {
                     h.app.settings = gx_setting_select(move h.app.settings, field, value)
@@ -725,18 +741,7 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
             rows.push(GxInfoRow { label: gx_text(lang, "Harness", "Harness"), value: if app.bolt_harness { gx_text(lang, "Ready", "已就绪") } else { gx_text(lang, "Not found", "未检测到") } })
             note = gx_text(lang, "Only the Bolt runtime is supported. Gexix drives it through a terminal PTY.", "仅支持 Bolt 运行时，Gexix 通过终端 PTY 驱动。")
         }
-        .Notifications => {
-            section = gx_text(lang, "Delivery", "通知方式")
-            rows.push(GxInfoRow { label: gx_text(lang, "In-app notices", "应用内提示"), value: gx_text(lang, "Enabled", "已启用") })
-            rows.push(GxInfoRow { label: gx_text(lang, "Desktop notifications", "系统通知"), value: gx_text(lang, "Not supported yet", "暂未支持") })
-            note = gx_text(lang, "Actions report back through the bottom notice bar.", "操作反馈通过底部提示条呈现。")
-        }
-        .Remote => {
-            section = gx_text(lang, "Access", "访问")
-            rows.push(GxInfoRow { label: gx_text(lang, "Local sessions", "本地会话"), value: gx_text(lang, "Enabled", "已启用") })
-            rows.push(GxInfoRow { label: gx_text(lang, "Remote control", "远程控制"), value: gx_text(lang, "Not supported yet", "暂未支持") })
-            note = gx_text(lang, "Sessions currently run on this Mac only.", "当前版本仅在本机运行会话。")
-        }
+        .Notifications => {}
         .Permissions => {
             section = gx_text(lang, "Granted", "已授予能力")
             rows.push(GxInfoRow { label: gx_text(lang, "File access", "文件读写"), value: gx_text(lang, "Settings & state", "配置与状态") })
@@ -793,7 +798,6 @@ priv fn gx_sw_key_tab(tab: GxSettingsTab) -> str {
         .Agent => "agent",
         .Themes => "themes",
         .Notifications => "notifications",
-        .Remote => "remote",
         .Permissions => "permissions",
         .Keyboard => "keyboard",
         .Worktrees => "worktrees",
@@ -909,6 +913,15 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
                     gx_sw_theme_section(0u64, false, app.settings, lang, sw_t, hover_hit, light, app.theme_page_light, mut v)
                     v.spacer("sw_th_space3", .Fill, .Fixed { pt: GX_SET_SECTION_SPACE })
                     gx_sw_theme_section(1u64, true, app.settings, lang, sw_t, hover_hit, light, app.theme_page_dark, mut v)
+                } else if app.tab == .Notifications {
+                    let lab_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
+                    v.row("sw_not_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_not_lab_text", gx_text(lang, "Notifications", "通知"), lab_st)
+                    }
+                    v.spacer("sw_not_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    gx_sw_card(.Notifications, 0u64, 2u64, app.settings, lang, shov, sw_t, mut v)
+                    v.spacer("sw_not_note_gap", .Fill, .Fixed { pt: 12.0 })
+                    v.text("sw_not_note", gx_text(lang, "Banners appear when an agent finishes a turn or waits for approval.", "代理完成一轮或等待确认时显示系统横幅。"), lab_st)
                 } else if app.tab == .Advanced {
                     v.row("sw_adv_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
                         v.text("sw_adv_lab_text", gx_text(lang, "Terminal", "终端"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))

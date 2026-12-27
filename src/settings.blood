@@ -45,6 +45,8 @@ pub struct GxSettings {
     pub theme_light: str = ""
     /// Rex dark theme name ("" keeps the built-in dark palette).
     pub theme_dark: str = ""
+    /// Whether agent completion / input-wait events send desktop banners.
+    pub desktop_notifications: bool = true
 }
 
 /// The settings a fresh install starts with.
@@ -60,6 +62,7 @@ pub fn GxSettings.defaults() -> GxSettings {
         liquid_glass: true,
         theme_light: "",
         theme_dark: "",
+        desktop_notifications: true,
     }
 }
 
@@ -128,6 +131,7 @@ pub fn GxSettings.healed(move s: GxSettings) -> GxSettings {
         liquid_glass: s.liquid_glass,
         theme_light: s.theme_light.clone(),
         theme_dark: s.theme_dark.clone(),
+        desktop_notifications: s.desktop_notifications,
     }
     match gx_parse_appearance(s.appearance) {
         .Light => out.appearance = "light",

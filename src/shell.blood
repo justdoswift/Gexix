@@ -173,9 +173,8 @@ pub enum GxSideHit {
     GroupMenu { index: u64 },
     GroupClose { index: u64 },
     Session { group: u64, row: u64 },
-    /// Footer icons: remote control at the left, settings at the right.
+    /// Footer icons: usage stats at the left, settings at the right.
     Stats,
-    Remote,
     Settings,
 }
 
@@ -253,9 +252,6 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
             let gear_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
             if x >= gear_left && x < gear_left + GX_SIDE_BTN_W {
                 return .Settings
-            }
-            if x >= GX_SIDE_BTN_RIGHT && x < GX_SIDE_BTN_RIGHT + GX_SIDE_BTN_W {
-                return .Remote
             }
             return .None
         }
@@ -457,7 +453,6 @@ priv fn gx_side_pressed(press_hit: GxSideHit, mark: u32) -> bool {
         .Stats => mark == 1u32,
         .Search => mark == 2u32,
         .NewSession => mark == 3u32,
-        .Remote => mark == 11u32,
         .Settings => mark == 12u32,
         _ => false,
     }
@@ -469,7 +464,6 @@ priv fn gx_side_hovered(hover_hit: GxSideHit, mark: u32) -> bool {
         .Stats => mark == 1u32,
         .Search => mark == 2u32,
         .NewSession => mark == 3u32,
-        .Remote => mark == 11u32,
         .Settings => mark == 12u32,
         _ => false,
     }
@@ -828,7 +822,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
             justify: .SpaceBetween,
             pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
         }) { mut v =>
-            gx_draw_side_icon(11u32, "display", c, c.muted, gx_side_hovered(hover_hit, 11u32), gx_side_pressed(press_hit, 11u32), mut v)
+            v.spacer("sidebar_footer_spacer", .Fill, .Fixed { pt: 1.0 })
             gx_draw_side_icon(12u32, "gearshape", c, c.muted, gx_side_hovered(hover_hit, 12u32), gx_side_pressed(press_hit, 12u32), mut v)
         }
         v.spacer("sidebar_footer_bottom", .Fill, .Fixed { pt: GX_SIDE_FOOTER_BOTTOM })
@@ -1447,7 +1441,6 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         .NewSession => gx_text(shell.lang, "New session", "新建会话"),
         .ToggleMenu => gx_text(shell.lang, "Menu", "菜单"),
         .Stats => gx_text(shell.lang, "Stats", "统计"),
-        .Remote => gx_text(shell.lang, "Remote control", "远程控制"),
         .Settings => gx_text(shell.lang, "Settings (⌘,)", "设置 (⌘,)"),
         .Menu { item } => gx_sidebar_menu_label(item, shell.lang),
         .GroupPlus { .. } => gx_text(shell.lang, "New session", "新建会话"),
@@ -1506,10 +1499,6 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
             let search_left: f32 = plus_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
             let left: f32 = search_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
             .Some(ui.Rect { x: left, y: btn_top, w: GX_SIDE_BTN_W, h: GX_SIDE_BTN_H })
-        }
-        .Remote => {
-            let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
-            .Some(ui.Rect { x: GX_SIDE_BTN_RIGHT, y: footer_top, w: GX_SIDE_BTN_W, h: GX_SIDE_FOOTER_H })
         }
         .Settings => {
             let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
