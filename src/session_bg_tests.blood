@@ -1,0 +1,32 @@
+/// Background session retention when switching sidebar sessions.
+namespace gexix
+
+test "a busy session parks in the background instead of closing its channel" {
+    provide { std.sys.SystemProcess, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc } {
+        let empty: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+        let args: Vec<str> = Vec.new<str>()
+        let (slots1, ok) = gx_slots_open(move empty, 1u64, "/bin/cat", args, "/tmp")
+        assert ok
+        let app: GxRpcApp = GxRpcApp {}
+        app.layout = gx_layout_single("test")
+        app.transcript.session_id = "sess-a"
+        let (slots2, sent) = gx_slots_send(move slots1, 1u64, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", mut app)
+        assert sent
+        let slots3: Vec<GxRpcSlot> = slots2
+        let busy: bool = false
+        for _ in 0..20 {
+            let (next, _changed, _streaming) = gx_slots_poll(move slots3, mut app)
+            slots3 = next
+            if gx_slots_busy(slots3) {
+                busy = true
+                break
+            }
+        }
+        assert busy
+        let kept: Vec<GxRpcSlot> = gx_rpc_park_current(move slots3, mut app)
+        assert kept.len() == 1u64
+        assert gx_slots_busy(kept)
+        assert gx_bg_index(app, "sess-a") < app.behind.len()
+        gx_slots_release(move kept)
+    }
+}

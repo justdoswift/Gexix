@@ -1,0 +1,46 @@
+/// Clipboard path parsing and attachment tests.
+namespace gexix
+
+test "pasted file paths become attachments only when every line is a file" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-paste") ?? {
+            assert false
+            return
+        }
+        let home: str = dir.path()
+        let file: str = "${home}/note.txt"
+        let wrote: Result<(), std.sys.IoError> = try {
+            std.sys.write_text(file, "hi")?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let ok: bool = match move wrote {
+            .Ok(_) => true,
+            .Err(_) => false,
+        }
+        if ok {
+            let one: Vec<str> = gx_pasted_paths(file)
+            assert one.len() == 1u64
+            assert (one.get(0u64) ?? "") == file
+            let mixed: Vec<str> = gx_pasted_paths("${file}\njust some text")
+            assert mixed.len() == 0u64
+            let dir_path: Vec<str> = gx_pasted_paths(home)
+            assert dir_path.len() == 0u64
+            let c: GxComposer = GxComposer {}
+            for i in 0..one.len() {
+                assert c.add_attachment(one[i].clone())
+            }
+            assert c.attachments.len() == 1u64
+            assert c.attachments[0u64].name == "note.txt"
+        }
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+        assert ok
+    }
+}

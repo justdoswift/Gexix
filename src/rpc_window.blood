@@ -710,8 +710,104 @@ priv fn gx_load_history(mut t: GxTranscript, resume: str) needs { std.sys.Env, s
     gx_load_history_text(mut t, out.stdout)
 }
 
+/// Synthetic pane id base for sessions parked in the background.
+priv const gx_BG_ID_BASE: u64 = 1u64 << 48u64
+
+priv fn gx_slot_reid(move s: GxRpcSlot, new_id: u64) -> GxRpcSlot {
+    let ix: u64 = s.open_ix
+    match move s.rpc {
+        .Some(live) => GxRpcSlot { id: new_id, rpc: .Some(move live), open_ix: ix },
+        .None => GxRpcSlot { id: new_id, rpc: .None, open_ix: ix },
+    }
+}
+
+/// Removes the slot for pane `id` without closing it.
+priv fn gx_slots_take_id(move slots: Vec<GxRpcSlot>, id: u64) -> (Vec<GxRpcSlot>, GxRpcSlot, bool) needs { std.sys.Process } {
+    let out: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+    let taken: GxRpcSlot = GxRpcSlot {}
+    let found: bool = false
+    let n: u64 = slots.len()
+    for _ in 0..n {
+        let (slot, ok) = gx_slots_pop(mut slots)
+        if ok {
+            if slot.id == id && !found {
+                let old: GxRpcSlot = std.mem.replace(mut taken, move slot)
+                gx_slot_close(move old)
+                found = true
+            } else {
+                out.push_linear(move slot)
+            }
+        } else {
+            gx_slot_close(move slot)
+        }
+    }
+    gx_slots_release(move slots)
+    (out, taken, found)
+}
+
+priv fn gx_slots_busy_for(slots: Vec<GxRpcSlot>, id: u64) -> bool {
+    for i in 0..slots.len() {
+        if slots[i].id == id && slots[i].open_ix != NO_INDEX {
+            return true
+        }
+    }
+    false
+}
+
+priv fn gx_rpc_current_key(app: GxRpcApp) -> str {
+    if app.transcript.session_id.len() > 0u64 {
+        return app.transcript.session_id.clone()
+    }
+    let ix: u64 = gx_layout_node_index(app.layout, app.layout.focused)
+    if ix != GX_PANE_NO_NODE {
+        return app.layout.nodes[ix].session_id.clone()
+    }
+    ""
+}
+
+priv fn gx_bg_index(app: GxRpcApp, key: str) -> u64 {
+    if key.len() == 0u64 {
+        return app.behind.len()
+    }
+    for j in 0..app.behind.len() {
+        if app.behind[j].id >= gx_BG_ID_BASE && app.behind[j].transcript.session_id == key {
+            return j
+        }
+    }
+    app.behind.len()
+}
+
+/// Removes the focused pane's slot; if its turn is still running, parks the
+/// slot and transcript in `app.behind` under a synthetic pane id so polling
+/// continues instead of closing the RPC child and cancelling the turn.
+priv fn gx_rpc_park_current(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> Vec<GxRpcSlot> needs { std.sys.Process } {
+    let focused: u64 = app.layout.focused
+    let key: str = gx_rpc_current_key(app)
+    let busy: bool = gx_slots_busy_for(slots, focused)
+    let (next, taken, found) = gx_slots_take_id(move slots, focused)
+    if !found {
+        gx_slot_close(move taken)
+        return next
+    }
+    if busy && key.len() > 0u64 {
+        let bg_id: u64 = gx_BG_ID_BASE + app.bg_seq
+        app.bg_seq += 1u64
+        let parked: GxRpcSlot = gx_slot_reid(move taken, bg_id)
+        next.push_linear(move parked)
+        let old_t: GxTranscript = std.mem.replace(mut app.transcript, GxTranscript {})
+        let old_c: GxComposer = std.mem.replace(mut app.composer, GxComposer {})
+        let old_s: str = app.status.clone()
+        app.behind.push(GxBehindPane { id: bg_id, transcript: old_t, composer: old_c, status: old_s })
+        next
+    } else {
+        gx_slot_close(move taken)
+        next
+    }
+}
+
 /// Replaces one pane's RPC channel with a fresh child (or resumed session),
-/// clears its UI state on success, and updates its pane title.
+/// clears its UI state on success, and updates its pane title. A still-running
+/// previous session is parked in the background instead of being killed.
 priv fn gx_rpc_switch_to(
     move slots: Vec<GxRpcSlot>,
     mut app: GxRpcApp,
@@ -721,15 +817,29 @@ priv fn gx_rpc_switch_to(
     let focused: u64 = app.layout.focused
     let program: str = gx_rpc_program(opts.program)
     let args: Vec<str> = gx_rpc_session_args(opts, spec.resume)
-    let (next, ok) = gx_slots_swap(move slots, focused, program, args, spec.cwd)
-    if ok {
-        app.transcript.messages.clear()
-        app.transcript.tools.clear()
-        app.transcript.checklist.clear()
-        app.transcript.session_id = ""
+    let bi: u64 = gx_bg_index(app, spec.resume)
+    if bi < app.behind.len() {
+        let placeholder: GxBehindPane = GxBehindPane { id: 0u64 }
+        let incoming: GxBehindPane = std.mem.replace(mut app.behind[bi], placeholder)
+        gx_behind_remove(mut app, 0u64)
+        let bg_id: u64 = incoming.id
+        let next: Vec<GxRpcSlot> = gx_rpc_park_current(move slots, mut app)
+        let (out, bg_slot, found_slot) = gx_slots_take_id(move next, bg_id)
+        if found_slot {
+            let restored: GxRpcSlot = gx_slot_reid(move bg_slot, focused)
+            out.push_linear(move restored)
+        } else {
+            gx_slot_close(move bg_slot)
+            let (fresh, ok) = gx_slot_open(focused, program, args, spec.cwd)
+            if !ok {
+                gx_slot_close(move fresh)
+                return (out, false)
+            }
+            out.push_linear(move fresh)
+        }
+        app.transcript = incoming.transcript
+        app.composer = incoming.composer
         app.transcript.rev += 1u64
-        app.composer.clear()
-        gx_load_history(mut app.transcript, spec.resume)
         let _ = gx_layout_set_pane_context(mut app.layout, focused, spec.title, spec.resume, spec.cwd)
         app.status = spec.status.clone()
         if app.shell.panes.len() == 0u64 {
@@ -741,8 +851,34 @@ priv fn gx_rpc_switch_to(
         if app.drawer.open {
             gx_drawer_refresh(mut app.drawer, spec.cwd, app.shell.lang)
         }
+        return (out, true)
     }
-    (next, ok)
+    let (fresh, ok) = gx_slot_open(focused, program, args, spec.cwd)
+    if !ok {
+        gx_slot_close(move fresh)
+        return (slots, false)
+    }
+    let next: Vec<GxRpcSlot> = gx_rpc_park_current(move slots, mut app)
+    next.push_linear(move fresh)
+    app.transcript.messages.clear()
+    app.transcript.tools.clear()
+    app.transcript.checklist.clear()
+    app.transcript.session_id = ""
+    app.transcript.rev += 1u64
+    app.composer.clear()
+    gx_load_history(mut app.transcript, spec.resume)
+    let _ = gx_layout_set_pane_context(mut app.layout, focused, spec.title, spec.resume, spec.cwd)
+    app.status = spec.status.clone()
+    if app.shell.panes.len() == 0u64 {
+        app.shell.panes.push(GxPane { title: spec.title.clone(), path: spec.cwd.clone(), branch: gx_git_branch(spec.cwd) })
+    } else {
+        app.shell.panes[0u64].path = spec.cwd.clone()
+        app.shell.panes[0u64].branch = gx_git_branch(spec.cwd)
+    }
+    if app.drawer.open {
+        gx_drawer_refresh(mut app.drawer, spec.cwd, app.shell.lang)
+    }
+    (next, true)
 }
 
 /// Feeds every complete line the RPC channel has ready into `t`.
@@ -2197,12 +2333,13 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 continue
             }
             if ev.kind == ui.engine.EV_KEY && cmd && ev.a == 118i32 {
-                match sh.clipboard_read() {
-                    .Some(clip) => {
-                        app.composer.insert(clip)
-                        dirty = true
-                    }
-                    .None => {},
+                let paste_kind: u8 = gx_paste_clipboard_into(mut app.composer, sh.clipboard_read())
+                if paste_kind == 2u8 {
+                    app.status = gx_text(app.shell.lang, "attached", "已附加")
+                    dirty = true
+                } else if paste_kind == 1u8 {
+                    app.status = gx_text(app.shell.lang, "pasted", "已粘贴")
+                    dirty = true
                 }
                 continue
             }

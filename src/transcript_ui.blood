@@ -29,6 +29,8 @@ pub struct GxRpcApp {
     pub layout: GxLayout = GxLayout {},
     /// Conversations of every pane that is not the focused one, keyed by leaf id.
     pub behind: Vec<GxBehindPane> = Vec.new<GxBehindPane>(),
+    /// Next synthetic id for a background session parked by switching sessions.
+    pub bg_seq: u64 = 1u64,
     /// Canvas size in points (window minus sidebar and gutters) for pane rects.
     pub canvas_w: f32 = 0.0,
     pub canvas_h: f32 = 0.0,

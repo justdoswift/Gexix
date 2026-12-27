@@ -1,0 +1,173 @@
+/// System clipboard helpers for the RPC composer: files, pasted paths and images.
+namespace gexix
+
+priv fn gx_clip_run(script: str) -> str needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/osascript")
+    cmd.args.push("-l")
+    cmd.args.push("JavaScript")
+    cmd.args.push("-e")
+    cmd.args.push(script.clone())
+    let res: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run(cmd)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.sys.Nonzero { .. } => .None,
+    }
+    match move res {
+        .Some(out) => out.stdout.trim().clone(),
+        .None => "",
+    }
+}
+
+priv fn gx_path_is_file(path: str) -> bool needs { std.sys.Fs } {
+    let st: Option<std.sys.Stat> = try {
+        .Some(std.sys.Fs.stat(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match st {
+        .Some(s) => s.kind is std.sys.FileKind.File,
+        .None => false,
+    }
+}
+
+/// File URLs currently on the macOS pasteboard (Finder Copy, etc.).
+pub fn gx_clipboard_file_paths() -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
+    let script: str = "ObjC.import('AppKit'); var pb = $.NSPasteboard.generalPasteboard; var arr = pb.readObjectsForClassesOptions($([$.NSURL]), $({})); var out = []; if (arr) { for (var i = 0; i < arr.count; i++) { var u = ObjC.unwrap(arr.objectAtIndex(i)); if (u && u.isFileURL) { out.push(ObjC.unwrap(u.path)); } } } out.join(String.fromCharCode(10))"
+    let raw: str = gx_clip_run(script)
+    let out: Vec<str> = Vec.new<str>()
+    if raw.len() == 0u64 {
+        return out
+    }
+    for line in raw.lines() {
+        let p: str = line.trim().clone()
+        if p.len() > 0u64 && gx_path_is_file(p) {
+            out.push(p)
+        }
+    }
+    out
+}
+
+/// Parses pasted text when every non-empty line names an existing file.
+pub fn gx_pasted_paths(text: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<str> = Vec.new<str>()
+    for raw_line in text.lines() {
+        let line: str = raw_line.trim().clone()
+        if line.len() == 0u64 {
+            continue
+        }
+        let p: str = line
+        if p.starts_with("file://") {
+            p = p[7u64..p.len()].clone()
+        }
+        if p.len() >= 2u64 {
+            let first: u8 = p.byte(0u64)
+            let last: u8 = p.byte(p.len() - 1u64)
+            if (first == 39u8 && last == 39u8) || (first == 34u8 && last == 34u8) {
+                p = p[1u64..p.len() - 1u64].clone()
+            }
+        }
+        if p.starts_with("~/") {
+            match std.sys.Env.var("HOME") {
+                .Some(home) => {
+                    p = "${home}${p[1u64..p.len()]}"
+                }
+                .None => return Vec.new<str>(),
+            }
+        }
+        if !p.starts_with("/") || !gx_path_is_file(p) {
+            return Vec.new<str>()
+        }
+        out.push(p)
+    }
+    out
+}
+
+/// Writes the clipboard image (PNG, converting TIFF if needed) to `path`.
+pub fn gx_clipboard_png_to(path: str) -> bool needs { std.sys.Process } {
+    let quoted: str = std.json.encode<str>(path)
+    let script: str = "ObjC.import('AppKit'); var pb = $.NSPasteboard.generalPasteboard; var d = pb.dataForType($.NSPasteboardTypePNG); if (!d) { var t = pb.dataForType($.NSPasteboardTypeTIFF); if (t) { var rep = $.NSBitmapImageRep.imageRepWithData(t); if (rep) { d = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({})); } } } if (!d) { 'none' } else { d.writeToFileAtomically(${quoted}, true) ? 'ok' : 'fail' }"
+    gx_clip_run(script) == "ok"
+}
+
+priv fn gx_clip_remove_if(path: str) needs { std.sys.Fs } {
+    let r: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.remove(path)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    let _ = r
+}
+
+/// Saves a pasted clipboard image under Gexix's attachments folder.
+pub fn gx_save_clipboard_png() -> Option<str>
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let home: str = match std.sys.Env.var("HOME") {
+        .Some(h) => h,
+        .None => return .None,
+    }
+    let dir: str = "${home}/Library/Application Support/Gexix/attachments"
+    let made: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.make_dir_all(dir)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    match move made {
+        .Ok(_) => {},
+        .Err(_) => return .None,
+    }
+    let ts: std.time.Timestamp = std.sys.Clock.wall()
+    let ms: u64 = if ts.ns > 0i64 { ts.ns.to_u64() / 1_000_000u64 } else { 0u64 }
+    let path: str = "${dir}/paste-${ms}.png"
+    if gx_clipboard_png_to(path) && gx_path_is_file(path) {
+        return .Some(path)
+    }
+    gx_clip_remove_if(path)
+    .None
+}
+
+/// Pastes clipboard content into the composer: files/URLs become attachments,
+/// pasted file paths become attachments, images become attachments, else text.
+/// Returns 0 nothing, 1 text inserted, 2 attachments added.
+pub fn gx_paste_clipboard_into(mut c: GxComposer, clip_text: Option<str>) -> u8
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock }
+{
+    let files: Vec<str> = gx_clipboard_file_paths()
+    let added_files: bool = false
+    for i in 0..files.len() {
+        if c.add_attachment(files[i].clone()) {
+            added_files = true
+        }
+    }
+    if added_files {
+        return 2u8
+    }
+    match clip_text.clone() {
+        .Some(text) => {
+            let paths: Vec<str> = gx_pasted_paths(text)
+            if paths.len() > 0u64 {
+                for i in 0..paths.len() {
+                    let _ = c.add_attachment(paths[i].clone())
+                }
+                return 2u8
+            }
+            if text.len() > 0u64 {
+                c.insert(text)
+                return 1u8
+            }
+        }
+        .None => {},
+    }
+    match gx_save_clipboard_png() {
+        .Some(path) => {
+            if c.add_attachment(path) {
+                return 2u8
+            }
+        }
+        .None => {},
+    }
+    0u8
+}
