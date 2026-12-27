@@ -37,11 +37,11 @@ test "dark and light palettes differ in background and text" {
 test "title name chip is the drag handle hit area" {
     let title: str = "new pane"
     // A comfortable titlebar starts at the card top and centers a 22pt chip.
-    assert gx_title_name_hit(40.0, 21.0, 10.0, 0.0, 400.0, .Comfortable, title)
+    assert gx_title_name_hit_pad(40.0, 21.0, 10.0, 0.0, 400.0, .Comfortable, title, 12.0)
     // Far right of the header and below the chip are not the drag handle.
-    assert !gx_title_name_hit(300.0, 21.0, 10.0, 0.0, 400.0, .Comfortable, title)
-    assert !gx_title_name_hit(40.0, 40.0, 10.0, 0.0, 400.0, .Comfortable, title)
-    assert !gx_title_name_hit(40.0, 37.0, 10.0, 0.0, 400.0, .Compact, title)
+    assert !gx_title_name_hit_pad(300.0, 21.0, 10.0, 0.0, 400.0, .Comfortable, title, 12.0)
+    assert !gx_title_name_hit_pad(40.0, 40.0, 10.0, 0.0, 400.0, .Comfortable, title, 12.0)
+    assert !gx_title_name_hit_pad(40.0, 37.0, 10.0, 0.0, 400.0, .Compact, title, 12.0)
 }
 
 test "long titles are cut to one line with an ellipsis" {

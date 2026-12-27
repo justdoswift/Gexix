@@ -407,16 +407,19 @@ priv fn gx_draw_shell_tree(app: GxRpcApp, mut v: ui.View<u8>) {
     let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg })
     let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true } })
     v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-        v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            if shell.sidebar_shown {
-                gx_draw_sidebar(shell, c, mut v)
+        v.stack("shell_stack", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+            v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                if shell.sidebar_shown {
+                    gx_draw_sidebar(shell, c, mut v)
+                }
+                let w: f32 = if app.canvas_w > 0.0 { app.canvas_w } else { 640.0 }
+                let h: f32 = if app.canvas_h > 0.0 { app.canvas_h } else { 600.0 }
+                v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                    gx_draw_pane_node(app, app.layout.root, w, h, .Fill, .Fill, 0u64, mut v)
+                }
             }
-            let w: f32 = if app.canvas_w > 0.0 { app.canvas_w } else { 640.0 }
-            let h: f32 = if app.canvas_h > 0.0 { app.canvas_h } else { 600.0 }
-            v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                gx_draw_pane_node(app, app.layout.root, w, h, .Fill, .Fill, 0u64, mut v)
-            }
-        }
+            gx_draw_sidebar_toggle_float(shell, c, mut v)
+        })
     }
 }
 
@@ -541,7 +544,13 @@ priv fn gx_draw_pane_leaf(
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
         let pane_path: view str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd } else { "" }
         let btn_hover: u8 = if app.hover_pane == id { app.hover_title_btn } else { 0u8 }
-        gx_draw_titlebar(id.to_u32(), title, pane_path, "", c, app.shell.pane_style, hovered_name, being_dragged, btn_hover, mut v)
+        let title_left: f32 = if !app.shell.sidebar_shown {
+            match gx_layout_card_rect(app.layout, id, app.view_w, app.view_h, false) {
+                .Some(r) => if r.x <= GX_GUTTER + 0.5 && r.y <= GX_GUTTER_TOP + 0.5 { GX_TITLE_UNDER_CHROME_LEFT } else { 12.0 },
+                .None => 12.0,
+            }
+        } else { 12.0 }
+        gx_draw_titlebar(id.to_u32(), title, pane_path, "", c, app.shell.pane_style, title_left, hovered_name, being_dragged, btn_hover, mut v)
         let blurred: bool = !focused && app.hover_pane != id && app.drag_pane != id
         let scale: f32 = gx_font_scale(app.settings.font_size)
         v.stack("pane_body_${id}", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>

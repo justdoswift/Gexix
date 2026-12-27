@@ -48,6 +48,9 @@ pub const GX_SIDE_BTN_GAP: f32 = 10.0
 pub const GX_SIDE_BTN_RIGHT: f32 = 8.0
 /// Toggle sits just right of the traffic lights; the other three icons are right aligned.
 pub const GX_SIDE_TOGGLE_LEFT: f32 = 88.0
+/// Left padding of the leading pane's title bar while the sidebar is hidden,
+/// clearing the traffic lights and the floating sidebar toggle.
+pub const GX_TITLE_UNDER_CHROME_LEFT: f32 = GX_SIDE_TOGGLE_LEFT + GX_SIDE_BTN_W + 8.0
 /// Height of a project group heading row.
 pub const GX_SIDE_GROUP_H: f32 = 28.0
 /// Air between the header and the first group.
@@ -214,8 +217,23 @@ priv fn gx_sidebar_hit(x: f32, y: f32, win_h: f32, shell: GxShell) -> GxSideHit 
 
 /// Maps a window point to a sidebar target, accounting for the list's scroll
 /// offset in points (positive when the list has been scrolled down).
+pub fn gx_sidebar_toggle_rect() -> ui.Rect {
+    ui.Rect { x: GX_SIDE_TOGGLE_LEFT, y: GX_CHROME_CENTER_Y - GX_SIDE_BTN_H * 0.5, w: GX_SIDE_BTN_W, h: GX_SIDE_BTN_H }
+}
+
+pub fn gx_sidebar_toggle_hit(x: f32, y: f32) -> bool {
+    let r: ui.Rect = gx_sidebar_toggle_rect()
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
 pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scroll_y: f32) -> GxSideHit {
-    if !shell.sidebar_shown || !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    if !shell.sidebar_shown {
+        if gx_sidebar_toggle_hit(x, y) {
+            return .ToggleSidebar
+        }
         return .None
     }
     if x < 0.0 || x >= GX_SIDEBAR_W {
@@ -1047,7 +1065,7 @@ pub fn gx_title_label_w(text: str) -> f32 {
 }
 
 /// True when `x/y` is over the pane's title-name chip (the drag handle).
-pub fn gx_title_name_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, style: GxPaneStyle, title: str) -> bool {
+pub fn gx_title_name_hit_pad(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, style: GxPaneStyle, title: str, left_pad: f32) -> bool {
     let tb_h: f32 = gx_titlebar_h(style)
     if x < card_x || x >= card_x + card_w || y < card_y || y >= card_y + tb_h {
         return false
@@ -1056,7 +1074,7 @@ pub fn gx_title_name_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, 
     if y < row_center - GX_TITLE_CHIP_H * 0.5 || y >= row_center + GX_TITLE_CHIP_H * 0.5 {
         return false
     }
-    let chip_left: f32 = card_x + 12.0
+    let chip_left: f32 = card_x + left_pad
     let shown: str = gx_truncate_title(title, GX_TITLEBAR_MAX_CHARS)
     let chip_w: f32 = 34.0 + gx_title_label_w(shown)
     x >= chip_left && x < chip_left + chip_w
@@ -1070,7 +1088,8 @@ priv fn gx_title_leaf_at(l: GxLayout, node: u64, x: f32, y: f32, w: f32, h: f32,
     }
     let n: GxPaneNode = l.nodes[node]
     if n.leaf {
-        if gx_title_name_hit(px, py, side_w + GX_GUTTER + x, GX_GUTTER_TOP + y, w, style, n.title) {
+        let left_pad: f32 = if side_w == 0.0 && x == 0.0 && y == 0.0 { GX_TITLE_UNDER_CHROME_LEFT } else { 12.0 }
+        if gx_title_name_hit_pad(px, py, side_w + GX_GUTTER + x, GX_GUTTER_TOP + y, w, style, n.title, left_pad) {
             return n.id
         }
         return 0u64
@@ -1117,7 +1136,8 @@ pub fn gx_title_name_at(l: GxLayout, x: f32, y: f32, view_w: f32, view_h: f32, s
         if at == GX_PANE_NO_NODE {
             return 0u64
         }
-        if gx_title_name_hit(x, y, side_w + GX_GUTTER, GX_GUTTER_TOP, cw, style, l.nodes[at].title) {
+        let left_pad: f32 = if !sidebar_shown { GX_TITLE_UNDER_CHROME_LEFT } else { 12.0 }
+        if gx_title_name_hit_pad(x, y, side_w + GX_GUTTER, GX_GUTTER_TOP, cw, style, l.nodes[at].title, left_pad) {
             return l.nodes[at].id
         }
         return 0u64
@@ -1176,11 +1196,11 @@ priv fn gx_draw_title_button<Msg>(key: str, icon_key: str, symbol: str, sw: f32,
 
 /// Draws the pane card's title bar: the name is a draggable chip; project and
 /// branch chips follow, and the split/close actions sit at the right edge.
-priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str, c: GxColors, style: GxPaneStyle, hovered_name: bool, dragging: bool, btn_hover: u8, mut v: ui.View<Msg>) {
+priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str, c: GxColors, style: GxPaneStyle, left_pad: f32, hovered_name: bool, dragging: bool, btn_hover: u8, mut v: ui.View<Msg>) {
     let _ = path
     let suf: str = if key_mark == 0u32 { "" } else { "_${key_mark}" }
     let bar: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets { left: 12.0, top: gx_titlebar_top_pad(style), right: 10.0, bottom: 0.0, specified: true },
+        pad: ui.Insets { left: left_pad, top: gx_titlebar_top_pad(style), right: 10.0, bottom: 0.0, specified: true },
     })
     let name: ui.StyleId = v.style(ui.Style {
         color: .Some(c.text),
@@ -1367,6 +1387,21 @@ pub fn gx_draw_drop_target(l: GxLayout, target_id: u64, zone: GxDropZone, view_w
     }
 }
 
+/// Draws the floating sidebar toggle beside the traffic lights while the
+/// sidebar is hidden, so the sidebar can always be brought back.
+pub fn gx_draw_sidebar_toggle_float<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
+    if shell.sidebar_shown {
+        return
+    }
+    let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
+    let toggle_hover: bool = hover_hit is GxSideHit.ToggleSidebar
+    let toggle_press: bool = shell.press_hit is GxSideHit.ToggleSidebar
+    let btn_top: f32 = GX_CHROME_CENTER_Y - GX_SIDE_BTN_H * 0.5
+    v.row("sidebar_toggle_layer", ui.Box { w: .Fill, h: .Fill, justify: .Start, align: .Start, pad: ui.Insets { left: GX_SIDE_TOGGLE_LEFT, top: btn_top, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+        gx_draw_side_icon(0u32, "sidebar.left", c, c.muted, toggle_hover, toggle_press, mut v)
+    }
+}
+
 /// Draws the shell: sidebar when shown, then the canvas holding the focused pane card.
 pub fn gx_draw_shell<Msg>(
     shell: GxShell,
@@ -1398,23 +1433,27 @@ pub fn gx_draw_shell<Msg>(
     let sh_wide: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 1u32) } else { ui.Style {} })
     let sh_tight: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 0u32) } else { ui.Style {} })
     v.col("gexix_root", ui.Box { style: root, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-        v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-            if shell.sidebar_shown {
-                gx_draw_sidebar(shell, c, mut v)
-            }
-            v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                v.col("pane_shadow_wide", ui.Box { style: sh_wide, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                    v.col("pane_shadow_tight", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                        v.col("pane_card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                            if shell.panes.len() > 0u64 {
-                                gx_draw_titlebar(0u32, shell.panes[0u64].title, shell.panes[0u64].path, shell.panes[0u64].branch, c, shell.pane_style, false, false, btn_hover, mut v)
+        v.stack("shell_stack", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+            v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                if shell.sidebar_shown {
+                    gx_draw_sidebar(shell, c, mut v)
+                }
+                v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                    v.col("pane_shadow_wide", ui.Box { style: sh_wide, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                        v.col("pane_shadow_tight", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                            v.col("pane_card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                                if shell.panes.len() > 0u64 {
+                                    let title_left: f32 = if shell.sidebar_shown { 12.0 } else { GX_TITLE_UNDER_CHROME_LEFT }
+                                    gx_draw_titlebar(0u32, shell.panes[0u64].title, shell.panes[0u64].path, shell.panes[0u64].branch, c, shell.pane_style, title_left, false, false, btn_hover, mut v)
+                                }
+                                body(mut v)
                             }
-                            body(mut v)
                         }
                     }
                 }
             }
-        }
+            gx_draw_sidebar_toggle_float(shell, c, mut v)
+        })
     }
 }
 
@@ -1476,7 +1515,13 @@ priv fn gx_sidebar_group_row_rect(shell: GxShell, index: u64) -> Option<ui.Rect>
 }
 
 pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
-    if !shell.sidebar_shown || shell.hover_x < 0.0 || shell.hover_y < 0.0 {
+    if shell.hover_x < 0.0 || shell.hover_y < 0.0 {
+        return .None
+    }
+    if !shell.sidebar_shown {
+        if gx_sidebar_toggle_hit(shell.hover_x, shell.hover_y) {
+            return .Some(gx_sidebar_toggle_rect())
+        }
         return .None
     }
     let hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)

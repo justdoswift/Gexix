@@ -148,7 +148,7 @@ test "three nested cards render side by side and stacked with their own state" {
     let shell: ui.FakeShell = ui.FakeShell {}
     scene.invalidate()
     let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
-    let canvas: ui.Id = ui.key("rpc_root").child("gexix_root").child("gexix_main").child("canvas")
+    let canvas: ui.Id = ui.key("rpc_root").child("gexix_root").child("shell_stack").child("gexix_main").child("canvas")
     let row: ui.Id = canvas.child("pane_split_row")
     let top_right: Option<ui.Rect> = scene.rect_of(row.child("pane_card_1"))
     let bottom_right_col: ui.Id = row.child("pane_split_col_2")

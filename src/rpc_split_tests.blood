@@ -3,7 +3,7 @@ namespace gexix
 
 /// The canvas node: the shell sits under the RPC window's overlay stack.
 priv fn gx_split_canvas() -> ui.Id {
-    ui.key("rpc_root").child("gexix_root").child("gexix_main").child("canvas")
+    ui.key("rpc_root").child("gexix_root").child("shell_stack").child("gexix_main").child("canvas")
 }
 
 /// Full key path of a widget below the shell's root, main row and canvas.

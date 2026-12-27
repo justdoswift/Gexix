@@ -1030,6 +1030,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 }
                 let side_now: GxSideHit = if in_side {
                     gx_sidebar_hit_scrolled(cursor_x, cursor_y, app.view_h, app.shell, app.shell.sidebar_scroll)
+                } else if !app.shell.sidebar_shown {
+                    gx_sidebar_hit_scrolled(cursor_x, cursor_y, app.view_h, app.shell, 0.0)
                 } else {
                     GxSideHit.None
                 }
@@ -1187,6 +1189,20 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         dirty = true
                         continue
                     }
+                }
+            }
+            // The floating toggle stays beside the traffic lights while the sidebar is hidden.
+            if ev.kind == ui.engine.EV_DOWN && !app.shell.sidebar_shown && ui.engine.button_from_mods(ev.mods) is .Left {
+                let hx: f32 = ev.a.to_f32() / 16.0
+                let hy: f32 = ev.b.to_f32() / 16.0
+                if gx_sidebar_toggle_hit(hx, hy) {
+                    app.settings.sidebar_collapsed = false
+                    app.shell.sidebar_shown = true
+                    let _ = gx_save_settings(gx_settings_path(), app.settings)
+                    app.canvas_w = app.view_w - GX_SIDEBAR_W - GX_CANVAS_INSET_X
+                    scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
+                    dirty = true
+                    continue
                 }
             }
             // Sidebar clicks drive the title buttons, menu and session rows.
