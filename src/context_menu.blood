@@ -214,9 +214,9 @@ priv fn gx_draw_tooltip_place(text: str, ax: f32, ay: f32, aw: f32, ah: f32, pla
     if text.len == 0u64 {
         return
     }
-    let tip_w: f32 = gx_title_label_w(text) + 20.0
-    let w: f32 = if tip_w > 280.0 { 280.0 } else { tip_w }
-    let tip_h: f32 = 24.0
+    let tip_w: f32 = gx_title_label_w(text) + 24.0
+    let w: f32 = if tip_w > 300.0 { 300.0 } else { tip_w }
+    let tip_h: f32 = 26.0
     let ox: f32 = 4.0
     let oy: f32 = 4.0
     if place is .Right {
@@ -264,20 +264,32 @@ priv fn gx_draw_tooltip_place(text: str, ax: f32, ay: f32, aw: f32, ah: f32, pla
         oy = if raw_y < 4.0 { 4.0 } else { raw_y }
     }
     let st: ui.StyleId = v.style(ui.Style {
-        bg: .Some(if colors.liquid { gx_glass_notice_tint(colors) } else { colors.surface }),
-        glass: if colors.liquid { ui.Glass.Pill } else { ui.Glass.Flat },
+        bg: .Some(if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }),
+        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
         glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, false)) } else { .None },
+        frost: if colors.liquid { 0.55 } else { 0.0 },
         border_w: 1.0,
         border: .Some(if colors.liquid { gx_glass_rim_ink(colors, false) } else { colors.border }),
+        radius: 10.0,
+        pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+    })
+    let sh_wide: ui.StyleId = v.style(ui.Style {
         radius: 12.0,
-        pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
-        shadow_blur: 14.0,
-        shadow_dy: 4.0,
-        shadow_alpha: if colors.liquid { if colors.light { 0.12 } else { 0.26 } } else { 0.12 },
+        glass: ui.Glass.Flat,
+        shadow_blur: 18.0,
+        shadow_dy: 5.0,
+        shadow_alpha: if colors.light { 0.18 } else { 0.38 },
+    })
+    let sh_tight: ui.StyleId = v.style(ui.Style {
+        radius: 12.0,
+        glass: ui.Glass.Flat,
+        shadow_blur: 4.0,
+        shadow_dy: 1.0,
+        shadow_alpha: if colors.light { 0.12 } else { 0.28 },
     })
     let ink: ui.StyleId = v.style(ui.Style {
         color: .Some(colors.text),
-        font: ui.Font.sized(11.5, ui.FACE_MEDIUM),
+        font: ui.Font.sized(12.0, ui.FACE_MEDIUM),
     })
     v.stack("tooltip_layer", ui.Box { style: v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: 4.0 }), w: .Fill, h: .Fill }, |mut v| {
         v.col("tooltip_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
@@ -288,8 +300,12 @@ priv fn gx_draw_tooltip_place(text: str, ax: f32, ay: f32, aw: f32, ah: f32, pla
                 if ox > 0.0 {
                     v.spacer("tooltip_left", .Fixed { pt: ox }, .Fill)
                 }
-                v.row("tooltip_box", ui.Box { style: st, w: .Fixed { pt: w }, h: .Fixed { pt: tip_h }, align: .Center, justify: .Center }) { mut v =>
-                    v.text("tooltip_text", text.clone(), ink)
+                v.col("tooltip_shadow_wide", ui.Box { style: sh_wide, w: .Fixed { pt: w }, h: .Fixed { pt: tip_h }, gap: 0.0 }) { mut v =>
+                    v.col("tooltip_shadow_tight", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                        v.row("tooltip_box", ui.Box { style: st, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                            v.text("tooltip_text", text.clone(), ink)
+                        }
+                    }
                 }
             })
         }

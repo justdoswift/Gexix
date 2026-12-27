@@ -177,10 +177,10 @@ test "the search palette draws centred over the window with one row per hit" {
     let shell: ui.FakeShell = ui.FakeShell {}
     scene.invalidate()
     let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
-    let panel: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel"))
-    let row0: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_0"))
-    let row3: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_3"))
-    let row4: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_4"))
+    let panel: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_shadow_wide").child("search_shadow_tight").child("search_panel"))
+    let row0: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_shadow_wide").child("search_shadow_tight").child("search_panel").child("search_row_0"))
+    let row3: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_shadow_wide").child("search_shadow_tight").child("search_panel").child("search_row_3"))
+    let row4: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_shadow_wide").child("search_shadow_tight").child("search_panel").child("search_row_4"))
     scene.close()
     match panel {
         .Some(r) => {
@@ -217,9 +217,9 @@ test "a narrowing query shrinks the palette to the remaining hits" {
     let shell: ui.FakeShell = ui.FakeShell {}
     scene.invalidate()
     let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
-    let panel: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel"))
-    let row1: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_1"))
-    let row2: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_panel").child("search_row_2"))
+    let panel: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_shadow_wide").child("search_shadow_tight").child("search_panel"))
+    let row1: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_shadow_wide").child("search_shadow_tight").child("search_panel").child("search_row_1"))
+    let row2: Option<ui.Rect> = scene.rect_of(ui.key("rpc_root").child("search_layer").child("search_shadow_wide").child("search_shadow_tight").child("search_panel").child("search_row_2"))
     scene.close()
     match panel {
         .Some(r) => assert r.h == gx_search_panel(900.0, 700.0, 2u64).h,

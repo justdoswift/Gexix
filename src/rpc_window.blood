@@ -1271,8 +1271,23 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         }
                         .NewSession => {
                             app.shell.menu_open = false
-                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "New project", "创建项目"), now_ns)
-                            dirty = true
+                            let picked_dir: str = gx_pick_project_folder(app.shell.lang)
+                            if picked_dir.len > 0u64 {
+                                gx_add_custom_project(picked_dir)
+                                let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                                let status: str = gx_text(app.shell.lang, "new session", "新会话")
+                                let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
+                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone() })
+                                app.shell.groups.push(GxSideGroup { title: gx_base_name(picked_dir), dir: picked_dir.clone(), rows: rows })
+                                let gi: u64 = app.shell.groups.len() - 1u64
+                                let _ = gx_shell_select(mut app.shell, gi, 0u64)
+                                gx_rpc_remember(mut app, "")
+                                app.show_settings = false
+                                let (slots_next_np, switched_np) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: picked_dir, title: title, status: status })
+                                slots = slots_next_np
+                                let _ = switched_np
+                                dirty = true
+                            }
                         }
                         .Menu { item } => {
                             app.shell.menu_open = false

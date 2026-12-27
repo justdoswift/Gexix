@@ -1,0 +1,138 @@
+/// Creating projects from the sidebar +: a native folder picker, and a small
+/// Gexix-owned list of picked folders so they survive restart without ever
+/// writing to Gexi's workspace.json.
+namespace gexix
+
+/// Where Gexix remembers projects the user picked locally.
+pub fn gx_custom_projects_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/Library/Application Support/Gexix/projects.txt",
+        .None => "",
+    }
+}
+
+pub fn gx_load_custom_projects() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<str> = Vec.new<str>()
+    let path: str = gx_custom_projects_path()
+    if path.len == 0u64 {
+        return out
+    }
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => return out,
+        std.Malformed { .. } => return out,
+    }
+    let parts: Vec<str> = text.split("\n")
+    for i in 0..parts.len() {
+        let d: str = parts[i].trim().clone()
+        if d.len > 0u64 && !gx_custom_list_has(out, d) {
+            out.push(d)
+        }
+    }
+    out
+}
+
+priv fn gx_custom_list_has(list: Vec<str>, dir: str) -> bool {
+    for i in 0..list.len() {
+        if list[i] == dir {
+            return true
+        }
+    }
+    false
+}
+
+pub fn gx_add_custom_project(dir: str) needs { std.sys.Env, std.sys.Fs } {
+    let d: str = dir.trim().clone()
+    if d.len == 0u64 {
+        return
+    }
+    let path: str = gx_custom_projects_path()
+    if path.len == 0u64 {
+        return
+    }
+    let existing: Vec<str> = gx_load_custom_projects()
+    if gx_custom_list_has(existing, d) {
+        return
+    }
+    let text: str = ""
+    for i in 0..existing.len() {
+        text.push(existing[i].clone())
+        text.push("\n")
+    }
+    text.push(d)
+    text.push("\n")
+    let parent: str = gx_parent_dir(path)
+    if parent.len > 0u64 {
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(parent)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = made
+    }
+    let wrote: Result<(), std.sys.IoError> = try {
+        std.sys.write_text(path, text)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    let _ = wrote
+}
+
+/// Merges Gexix-owned picked projects into a loaded sidebar (no duplicate dirs).
+pub fn gx_merge_custom_projects(mut shell: GxShell) needs { std.sys.Env, std.sys.Fs } {
+    let dirs: Vec<str> = gx_load_custom_projects()
+    for i in 0..dirs.len() {
+        let d: str = dirs[i].clone()
+        let found: bool = false
+        for gi in 0..shell.groups.len() {
+            if shell.groups[gi].dir == d {
+                found = true
+            }
+        }
+        if !found {
+            let heading: str = gx_base_name(d)
+            shell.groups.push(GxSideGroup { title: if heading.len > 0u64 { heading } else { d.clone() }, dir: d, collapsed: false })
+        }
+    }
+}
+
+/// Shows the native macOS folder chooser; returns the picked POSIX path, or "".
+pub fn gx_pick_project_folder(lang: GxLang) -> str needs { std.sys.Process } {
+    let prompt: str = gx_text(lang, "Choose the folder this project works in.", "选择项目工作目录")
+    let script: str = "POSIX path of (choose folder with prompt \"${prompt}\" without multiple selections allowed)"
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/osascript")
+    cmd.args.push("-e")
+    cmd.args.push(script)
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    let child: std.sys.IoChild = match move spawned {
+        .Ok(c) => c,
+        .Err(_) => return "",
+    }
+    let closed: Result<std.sys.Output, std.sys.IoError> = try {
+        .Ok(std.sys.IoChild.close(move child)?)
+    } catch {
+        err => .Err(err),
+    }
+    match move closed {
+        .Ok(out) => {
+            let p: str = out.stdout.trim().clone()
+            if p.len == 0u64 {
+                return ""
+            }
+            // POSIX path of a folder ends with "/"; trim it except for root.
+            let end: u64 = p.len
+            if end > 1u64 && p.byte(end - 1u64) == 47u8 {
+                return p[0u64..end - 1u64].clone()
+            }
+            p
+        }
+        .Err(_) => "",
+    }
+}

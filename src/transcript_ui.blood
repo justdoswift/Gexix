@@ -651,16 +651,30 @@ pub fn gx_search_palette(
     let first: u64 = gx_search_window(cursor, count, GX_SEARCH_VISIBLE)
     let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
     let panel_st: ui.StyleId = v.style(ui.Style {
-        overlay: true
-        blocks_input: true
         bg: .Some(panel_bg)
         border_w: 1.0
         border: .Some(if colors.liquid { gx_glass_rim_ink(colors, true) } else { colors.border })
         glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat }
         glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, true)) } else { .None }
-        frost: if colors.liquid { 0.6 } else { 0.0 }
+        frost: if colors.liquid { 0.7 } else { 0.0 }
         radius: 12.0
         pad: ui.Insets.all(GX_SEARCH_PAD)
+    })
+    let search_sh_wide: ui.StyleId = v.style(ui.Style {
+        overlay: true
+        blocks_input: true
+        radius: 14.0
+        glass: ui.Glass.Flat
+        shadow_blur: 28.0
+        shadow_dy: 10.0
+        shadow_alpha: if colors.light { 0.22 } else { 0.48 },
+    })
+    let search_sh_tight: ui.StyleId = v.style(ui.Style {
+        radius: 14.0
+        glass: ui.Glass.Flat
+        shadow_blur: 6.0
+        shadow_dy: 2.0
+        shadow_alpha: if colors.light { 0.14 } else { 0.34 },
     })
     let layer_st: ui.StyleId = v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: -6.0 })
     let field_st: ui.StyleId = v.style(ui.Style {
@@ -668,8 +682,8 @@ pub fn gx_search_palette(
         font: ui.Font.sized(14.0, ui.FACE_REGULAR),
     })
     let dim_st: ui.StyleId = v.style(ui.Style {
-        color: .Some(colors.subtle),
-        font: ui.Font.sized(12.0, ui.FACE_REGULAR),
+        color: .Some(colors.muted),
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR),
     })
     let title_st: ui.StyleId = v.style(ui.Style {
         color: .Some(colors.text),
@@ -681,8 +695,11 @@ pub fn gx_search_palette(
     })
     let divider_st: ui.StyleId = v.style(ui.Style { bg: .Some(colors.border) })
     v.col("search_layer", ui.Box { style: layer_st, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.col("search_panel", ui.Box { style: panel_st, w: .Fixed { pt: rect.w }, h: .Fixed { pt: rect.h }, gap: 0.0 }) { mut v =>
-            v.row("search_field", ui.Box { w: .Fill, h: .Fixed { pt: GX_SEARCH_FIELD_H }, align: .Center }) { mut v =>
+        v.col("search_shadow_wide", ui.Box { style: search_sh_wide, w: .Fixed { pt: rect.w }, h: .Fixed { pt: rect.h }, gap: 0.0 }) { mut v =>
+        v.col("search_shadow_tight", ui.Box { style: search_sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.col("search_panel", ui.Box { style: panel_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.row("search_field", ui.Box { w: .Fill, h: .Fixed { pt: GX_SEARCH_FIELD_H }, align: .Center, gap: 8.0, pad: ui.Insets { left: 4.0, top: 0.0, right: 4.0, bottom: 0.0, specified: true } }) { mut v =>
+                v.system_symbol("search_field_icon", "magnifyingglass", 14.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: colors.muted })
                 let empty: bool = query.len == 0u64
                 if empty {
                     v.text("search_prompt", gx_text(lang, "Search sessions…", "搜索会话…"), dim_st)
@@ -703,7 +720,9 @@ pub fn gx_search_palette(
                     let selected: bool = index == cursor
                     let row_st: ui.StyleId = v.style(ui.Style {
                         bg: .Some(colors.selection)
-                        radius: 6.0
+                        border_w: 1.0
+                        border: .Some(colors.border)
+                        radius: 8.0
                         pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true }
                     })
                     let plain_st: ui.StyleId = v.style(ui.Style {
@@ -722,6 +741,8 @@ pub fn gx_search_palette(
                     }
                 }
             }
+        }
+        }
         }
     }
 }

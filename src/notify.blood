@@ -10,7 +10,7 @@ priv fn gx_notify_spawn(title: str, subtitle: str, body: str) needs { std.sys.Pr
     let b: str = if body.len > 0u64 { body.clone() } else { t.clone() }
     let cmd: std.sys.Command = std.sys.command("/bin/sh")
     cmd.args.push("-c")
-    cmd.args.push("/usr/bin/osascript -e 'on run argv' -e 'display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)' -e 'end run' \"$1\" \"$2\" \"$3\" >/dev/null 2>&1 &")
+    cmd.args.push("/usr/bin/nohup /usr/bin/osascript -e 'on run argv' -e 'display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)' -e 'end run' \"$1\" \"$2\" \"$3\" >/dev/null 2>&1 &")
     cmd.args.push("sh")
     cmd.args.push(t)
     cmd.args.push(s)
@@ -24,12 +24,24 @@ priv fn gx_notify_spawn(title: str, subtitle: str, body: str) needs { std.sys.Pr
         .Ok(c) => c,
         .Err(_) => return,
     }
-    let _ = try {
+    let waited: Option<std.sys.Exit> = try {
         std.sys.IoChild.wait_within(mut child, 2_000_000_000u64)?
     } catch {
         std.sys.IoError { .. } => .None,
     }
-    std.sys.IoChild.abort(move child)
+    match waited {
+        .Some(_) => {
+            let closed: Result<std.sys.Output, std.sys.IoError> = try {
+                .Ok(std.sys.IoChild.close(move child)?)
+            } catch {
+                err => .Err(err),
+            }
+            let _ = closed
+        }
+        .None => {
+            std.sys.IoChild.abort(move child)
+        }
+    }
 }
 
 /// Title shown on a notification for a Gexi event kind.

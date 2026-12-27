@@ -276,10 +276,19 @@ pub struct GxFonts {
     pub bold_italic: u8 = ui.FACE_MONO
 }
 
-/// Tries one PostScript or family name in `slot`; false when the host has no such face.
+/// Gexi's terminal fallback stack: licensed TsangerJinKai02 when present,
+/// else PingFang SC for Chinese, then the system monospace faces.
+pub const GX_FONT_FALLBACKS: str = ", TsangerJinKai02, PingFang SC, Hiragino Sans GB, SF Mono, Menlo, monospace"
+
+/// Tries one PostScript or family name in `slot` with the CJK fallback stack;
+/// falls back to the bare face when the host rejects a comma stack.
 priv fn gx_try_font(mut sh: ui.Window, slot: u8, spec: str, weight: u8) -> bool
     needs { ui.WindowHost }
 {
+    let stack: str = "${spec}${GX_FONT_FALLBACKS}"
+    if sh.font(slot, stack, weight) {
+        return true
+    }
     sh.font(slot, spec, weight)
 }
 
@@ -2271,7 +2280,20 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         }
                         .NewSession => {
                             app.shell.menu_open = false
-                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "New project", "创建项目"), now_ns)
+                            let picked_dir: str = gx_pick_project_folder(app.shell.lang)
+                            if picked_dir.len > 0u64 {
+                                gx_add_custom_project(picked_dir)
+                                let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                                let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
+                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone() })
+                                app.shell.groups.push(GxSideGroup { title: gx_base_name(picked_dir), dir: picked_dir.clone(), rows: rows })
+                                let gi: u64 = app.shell.groups.len() - 1u64
+                                let _ = gx_shell_select(mut app.shell, gi, 0u64)
+                                app.new_session_cwd = picked_dir
+                                restart_wanted = true
+                                restart_id = ""
+                                clear_selection = false
+                            }
                             scene.invalidate()
                         }
                         .Menu { item } => {

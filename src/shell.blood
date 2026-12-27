@@ -632,8 +632,8 @@ priv fn gx_draw_side_group<Msg>(
     mut v: ui.View<Msg>,
 ) {
     let head: ui.StyleId = v.style(ui.Style {
-        color: .Some(c.subtle),
-        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+        color: .Some(c.muted),
+        font: ui.Font.sized(11.5, ui.FACE_MEDIUM),
     })
     let head_hover: bool = match hover_hit {
         .Group { index } => index == gi,
@@ -674,7 +674,7 @@ priv fn gx_draw_side_group<Msg>(
             }) { mut v =>
                 let chev: str = if group.collapsed { "chevron.right" } else { "chevron.down" }
                 let chev_key: str = "side_group_chevron_${gi}"
-                v.system_symbol(chev_key, chev, 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: c.subtle })
+                v.system_symbol(chev_key, chev, 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: c.muted })
                 let title_key: str = "side_group_title_${gi}"
                 v.text_box(title_key, group.title, .Fill, .Fixed { pt: 18.0 }, head)
                 if head_hover || head_pressed {

@@ -61,5 +61,7 @@ pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.En
     } else {
         gx_default_workspace_path()
     }
-    gx_load_shell(path)
+    let shell: GxShell = gx_load_shell(path)
+    gx_merge_custom_projects(mut shell)
+    shell
 }
