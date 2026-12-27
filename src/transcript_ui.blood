@@ -401,7 +401,7 @@ pub fn gx_behind_streaming(app: GxRpcApp) -> bool {
 priv fn gx_draw_shell_tree(app: GxRpcApp, mut v: ui.View<u8>) {
     let shell: GxShell = app.shell
     let c: GxColors = app.colors
-    let root_bg: Option<ui.Color> = if c.liquid { .Some(gx_glass_root_veil(c)) } else { .Some(c.bg) }
+    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
     let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg })
     let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true } })
     v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>

@@ -382,13 +382,13 @@ priv fn gx_colors_theme(light: bool, liquid: bool, theme_name: str) -> GxColors 
         .Some(t) => {
             if t.dark == !light {
                 return GxColors {
-                    bg: gx_theme_rgb(t.term_bg),
-                    surface: gx_theme_rgb(t.raised),
+                    bg: gx_theme_rgb(t.chrome_bg),
+                    surface: gx_theme_rgb(t.term_bg),
                     sidebar: gx_theme_rgb(t.sidebar),
                     border: gx_theme_rgb(t.border),
                     text: gx_theme_rgb(t.text),
                     muted: gx_theme_rgb(t.text_secondary),
-                    subtle: gx_theme_rgb(t.border_strong),
+                    subtle: gx_theme_rgb(t.control),
                     selection: gx_theme_rgb(t.selected),
                     hover: gx_theme_rgb(t.hover),
                     accent: gx_theme_rgb(t.accent),
@@ -414,32 +414,32 @@ pub fn GxColors.dark() -> GxColors {
         border: ui.Color.from_rgb(0x26262au32, 1.0),
         text: ui.Color.from_rgb(0xededf0u32, 1.0),
         muted: ui.Color.from_rgb(0x9d9da6u32, 1.0),
-        subtle: ui.Color.from_rgb(0x71717au32, 1.0),
-        selection: ui.Color.from_rgb(0x2d2d32u32, 1.0),
-        hover: ui.Color.from_rgb(0x222226u32, 1.0),
+        subtle: ui.Color.from_rgb(0x35353bu32, 1.0),
+        selection: ui.Color.from_rgb(0x222226u32, 1.0),
+        hover: ui.Color.from_rgb(0x1c1c20u32, 1.0),
         accent: ui.Color.from_rgb(0x61afefu32, 1.0),
-        raised: ui.Color.from_rgb(0x18181bu32, 1.0),
-        tint_rgb: 0x111113u32,
+        raised: ui.Color.from_rgb(0x2d2d32u32, 1.0),
+        tint_rgb: 0x18181bu32,
         themed: false,
         light: false,
     }
 }
 
-/// Light shell colours: Coastal Linen warm paper, matching Gexi's light theme.
+/// Light shell colours: exact Rex Coastal Linen tokens (the theme Gexi runs on this Mac).
 pub fn GxColors.light() -> GxColors {
     GxColors {
-        bg: ui.Color.from_rgb(0xfaf4e8u32, 1.0),
-        surface: ui.Color.from_rgb(0xf8f1e6u32, 1.0),
-        sidebar: ui.Color.from_rgb(0xd2c9b9u32, 1.0),
+        bg: ui.Color.from_rgb(0xfaf6eeu32, 1.0),
+        surface: ui.Color.from_rgb(0xfbf8f2u32, 1.0),
+        sidebar: ui.Color.from_rgb(0xefece5u32, 1.0),
         border: ui.Color.from_rgb(0xeae7e1u32, 1.0),
         text: ui.Color.from_rgb(0x3d4652u32, 1.0),
         muted: ui.Color.from_rgb(0x656c74u32, 1.0),
-        subtle: ui.Color.from_rgb(0x929599u32, 1.0),
-        selection: ui.Color.from_rgb(0xffffffu32, 1.0),
+        subtle: ui.Color.from_rgb(0xd2d1cdu32, 1.0),
+        selection: ui.Color.from_rgb(0xe8e5dfu32, 1.0),
         hover: ui.Color.from_rgb(0xf1ede6u32, 1.0),
         accent: ui.Color.from_rgb(0x12758au32, 1.0),
-        raised: ui.Color.from_rgb(0xf8f1e6u32, 1.0),
-        tint_rgb: 0xd8ccb8u32,
+        raised: ui.Color.from_rgb(0xfcfaf5u32, 1.0),
+        tint_rgb: 0xfbf8f2u32,
         themed: false,
         light: true,
     }
@@ -1343,7 +1343,7 @@ pub fn gx_draw_shell<Msg>(
     body: |mut ui.View<Msg>| -> (),
     mut v: ui.View<Msg>,
 ) {
-    let root_bg: Option<ui.Color> = if c.liquid { .Some(gx_glass_root_veil(c)) } else { .Some(c.bg) }
+    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
     let root: ui.StyleId = v.style(ui.Style { bg: root_bg })
     let pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true },

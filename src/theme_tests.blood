@@ -59,10 +59,10 @@ test "Liquid Glass knobs follow appearance and switch off cleanly" {
     let light: ui.GlassKnobs = gx_glass_knobs(true, true)
     assert light.glass_opacity == 1.0
     assert dark.glass_opacity == 1.0
-    assert light.tint_rgb == 0xd8ccb8u32
-    assert dark.tint_rgb == 0x111113u32
-    // Light sits near warm linen, dark near opaque so the desktop does not tint it.
-    assert light.tint_alpha > 0.55 && light.tint_alpha < 0.7
+    assert light.tint_rgb == 0xfbf8f2u32
+    assert dark.tint_rgb == 0x18181bu32
+    // Rex: 0x6d (43%) light over the theme Background, 0xf2 (95%) dark.
+    assert light.tint_alpha > 0.40 && light.tint_alpha < 0.45
     assert dark.tint_alpha > 0.9
     assert light.appearance is ui.GlassAppearance.Light
     assert dark.appearance is ui.GlassAppearance.Dark
@@ -74,10 +74,9 @@ test "glass surfaces carry paper tints and lit rims" {
     assert gx_glass_paper_tint(light).a == 1.0
     assert gx_glass_notice_tint(light).a == 1.0
     assert gx_glass_chip_tint(light).a == 1.0
-    assert gx_glass_root_veil(light).a > 0.45 && gx_glass_root_veil(light).a < 0.6
     let pane: ui.Style = gx_glass_pane_style(light, true)
     assert pane.glass is ui.Glass.Surface
-    assert pane.shadow_alpha > 0.0 && pane.shadow_alpha < 0.1
+    assert pane.shadow_alpha > 0.0 && pane.shadow_alpha < 0.15
     let rim: ui.GlassRim = gx_glass_rim(dark, false)
     assert rim.width == 1.0 && rim.glow > 0.0 && rim.sheen > 0.0
 }

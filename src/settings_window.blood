@@ -61,72 +61,26 @@ priv struct GxSwTheme {
 
 priv fn gx_sw_theme(light: bool, liquid: bool, theme_name: str) -> GxSwTheme {
     let tc: GxColors = gx_colors_theme(light, liquid, theme_name)
-    if tc.themed {
-        return GxSwTheme {
-            light: light,
-            text: tc.text,
-            muted: tc.muted,
-            card_bg: tc.raised,
-            card_border: tc.border,
-            divider: tc.border,
-            track: tc.hover,
-            seg_sel_bg: tc.selection,
-            seg_hover_bg: tc.hover,
-            row_hover: tc.hover,
-            btn_hover_bg: tc.hover,
-            knob: ui.Color.from_rgb(0xffffffffu32, 1.0),
-            accent: tc.accent,
-            on_accent: tc.accent,
-            off_hover: tc.hover,
-            sel_bg: tc.selection,
-            tab_hover_bg: tc.hover,
-            side_bg: if liquid { .None } else { .Some(tc.sidebar) },
-            form_bg: tc.bg,
-        }
-    }
-    if light {
-        return GxSwTheme {
-            light: true,
-            text: ui.Color.from_rgb(0x333b45u32, 1.0),
-            muted: ui.Color.from_rgb(0x6d747cu32, 1.0),
-            card_bg: ui.Color.from_rgb(0xfffaf1u32, 1.0),
-            card_border: ui.Color.from_rgb(0x3d4652u32, 0.10),
-            divider: ui.Color.from_rgb(0x3d4652u32, 0.10),
-            track: ui.Color.from_rgb(0xe7dfd1u32, 1.0),
-            seg_sel_bg: ui.Color.from_rgb(0xffffffffu32, 1.0),
-            seg_hover_bg: ui.Color.from_rgb(0xf2eadeu32, 1.0),
-            row_hover: ui.Color.from_rgb(0x3d4652u32, 0.055),
-            btn_hover_bg: ui.Color.from_rgb(0xdcd3c4u32, 1.0),
-            knob: ui.Color.from_rgb(0xffffffffu32, 1.0),
-            accent: ui.Color.from_rgb(0x12758au32, 1.0),
-            on_accent: ui.Color.from_rgb(0x0e6377u32, 1.0),
-            off_hover: ui.Color.from_rgb(0xd3c9b9u32, 1.0),
-            sel_bg: ui.Color.from_rgb(0xffffffffu32, 1.0),
-            tab_hover_bg: ui.Color.from_rgb(0xf9f3e6u32, 0.92),
-            side_bg: if liquid { .None } else { .Some(ui.Color.from_rgb(0xe9e0d1u32, 1.0)) },
-            form_bg: ui.Color.from_rgb(0xf3ecdfu32, 1.0),
-        }
-    }
     GxSwTheme {
-        light: false,
-        text: ui.Color.from_rgb(0xf2f2f7u32, 1.0),
-        muted: ui.Color.from_rgb(0xa1a1a6u32, 1.0),
-        card_bg: ui.Color.from_rgb(0x27272au32, 1.0),
-        card_border: ui.Color.from_rgb(0xffffffffu32, 0.05),
-        divider: ui.Color.from_rgb(0xffffffffu32, 0.08),
-        track: ui.Color.from_rgb(0x3a3a3cu32, 1.0),
-        seg_sel_bg: ui.Color.from_rgb(0x5a5a5eu32, 1.0),
-        seg_hover_bg: ui.Color { a: 0.38, ..ui.Color.from_rgb(0x5a5a5eu32, 1.0) },
-        row_hover: ui.Color { a: 0.055, ..ui.Color.from_rgb(0xffffffffu32, 1.0) },
-        btn_hover_bg: ui.Color.from_rgb(0x525258u32, 1.0),
+        light: light,
+        text: tc.text,
+        muted: tc.muted,
+        card_bg: tc.raised,
+        card_border: tc.border,
+        divider: tc.border,
+        track: tc.hover,
+        seg_sel_bg: tc.raised,
+        seg_hover_bg: tc.hover,
+        row_hover: tc.hover,
+        btn_hover_bg: tc.hover,
         knob: ui.Color.from_rgb(0xffffffffu32, 1.0),
-        accent: ui.Color.from_rgb(0x0a84ffu32, 1.0),
-        on_accent: ui.Color.from_rgb(0x2b95ffu32, 1.0),
-        off_hover: ui.Color.from_rgb(0x4a4a4eu32, 1.0),
-        sel_bg: ui.Color.from_rgb(0x3b3b3eu32, if liquid { 0.62 } else { 1.0 }),
-        tab_hover_bg: ui.Color { a: 0.38, ..ui.Color.from_rgb(0x3b3b3eu32, 1.0) },
-        side_bg: if liquid { .None } else { .Some(ui.Color.from_rgb(0x222225u32, 1.0)) },
-        form_bg: ui.Color.from_rgb(0x3f3f3fu32, if liquid { 0.78 } else { 1.0 }),
+        accent: tc.accent,
+        on_accent: tc.accent,
+        off_hover: tc.hover,
+        sel_bg: if light { tc.raised } else { tc.selection },
+        tab_hover_bg: tc.hover,
+        side_bg: if liquid { .None } else { .Some(tc.sidebar) },
+        form_bg: tc.surface,
     }
 }
 
@@ -166,7 +120,15 @@ priv fn gx_sw_theme_dot(name: str, dark: bool, k: u64) -> ui.Color {
             4u64 => ui.Color.from_rgb(0x3a74adu32, 1.0),
             5u64 => ui.Color.from_rgb(0x91589au32, 1.0),
             6u64 => ui.Color.from_rgb(0x2f8fa6u32, 1.0),
-            _ => ui.Color.from_rgb(0xe3dccbu32, 1.0),
+            7u64 => ui.Color.from_rgb(0xe3dccbu32, 1.0),
+            8u64 => ui.Color.from_rgb(0x7a828cu32, 1.0),
+            9u64 => ui.Color.from_rgb(0xd96a5au32, 1.0),
+            10u64 => ui.Color.from_rgb(0x68a95du32, 1.0),
+            11u64 => ui.Color.from_rgb(0xc39631u32, 1.0),
+            12u64 => ui.Color.from_rgb(0x4c89c4u32, 1.0),
+            13u64 => ui.Color.from_rgb(0xa86db1u32, 1.0),
+            14u64 => ui.Color.from_rgb(0x3ba6bfu32, 1.0),
+            _ => ui.Color.from_rgb(0xfefcf7u32, 1.0),
         }
     }
 }
@@ -211,21 +173,19 @@ priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t:
                 let cbg: ui.Color = dc.bg
                 let cfg: ui.Color = dc.text
                 let cacc: ui.Color = dc.accent
-                let cborder: ui.Color = dc.border
-                let bbg: ui.Color = gx_sw_theme_dot(name, dark, 7u64)
-                let bfg: ui.Color = gx_sw_theme_dot(name, dark, 0u64)
+                let bbg: ui.Color = gx_sw_theme_dot(name, dark, 0u64)
+                let bfg: ui.Color = gx_sw_theme_dot(name, dark, 3u64)
                 match gx_rex_theme_for(name) {
                     .Some(rt) => {
                         cbg = gx_theme_rgb(rt.term_bg)
                         cfg = gx_theme_rgb(rt.text)
                         cacc = gx_theme_rgb(rt.accent)
-                        cborder = gx_theme_rgb(rt.border)
-                        bbg = gx_theme_rgb(rt.ansi[7u64])
-                        bfg = gx_theme_rgb(rt.ansi[0u64])
+                        bbg = gx_theme_rgb(rt.ansi[0u64])
+                        bfg = gx_theme_rgb(rt.ansi[3u64])
                     }
                     .None => {},
                 }
-                let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(cbg), radius: 10.0, border_w: if selected { 2.0 } else { 1.0 }, border: .Some(if selected { t.accent } else { cborder }) })
+                let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(cbg), radius: 8.0, border_w: if selected { 2.0 } else { 1.0 }, border: .Some(if selected { t.accent } else { ui.Color { a: 0.16, ..cfg } }) })
                 let aa_st: ui.StyleId = v.style(ui.Style { color: .Some(cfg), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
                 let badge_st: ui.StyleId = v.style(ui.Style { bg: .Some(bbg), radius: 4.0 })
                 let badge_txt_st: ui.StyleId = v.style(ui.Style { color: .Some(bfg), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
@@ -242,7 +202,7 @@ priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t:
                             v.rect("sw_theme_acc_${gi}_${slot}", ui.Box { style: acc_st, w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 20.0 } })
                         }
                         v.row("sw_theme_dots_${gi}_${slot}", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 }, gap: 2.0, align: .Center }) { mut v =>
-                            for k in 0..8u64 {
+                            for k in 0..16u64 {
                                 let dot_st: ui.StyleId = v.style(ui.Style { bg: .Some(gx_sw_theme_dot(name, dark, k)), radius: 3.0 })
                                 v.rect("sw_theme_dot_${gi}_${slot}_${k}", ui.Box { style: dot_st, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } })
                             }
@@ -442,7 +402,7 @@ priv fn gx_sw_row(field: GxSettingRow, row_ix: u64, s: GxSettings, lang: GxLang,
 
 /// Draws a grouped card containing rows start..start+count of the current page.
 priv fn gx_sw_card(tab: GxSettingsTab, start: u64, count: u64, s: GxSettings, lang: GxLang, hov: GxSwHover, t: GxSwTheme, mut v: ui.View<u8>) {
-    let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.card_bg), radius: 10.0, border_w: 1.0, border: .Some(t.card_border), clip_children: true })
+    let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.card_bg), radius: 10.0, border_w: 1.0, border: .Some(t.card_border), shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: if t.light { 0.06 } else { 0.22 }, clip_children: true })
     let div_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.divider) })
     let card_key: str = "sw_card_${start}_${count}"
     v.col(card_key, ui.Box { style: card_st, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
@@ -858,6 +818,9 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
         radius: 16.0,
         glass: if liquid { ui.Glass.Pill } else { ui.Glass.Flat },
         glass_rim: if liquid { .Some(gx_glass_rim(base_c, false)) } else { .None },
+        shadow_blur: 14.0,
+        shadow_dy: 4.0,
+        shadow_alpha: if light { 0.11 } else { 0.38 },
         pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
     })
     let tab_plain: ui.StyleId = v.style(ui.Style { radius: 16.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true } })

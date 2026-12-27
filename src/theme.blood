@@ -69,19 +69,19 @@ pub fn gx_theme_palette(light: bool) -> GxThemePalette {
 /// the warm paper colour, not the darker sidebar shade: the sidebar itself is
 /// transparent so this one tinted sheet runs under both sides of the window.
 pub fn gx_glass_knobs_theme(c: GxColors, enabled: bool) -> ui.GlassKnobs {
-    let tint_rgb: u32 = if c.themed { c.tint_rgb } else if c.light { 0xd8ccb8u32 } else { 0x111113u32 }
-    gx_glass_knobs_rgb(tint_rgb, c.light, enabled)
+    gx_glass_knobs_rgb(c.tint_rgb, c.light, enabled)
 }
 
 priv fn gx_glass_knobs(light: bool, enabled: bool) -> ui.GlassKnobs {
-    gx_glass_knobs_rgb(if light { 0xd8ccb8u32 } else { 0x111113u32 }, light, enabled)
+    gx_glass_knobs_rgb(if light { 0xfbf8f2u32 } else { 0x18181bu32 }, light, enabled)
 }
 
 priv fn gx_glass_knobs_rgb(tint_rgb: u32, light: bool, enabled: bool) -> ui.GlassKnobs {
     if !enabled {
         return ui.GlassKnobs.off()
     }
-    let tint_alpha: f32 = if light { 0.62 } else { 0.949 }
+    // Rex: 0x6d over the theme Background in light, 0xf2 in dark.
+    let tint_alpha: f32 = if light { 0.42745 } else { 0.94902 }
     ui.GlassKnobs {
         glass_opacity: 1.0,
         frost_opacity: 0.0,
@@ -99,35 +99,17 @@ priv fn gx_glass_knobs_rgb(tint_rgb: u32, light: bool, enabled: bool) -> ui.Glas
 /// glass surfaces over it are filled opaque to avoid sRGB-window over-brightening;
 /// their Liquid Glass look comes from the lit rim, sheen, glow and corner wash.
 pub fn gx_glass_paper_tint(c: GxColors) -> ui.Color {
-    if c.themed {
-        return c.bg
-    }
-    if c.light {
-        return c.bg
-    }
     c.surface
 }
 
 /// The warm-white body small floating surfaces (selected rows, chips, menus) wear.
 pub fn gx_glass_notice_tint(c: GxColors) -> ui.Color {
-    if c.themed {
-        return c.raised
-    }
-    if c.light {
-        return ui.Color.from_rgb(0xfff8e8u32, 1.0)
-    }
-    c.surface
+    c.raised
 }
 
 /// A header chip's paper body: a shade quieter than a selected row.
 pub fn gx_glass_chip_tint(c: GxColors) -> ui.Color {
-    if c.themed {
-        return c.raised
-    }
-    if c.light {
-        return ui.Color.from_rgb(0xf9f3e6u32, 1.0)
-    }
-    c.surface
+    c.raised
 }
 
 /// The quiet warm linen veil over the window material. The colour is
@@ -135,16 +117,6 @@ pub fn gx_glass_chip_tint(c: GxColors) -> ui.Color {
 /// spatial in sRGB, so encoding a linear-premultiplied tint would wash out;
 /// pre-darkening the linear channels makes the 55% veil land on the sidebar's
 /// tan (#d2c9b9) while leaving ~45% of the native glass and desktop visible.
-pub fn gx_glass_root_veil(c: GxColors) -> ui.Color {
-    if c.themed {
-        return ui.Color { a: if c.light { 0.58 } else { 0.82 }, ..c.sidebar }
-    }
-    if c.light {
-        return ui.Color.from_rgb(0xa6a097u32, 0.50)
-    }
-    ui.Color.from_rgb(0x151516u32, 0.45)
-}
-
 /// The ink the glass shader lights along a surface's rim.
 pub fn gx_glass_rim_ink(c: GxColors, focused: bool) -> ui.Color {
     if c.light {
@@ -189,9 +161,10 @@ pub fn gx_glass_pane_style(c: GxColors, focused: bool) -> ui.Style {
         border: .Some(gx_glass_rim_ink(c, focused)),
         glass: ui.Glass.Surface,
         glass_rim: .Some(gx_glass_rim(c, focused)),
-        shadow_blur: if c.light { 18.0 } else { 24.0 },
-        shadow_dy: 2.0,
-        shadow_alpha: if c.light { 0.07 } else { 0.22 },
+        // Soft falloff under the card edge, as Rex glass reads against the canvas.
+        shadow_blur: 18.0,
+        shadow_dy: 3.0,
+        shadow_alpha: if c.light { 0.10 } else { 0.30 },
         clip_children: true,
     }
 }
@@ -236,7 +209,7 @@ pub fn gx_terminal_palette(light: bool) -> ui.terminal.Theme {
     let base: ui.terminal.Theme = ui.terminal.Theme.light()
     ui.terminal.Theme {
         fg: gx_srgb(0x3du8, 0x46u8, 0x52u8),
-        bg: gx_srgb(0xfau8, 0xf4u8, 0xe8u8),
+        bg: gx_srgb(0xfbu8, 0xf8u8, 0xf2u8),
         cursor: gx_srgb(0x2fu8, 0x8fu8, 0xa6u8),
         cursor_text: gx_srgb(0xfau8, 0xf6u8, 0xeeu8),
         selection_bg: gx_srgb(0xcbu8, 0xe5u8, 0xe8u8),
@@ -272,7 +245,8 @@ priv fn gx_srgb_hex(hex: u32) -> ui.terminal.Srgb {
 
 /// Terminal palette for an appearance, honoring a Rex theme pick when present.
 pub fn gx_terminal_palette_for(light: bool, theme_name: str) -> ui.terminal.Theme {
-    match gx_rex_theme_for(theme_name) {
+    let lookup: str = if theme_name.len == 0u64 && light { "Coastal Linen" } else { theme_name.clone() }
+    match gx_rex_theme_for(lookup) {
         .Some(t) => {
             if t.dark == !light {
                 let base: ui.terminal.Theme = if light { ui.terminal.Theme.light() } else { ui.terminal.Theme.dark() }
