@@ -1781,6 +1781,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         app.drag_dx = tx_pt - (side_w + GX_GUTTER + r.x + 12.0)
                         app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + 6.0 + (gx_titlebar_h(app.shell.pane_style) - 6.0) * 0.5 - GX_TITLE_CHIP_H * 0.5)
                         app.drag_target = 0u64
+                        app.drag_zone = .Center
                         app.drag_hint = ""
                         app.status = gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动")
                         dirty = true
@@ -1804,21 +1805,25 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             match gx_layout_drop_zone(app.layout, app.canvas_w, app.canvas_h, under, mx, my) {
                                 .Some(zone) => {
                                     app.drag_target = under
+                                    app.drag_zone = zone
                                     app.drag_hint = gx_drop_hint(zone, app.shell.lang)
                                     app.status = gx_drop_hint(zone, app.shell.lang)
                                 }
                                 .None => {
                                     app.drag_target = 0u64
+                                    app.drag_zone = .Center
                                     app.drag_hint = ""
                                 },
                             }
                         } else {
                             app.drag_target = 0u64
+                            app.drag_zone = .Center
                             app.drag_hint = ""
                         }
                     }
                     .None => {
                         app.drag_target = 0u64
+                        app.drag_zone = .Center
                         app.drag_hint = ""
                     },
                 }
@@ -1835,6 +1840,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 drag_pane = 0u64
                 app.drag_pane = 0u64
                 app.drag_target = 0u64
+                app.drag_zone = .Center
                 app.drag_hint = ""
                 match gx_layout_hit(app.layout, app.canvas_w, app.canvas_h, ux, uy) {
                     .Some(under) => {

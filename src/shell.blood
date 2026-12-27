@@ -1135,36 +1135,90 @@ pub fn gx_draw_drag_ghost(title: str, hint: str, x: f32, y: f32, colors: GxColor
     })
 }
 
-/// Highlights the pane that would receive the dragged pane.
-pub fn gx_draw_drop_target(l: GxLayout, target_id: u64, view_w: f32, view_h: f32, sidebar_shown: bool, colors: GxColors, mut v: ui.View<u8>) {
+/// Paints the exact slot a dragged pane would take on the hovered target:
+/// a half pane on the nearer edge, or the whole pane when dropped in the
+/// middle to swap. Rounded outer corners follow the card; the split edge
+/// stays square, as in Gexi.
+pub fn gx_draw_drop_target(l: GxLayout, target_id: u64, zone: GxDropZone, view_w: f32, view_h: f32, sidebar_shown: bool, lang: GxLang, mut v: ui.View<u8>) {
     if target_id == 0u64 {
         return
     }
     match gx_layout_card_rect(l, target_id, view_w, view_h, sidebar_shown) {
         .Some(r) => {
-            let accent: ui.Color = ui.Color.from_rgb(0x0a84ffu32, 1.0)
+            if r.w <= 0.0 || r.h <= 0.0 {
+                return
+            }
+            let px: f32 = r.x
+            let py: f32 = r.y
+            let pw: f32 = r.w
+            let ph: f32 = r.h
+            if zone is .Left {
+                pw = r.w * 0.5
+            } else if zone is .Right {
+                px = r.x + r.w * 0.5
+                pw = r.w * 0.5
+            } else if zone is .Top {
+                ph = r.h * 0.5
+            } else if zone is .Bottom {
+                py = r.y + r.h * 0.5
+                ph = r.h * 0.5
+            }
+            let radii: ui.CornerRadii = match zone {
+                .Left => ui.CornerRadii { tl: 16.0, tr: 0.0, br: 0.0, bl: 16.0 },
+                .Right => ui.CornerRadii { tl: 0.0, tr: 16.0, br: 16.0, bl: 0.0 },
+                .Top => ui.CornerRadii { tl: 16.0, tr: 16.0, br: 0.0, bl: 0.0 },
+                .Bottom => ui.CornerRadii { tl: 0.0, tr: 0.0, br: 16.0, bl: 16.0 },
+                .Center => ui.CornerRadii { tl: 16.0, tr: 16.0, br: 16.0, bl: 16.0 },
+            }
+            let accent: ui.Color = ui.Color.from_rgb(0x3b82f6u32, 1.0)
             let st: ui.StyleId = v.style(ui.Style {
-                radius: 14.0,
-                bg: .Some(ui.Color { a: 0.10, ..accent }),
-                border_w: 2.0,
-                border: .Some(ui.Color { a: 0.85, ..accent }),
+                radius: 16.0,
+                radii: .Some(radii),
+                squircle: true,
+                bg: .Some(ui.Color { a: 0.16, ..accent }),
+                border_w: 1.0,
+                border: .Some(ui.Color { a: 0.90, ..accent }),
             })
-            let ox: f32 = if r.x < 0.0 { 0.0 } else { r.x }
-            let oy: f32 = if r.y < 0.0 { 0.0 } else { r.y }
-            let ww: f32 = r.w
-            let hh: f32 = r.h
-            let _ = colors
+            let pill_st: ui.StyleId = v.style(ui.Style {
+                bg: .Some(accent),
+                radius: 7.0,
+                pad: ui.Insets { left: 9.0, top: 0.0, right: 9.0, bottom: 0.0, specified: true },
+            })
+            let label_st: ui.StyleId = v.style(ui.Style {
+                color: .Some(ui.Color.from_rgb(0xffffffffu32, 1.0)),
+                font: ui.Font.sized(11.0, ui.FACE_MEDIUM),
+            })
+            let label: str = match zone {
+                .Left => gx_text(lang, "Split left", "左半屏"),
+                .Right => gx_text(lang, "Split right", "右半屏"),
+                .Top => gx_text(lang, "Split up", "上半屏"),
+                .Bottom => gx_text(lang, "Split down", "下半屏"),
+                .Center => gx_text(lang, "Swap panes", "交换窗格"),
+            }
+            let ox: f32 = if px < 0.0 { 0.0 } else { px }
+            let oy: f32 = if py < 0.0 { 0.0 } else { py }
+            let ww: f32 = if pw > view_w - ox { view_w - ox } else { pw }
+            let hh: f32 = if ph > view_h - oy { view_h - oy } else { ph }
+            if ww <= 0.0 || hh <= 0.0 {
+                return
+            }
             v.stack("drop_target_layer", ui.Box { w: .Fill, h: .Fill }, |mut v| {
                 v.col("drop_target_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                     if oy > 0.0 {
                         v.spacer("drop_target_top", .Fill, .Fixed { pt: oy })
                     }
-                    v.row("drop_target_row", ui.Box { w: .Fill, h: .Fixed { pt: hh }, gap: 0.0 }, |mut v| {
+                    v.row("drop_target_row", ui.Box { w: .Fill, h: .Fixed { pt: hh }, gap: 0.0 }) { mut v =>
                         if ox > 0.0 {
                             v.spacer("drop_target_left", .Fixed { pt: ox }, .Fill)
                         }
-                        v.rect("drop_target_box", ui.Box { style: st, w: .Fixed { pt: ww }, h: .Fixed { pt: hh } })
-                    })
+                        v.col("drop_target_box", ui.Box { style: st, w: .Fixed { pt: ww }, h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { mut v =>
+                            v.row("drop_target_pill", ui.Box { style: pill_st, w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                                v.text("drop_target_label", label, label_st)
+                            }
+                        }
+                        v.spacer("drop_target_right", .Fill, .Fill)
+                    }
+                    v.spacer("drop_target_bottom", .Fill, .Fill)
                 }
             })
         }
@@ -1248,6 +1302,125 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
             shell.groups[group].rows[row].title.clone()
         } else { "" },
         .None => "",
+    }
+}
+
+/// Rect of the sidebar control currently under the pointer, used to anchor
+/// tooltips centered on the control as Gexi does.
+pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
+    if !shell.sidebar_shown || shell.hover_x < 0.0 || shell.hover_y < 0.0 {
+        return .None
+    }
+    let hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
+    let content_left: f32 = GX_SIDE_PAD_L
+    let content_w: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_L - GX_SIDE_PAD_R
+    let btn_top: f32 = (GX_SIDE_HEADER_H - GX_SIDE_BTN_H) * 0.5
+    match hit {
+        .ToggleSidebar => .Some(ui.Rect { x: GX_SIDE_TOGGLE_LEFT, y: btn_top, w: GX_SIDE_BTN_W, h: GX_SIDE_BTN_H }),
+        .NewSession => {
+            let left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+            .Some(ui.Rect { x: left, y: btn_top, w: GX_SIDE_BTN_W, h: GX_SIDE_BTN_H })
+        }
+        .Search => {
+            let plus_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+            let left: f32 = plus_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
+            .Some(ui.Rect { x: left, y: btn_top, w: GX_SIDE_BTN_W, h: GX_SIDE_BTN_H })
+        }
+        .Stats => {
+            let plus_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+            let search_left: f32 = plus_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
+            let left: f32 = search_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
+            .Some(ui.Rect { x: left, y: btn_top, w: GX_SIDE_BTN_W, h: GX_SIDE_BTN_H })
+        }
+        .Remote => {
+            let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
+            .Some(ui.Rect { x: GX_SIDE_BTN_RIGHT, y: footer_top, w: GX_SIDE_BTN_W, h: GX_SIDE_FOOTER_H })
+        }
+        .Settings => {
+            let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
+            let left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+            .Some(ui.Rect { x: left, y: footer_top, w: GX_SIDE_BTN_W, h: GX_SIDE_FOOTER_H })
+        }
+        .Menu { item } => {
+            let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
+            let idx: u64 = 0u64
+            let found: bool = false
+            for i in 0..items.len() {
+                if items[i] == item {
+                    idx = i
+                    found = true
+                }
+            }
+            if !found {
+                return .None
+            }
+            let y: f32 = GX_SIDE_HEADER_H + GX_SIDE_MENU_PAD + idx.to_f32() * GX_SIDE_MENU_ROW_H
+            .Some(ui.Rect { x: content_left, y: y, w: content_w, h: GX_SIDE_MENU_ROW_H })
+        }
+        .Group { index } => {
+            if index >= shell.groups.len() {
+                return .None
+            }
+            let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
+            let menu_extra: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
+            let list_top: f32 = GX_SIDE_HEADER_H + menu_extra + GX_SIDE_LIST_TOP
+            let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) { shell.sidebar_scroll } else { 0.0 }
+            let cursor: f32 = 0.0
+            for gi in 0..index {
+                cursor += GX_SIDE_GROUP_H
+                if !shell.groups[gi].collapsed {
+                    cursor += shell.groups[gi].rows.len().to_f32() * GX_SIDE_ROW_PITCH
+                }
+                cursor += GX_SIDE_GROUP_SPACING
+            }
+            let y: f32 = list_top + cursor - scroll
+            .Some(ui.Rect { x: content_left, y: y, w: content_w, h: GX_SIDE_GROUP_H })
+        }
+        .Session { group, row } => {
+            if group >= shell.groups.len() || row >= shell.groups[group].rows.len() {
+                return .None
+            }
+            let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
+            let menu_extra: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
+            let list_top: f32 = GX_SIDE_HEADER_H + menu_extra + GX_SIDE_LIST_TOP
+            let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) { shell.sidebar_scroll } else { 0.0 }
+            let cursor: f32 = 0.0
+            for gi in 0..group {
+                cursor += GX_SIDE_GROUP_H
+                if !shell.groups[gi].collapsed {
+                    cursor += shell.groups[gi].rows.len().to_f32() * GX_SIDE_ROW_PITCH
+                }
+                cursor += GX_SIDE_GROUP_SPACING
+            }
+            cursor += GX_SIDE_GROUP_H
+            for ri in 0..row {
+                cursor += GX_SIDE_ROW_PITCH
+            }
+            let y: f32 = list_top + cursor + GX_SIDE_ROW_MARGIN_Y - scroll
+            .Some(ui.Rect { x: content_left, y: y, w: content_w, h: GX_SIDE_ROW_H })
+        }
+        _ => .None,
+    }
+}
+
+/// Rect of a pane's title-name chip, used to anchor its drag hint tooltip.
+pub fn gx_title_tip_rect(l: GxLayout, target_id: u64, view_w: f32, view_h: f32, sidebar_shown: bool, style: GxPaneStyle) -> Option<ui.Rect> {
+    if target_id == 0u64 {
+        return .None
+    }
+    match gx_layout_card_rect(l, target_id, view_w, view_h, sidebar_shown) {
+        .Some(r) => {
+            let tb_h: f32 = gx_titlebar_h(style)
+            if tb_h <= 0.0 || r.w <= 0.0 {
+                return .None
+            }
+            let row_center: f32 = r.y + 6.0 + (tb_h - 6.0) * 0.5
+            let title: str = gx_layout_pane_title(l, target_id)
+            let shown: str = gx_truncate_title(title, GX_TITLEBAR_MAX_CHARS)
+            let chip_w: f32 = 34.0 + gx_title_label_w(shown)
+            .Some(ui.Rect { x: r.x + 12.0, y: row_center - GX_TITLE_CHIP_H * 0.5, w: chip_w, h: GX_TITLE_CHIP_H })
+        }
+        .None => .None,
     }
 }
 

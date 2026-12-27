@@ -148,6 +148,7 @@ struct GxApp {
     drag_dy: f32 = 0.0,
     drag_title: str = "",
     drag_target: u64 = 0u64,
+    drag_zone: GxDropZone = .Center,
     drag_hint: str = "",
     /// Leaf id whose title-name chip is hovered (0 = none).
     title_hover: u64 = 0u64,
@@ -578,17 +579,23 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
             gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }
         if !app.show_settings && !app.show_stats && !app.search_open && !app.drawer.open && !app.context.open && !app.res_open {
-            let tip: str = gx_sidebar_tip(app.shell)
-            if tip.len == 0u64 && app.title_hover != 0u64 {
-                tip = gx_text(gx_lang_for(app.settings.locale), "Hold and drag to move this pane", "按住拖动以移动此窗格")
-            }
-            if tip.len > 0u64 {
-                gx_draw_tooltip(tip, app.shell.hover_x + 14.0, app.shell.hover_y + 18.0, app.colors, app.view_w, app.view_h, mut v)
+            let side_tip: str = gx_sidebar_tip(app.shell)
+            if side_tip.len > 0u64 {
+                match gx_sidebar_tip_rect(app.shell) {
+                    .Some(r) => gx_draw_tooltip(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v),
+                    .None => {},
+                }
+            } else if app.title_hover != 0u64 {
+                let tip: str = gx_text(gx_lang_for(app.settings.locale), "Hold and drag to move this pane", "按住拖动以移动此窗格")
+                match gx_title_tip_rect(app.layout, app.title_hover, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) {
+                    .Some(r) => gx_draw_tooltip(tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v),
+                    .None => {},
+                }
             }
         }
         gx_draw_resource_popover(app.res_open, app.res, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
         if app.drag_pane != 0u64 {
-            gx_draw_drop_target(app.layout, app.drag_target, app.view_w, app.view_h, app.shell.sidebar_shown, app.colors, mut v)
+            gx_draw_drop_target(app.layout, app.drag_target, app.drag_zone, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.lang, mut v)
             gx_draw_drag_ghost(app.drag_title, app.drag_hint, app.drag_x - app.drag_dx, app.drag_y - app.drag_dy, app.colors, app.view_w, app.view_h, mut v)
         }
         gx_draw_context_menu(app.context, app.colors, app.view_w, app.view_h, mut v)
@@ -2380,6 +2387,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         app.drag_dx = tx_pt - (side_w + GX_GUTTER + r.x + 12.0)
                         app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + 6.0 + (gx_titlebar_h(app.shell.pane_style) - 6.0) * 0.5 - GX_TITLE_CHIP_H * 0.5)
                         app.drag_target = 0u64
+                        app.drag_zone = .Center
                         app.drag_hint = ""
                         gx_notice_show(mut app.shell, gx_text(app.shell.lang, "drag onto the other pane to move it", "拖到另一个窗格以移动"), now_ns)
                         scene.invalidate()
@@ -2405,21 +2413,25 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             match gx_layout_drop_zone(app.layout, cw_m, ch_m, under, mx, my) {
                                 .Some(zone) => {
                                     app.drag_target = under
+                                    app.drag_zone = zone
                                     app.drag_hint = gx_drop_hint(zone, app.shell.lang)
                                     gx_notice_show(mut app.shell, gx_drop_hint(zone, app.shell.lang), now_ns)
                                 }
                                 .None => {
                                     app.drag_target = 0u64
+                                    app.drag_zone = .Center
                                     app.drag_hint = ""
                                 },
                             }
                         } else {
                             app.drag_target = 0u64
+                            app.drag_zone = .Center
                             app.drag_hint = ""
                         }
                     }
                     .None => {
                         app.drag_target = 0u64
+                        app.drag_zone = .Center
                         app.drag_hint = ""
                     },
                 }
@@ -2438,6 +2450,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 drag_pane = 0u64
                 app.drag_pane = 0u64
                 app.drag_target = 0u64
+                app.drag_zone = .Center
                 app.drag_hint = ""
                 match gx_layout_hit(app.layout, cw, ch, ux, uy) {
                     .Some(under) => {
