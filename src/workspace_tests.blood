@@ -151,3 +151,24 @@ test "sidebar rows infer agent kind from saved pane fields and command" {
     assert gx_side_agent_symbol("sweet-blood") == "sparkles"
     assert gx_side_agent_symbol("") == "terminal"
 }
+
+test "root and empty cwd are rejected for sessions" {
+    assert gx_cwd_valid("/tmp/project")
+    assert !gx_cwd_valid("")
+    assert !gx_cwd_valid("/")
+    assert !gx_cwd_valid(".")
+    let json: str = "{\"projects\":[{\"dir\":\"/\",\"sessions\":[{\"id\":\"s-root\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p1\",\"workingDirectory\":\"/\"}}}]}]}"
+    let shell: GxShell = gx_read_workspace(json) ?? GxShell {}
+    let picked: str = gx_shell_select(mut shell, 0u64, 0u64)
+    assert picked == "s-root"
+    assert gx_selected_dir(shell) == ""
+}
+
+test "default cwd prefers the most recent valid project" {
+    provide { std.sys.SystemEnv } {
+        let shell: GxShell = GxShell {}
+        shell.groups.push(GxSideGroup { title: "未分组", dir: "/", rows: Vec.new<GxSideRow>(), collapsed: false })
+        shell.groups.push(GxSideGroup { title: "Gexix", dir: "/Users/someone/coolweb/Gexix", rows: Vec.new<GxSideRow>(), collapsed: false })
+        assert gx_default_cwd(shell) == "/Users/someone/coolweb/Gexix"
+    }
+}

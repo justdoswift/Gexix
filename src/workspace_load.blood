@@ -104,7 +104,7 @@ pub fn gx_sidebar_from_sessions() -> GxShell needs { std.sys.Env, std.sys.Fs, st
             }
         }
         if group_at < 0i64 {
-            let gtitle: str = if cwd.len() > 0u64 { gx_base_name(cwd) } else { "Gexix" }
+            let gtitle: str = if gx_cwd_valid(cwd) { gx_base_name(cwd) } else if cwd.len() == 0u64 { "Gexix" } else { "未分组" }
             shell.groups.push(GxSideGroup { title: gtitle, dir: cwd.clone(), rows: Vec.new<GxSideRow>(), collapsed: false })
             group_at = (shell.groups.len() - 1u64).to_i64()
         }

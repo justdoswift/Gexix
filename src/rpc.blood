@@ -33,7 +33,8 @@ pub fn GxRpc.open(program: str, args: Vec<str>, cwd: str) -> GxRpc
     for a in args {
         cmd.args.push(a.clone())
     }
-    cmd.cwd = cwd.clone()
+    let safe_cwd: str = if gx_cwd_valid(cwd) { cwd.clone() } else { gx_home_cwd() }
+    cmd.cwd = safe_cwd
     let child: std.sys.IoChild = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
     GxRpc { child: move child, buf: std.bytes.Bytes.with_capacity(gx_READ_BUF_CAP), next_id: 1u64 }
 }

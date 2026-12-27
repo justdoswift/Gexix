@@ -538,17 +538,25 @@ priv fn gx_rpc_launch_args(opts: GxOptions) -> Vec<str> needs { std.sys.Env, std
 }
 
 /// Working directory an RPC pane's child starts in.
-priv fn gx_rpc_cwd(opts: GxOptions) -> str {
-    if opts.cwd.len() > 0u64 { opts.cwd.clone() } else { "." }
+priv fn gx_rpc_cwd(opts: GxOptions) -> str needs { std.sys.Env } {
+    if gx_cwd_valid(opts.cwd) { opts.cwd.clone() } else { gx_home_cwd() }
 }
 
-/// Working directory of the current sidebar selection, falling back to opts.cwd.
-priv fn gx_rpc_active_dir(app: GxRpcApp, opts: GxOptions) -> str {
+/// opts.cwd when explicitly valid, otherwise the most recent valid project.
+priv fn gx_rpc_cwd_for(opts: GxOptions, shell: GxShell) -> str needs { std.sys.Env } {
+    if gx_cwd_valid(opts.cwd) {
+        return opts.cwd.clone()
+    }
+    gx_default_cwd(shell)
+}
+
+/// Working directory of the current sidebar selection, falling back to the default project.
+priv fn gx_rpc_active_dir(app: GxRpcApp, opts: GxOptions) -> str needs { std.sys.Env } {
     let d: str = gx_selected_dir(app.shell)
-    if d.len() > 0u64 {
+    if gx_cwd_valid(d) {
         return d
     }
-    gx_rpc_cwd(opts)
+    gx_rpc_cwd_for(opts, app.shell)
 }
 
 /// Launch args for an RPC child, replacing any inherited --session with
@@ -848,7 +856,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let program: str = gx_rpc_program(opts.program)
     let startup_resume: str = gx_selected_resume(shell)
     let startup_dir: str = gx_selected_dir(shell)
-    let cwd: str = if startup_dir.len() > 0u64 { startup_dir } else { gx_rpc_cwd(opts) }
+    let cwd: str = if gx_cwd_valid(startup_dir) { startup_dir } else { gx_rpc_cwd_for(opts, shell) }
     if shell.panes.len() == 0u64 {
         let pane_title: str = if startup_resume.len() > 0u64 { gx_selected_title(shell) } else { opts.title.clone() }
         shell.panes.push(GxPane { title: pane_title, path: cwd.clone(), branch: gx_git_branch(cwd) })

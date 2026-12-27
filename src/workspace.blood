@@ -25,6 +25,37 @@ pub fn gx_base_name(dir: str) -> str {
     path[start..end].clone()
 }
 
+/// A usable project directory: never empty, root, or the bare `.` fallback.
+pub fn gx_cwd_valid(dir: str) -> bool {
+    let p: str = dir.trim()
+    p.len() > 0u64 && p != "/" && p != "."
+}
+
+/// HOME as the last-resort directory for a new session.
+pub fn gx_home_cwd() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => if gx_cwd_valid(home) { home } else { "/" },
+        .None => "/",
+    }
+}
+
+/// Most recent valid project directory in the sidebar, else HOME.
+pub fn gx_default_cwd(shell: GxShell) -> str needs { std.sys.Env } {
+    for gi in 0..shell.groups.len() {
+        let d: str = shell.groups[gi].dir.clone()
+        if gx_cwd_valid(d) {
+            return d
+        }
+        for ri in 0..shell.groups[gi].rows.len() {
+            let rd: str = shell.groups[gi].rows[ri].dir.clone()
+            if gx_cwd_valid(rd) {
+                return rd
+            }
+        }
+    }
+    gx_home_cwd()
+}
+
 /// The first pane label under a layout node: a leaf's own label, or the first
 /// labelled leaf of a split. Empty when nothing is labelled.
 priv fn gx_first_pane_label(c: std.json.Cursor, depth: u64) -> str fails { std.json.Bad } {

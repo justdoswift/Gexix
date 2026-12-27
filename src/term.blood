@@ -551,9 +551,10 @@ priv fn gx_spawn_session(
     if sessions.len() > 0u64 {
         env.push(("PI_BLOOD_SESSION_DIR", sessions))
     }
+    let safe_cwd: str = if gx_cwd_valid(cwd) { cwd.clone() } else { gx_home_cwd() }
     let resolved: str = gx_resolve_program(program)
     try {
-        .Ok(ui.terminal.LocalSession.spawn_with_env(resolved, args, cwd, size, env.view_of(), .None)?)
+        .Ok(ui.terminal.LocalSession.spawn_with_env(resolved, args, safe_cwd, size, env.view_of(), .None)?)
     } catch {
         err => .Err(err),
     }
@@ -1441,7 +1442,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let startup_resume: str = gx_selected_resume(shell)
     let startup_args: Vec<str> = gx_session_args_checked(opts.args, startup_resume)
     let startup_dir: str = gx_selected_dir(shell)
-    let startup_cwd: str = if startup_dir.len() > 0u64 { startup_dir } else { opts.cwd.clone() }
+    let startup_cwd: str = if gx_cwd_valid(startup_dir) { startup_dir } else if gx_cwd_valid(opts.cwd) { opts.cwd.clone() } else { gx_default_cwd(shell) }
     let spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
         gx_spawn_session(opts.program, startup_args.view_of(), startup_cwd, size, light)
     let session: ui.terminal.LocalSession = match move spawned {
@@ -2787,13 +2788,13 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             let spawn_cwd: str = app.base_cwd.clone()
             let picked_cwd: str = app.new_session_cwd.clone()
             app.new_session_cwd = ""
-            if picked_cwd.len() > 0u64 {
+            if gx_cwd_valid(picked_cwd) {
                 spawn_cwd = picked_cwd
-            } else if selected_dir.len() > 0u64 {
+            } else if gx_cwd_valid(selected_dir) {
                 spawn_cwd = selected_dir
             }
-            if spawn_cwd.len() == 0u64 {
-                spawn_cwd = app.cwd.clone()
+            if !gx_cwd_valid(spawn_cwd) {
+                spawn_cwd = if gx_cwd_valid(app.cwd.clone()) { app.cwd.clone() } else { gx_default_cwd(app.shell.clone()) }
             }
             let focused_id: u64 = app.layout.focused
             let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =

@@ -1011,10 +1011,10 @@ pub fn gx_selected_dir(shell: GxShell) -> str {
         for ri in 0..g.rows.len() {
             let r: GxSideRow = g.rows[ri]
             if r.selected {
-                if r.dir.len() > 0u64 {
+                if gx_cwd_valid(r.dir) {
                     return r.dir.clone()
                 }
-                if g.dir.len() > 0u64 {
+                if gx_cwd_valid(g.dir) {
                     return g.dir.clone()
                 }
                 return ""
