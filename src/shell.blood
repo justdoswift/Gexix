@@ -32,8 +32,8 @@ pub const GX_GUTTER: f32 = 6.0
 /// Pane cards run to the window's top edge so their headers share the
 /// traffic-light line (Rex alignment); only right and bottom stay inset.
 pub const GX_GUTTER_TOP: f32 = 8.0
-pub const GX_GUTTER_RIGHT: f32 = 12.0
-pub const GX_GUTTER_BOTTOM: f32 = 12.0
+pub const GX_GUTTER_RIGHT: f32 = 8.0
+pub const GX_GUTTER_BOTTOM: f32 = 8.0
 pub const GX_CANVAS_INSET_X: f32 = GX_GUTTER + GX_GUTTER_RIGHT
 pub const GX_CANVAS_INSET_Y: f32 = GX_GUTTER_TOP + GX_GUTTER_BOTTOM
 /// Sidebar header: the traffic-light line, with the icon buttons at its right end.
@@ -442,12 +442,12 @@ pub fn GxColors.dark() -> GxColors {
         bg: ui.Color.from_rgb(0x2d2d2eu32, 1.0),
         surface: ui.Color.from_rgb(0x14171bu32, 1.0),
         sidebar: ui.Color.from_rgb(0x2d2d2eu32, 1.0),
-        border: ui.Color.from_rgb(0x3a3e43u32, 1.0),
+        border: ui.Color.from_rgb(0x35393eu32, 1.0),
         text: ui.Color.from_rgb(0xe7edf2u32, 1.0),
         muted: ui.Color.from_rgb(0x8a8d91u32, 1.0),
         subtle: ui.Color.from_rgb(0x4a4e54u32, 1.0),
-        selection: ui.Color.from_rgb(0x3a3a3cu32, 1.0),
-        hover: ui.Color.from_rgb(0x353537u32, 1.0),
+        selection: ui.Color.from_rgb(0x2e2e30u32, 1.0),
+        hover: ui.Color.from_rgb(0x333335u32, 1.0),
         accent: ui.Color.from_rgb(0x477fefu32, 1.0),
         raised: ui.Color.from_rgb(0x1e2227u32, 1.0),
         tint_rgb: 0x2d2d2eu32,
@@ -556,12 +556,14 @@ priv fn gx_draw_side_row<Msg>(
     mut v: ui.View<Msg>,
 ) {
     let selected: bool = row.selected
-    let on_glass: bool = c.liquid && (selected || hovered || pressed)
+    // Rex dark rows are solid capsules (#2e2e30 fill, #333335 hairline),
+    // not glowing Liquid Glass pills. Light keeps the glass capsule.
+    let on_glass: bool = c.liquid && c.light && (selected || hovered || pressed)
     let glass: ui.Glass = if on_glass { ui.Glass.Pill } else { ui.Glass.Flat }
-    let fill: ui.Color = if c.liquid { gx_glass_notice_tint(c) } else if selected { c.selection } else { c.hover }
-    let bg: Option<ui.Color> = if pressed && c.liquid { .Some(fill) } else if pressed { .Some(c.hover) } else if selected || hovered { .Some(fill) } else { .None }
-    let ring: Option<ui.Color> = if on_glass { .Some(gx_glass_rim_ink(c, selected)) } else if selected { .Some(c.border) } else { .None }
-    let lift: f32 = if selected { if c.liquid { if c.light { 9.0 } else { 10.0 } } else if c.light { 8.0 } else { 0.0 } } else { 0.0 }
+    let fill: ui.Color = if c.liquid { if c.light { gx_glass_notice_tint(c) } else if selected { c.selection } else { c.hover } } else if selected { c.selection } else { c.hover }
+    let bg: Option<ui.Color> = if pressed && on_glass { .Some(fill) } else if pressed { .Some(c.hover) } else if selected || hovered { .Some(fill) } else { .None }
+    let ring: Option<ui.Color> = if on_glass { .Some(gx_glass_rim_ink(c, selected)) } else if selected { .Some(if c.light { c.border } else { c.hover }) } else { .None }
+    let lift: f32 = if selected { if c.liquid { if c.light { 9.0 } else { 0.0 } } else if c.light { 8.0 } else { 0.0 } } else { 0.0 }
     let st: ui.StyleId = v.style(ui.Style {
         bg: bg,
         radius: GX_SIDE_ROW_RADIUS,

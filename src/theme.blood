@@ -161,7 +161,8 @@ pub fn gx_glass_pane_style(c: GxColors, focused: bool) -> ui.Style {
         // Rex dark panel has a visible #3a3e43 hairline; light keeps the glass rim.
         border: .Some(if c.light { gx_glass_rim_ink(c, focused) } else { c.border }),
         glass: ui.Glass.Surface,
-        glass_rim: .Some(gx_glass_rim(c, focused)),
+        // Rex dark panel is a crisp 1px hairline, not a glowing glass rim.
+        glass_rim: if c.light { .Some(gx_glass_rim(c, focused)) } else { .None },
         // Soft falloff under the card edge, as Rex glass reads against the canvas.
         shadow_blur: 18.0,
         shadow_dy: 3.0,
