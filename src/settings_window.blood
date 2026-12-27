@@ -147,7 +147,7 @@ priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t:
     let cur_page: u64 = if page >= safe_pages { 0u64 } else { page }
     let title: str = if dark { gx_text(lang, "Dark Mode", "深色模式") } else { gx_text(lang, "Light Mode", "浅色模式") }
     let active: bool = (dark && !active_light) || (!dark && active_light)
-    let title_txt: str = if active { "${title} · ${gx_text(lang, "Active", "当前")}" } else { title.clone() }
+    let title_txt: str = title.clone()
     let hdr_st: ui.StyleId = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
     let muted_st: ui.StyleId = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
     let btn_bg: ui.StyleId = v.style(ui.Style { bg: .Some(t.track), radius: 10.0 })
@@ -156,6 +156,10 @@ priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t:
     let right_hov: bool = match hov { .ThemePage { dark: d, delta } => d == dark && delta > 0i64, _ => false }
     v.row("sw_theme_hdr_${gi}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SW_THEME_HDR_H }, align: .Center, gap: 0.0 }) { mut v =>
         v.text("sw_theme_hdr_t_${gi}", title_txt, hdr_st)
+        if active {
+            v.spacer("sw_theme_hdr_tag_gap_${gi}", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+            v.text("sw_theme_hdr_tag_${gi}", gx_text(lang, "Active", "当前"), muted_st)
+        }
         v.spacer("sw_theme_hdr_gap_${gi}", .Fill, .Fixed { pt: 1.0 })
         v.text("sw_theme_pages_${gi}", "${std.text.show<u64>(cur_page + 1u64)} / ${std.text.show<u64>(safe_pages)}", muted_st)
         v.spacer("sw_theme_pages_gap_${gi}", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
@@ -168,6 +172,11 @@ priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t:
         }
     }
     v.spacer("sw_theme_hgap_${gi}", .Fill, .Fixed { pt: GX_SW_THEME_HDR_GAP })
+    v.row("sw_theme_labels_${gi}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SW_THEME_LABELS_H }, gap: 16.0, align: .Center }) { mut v =>
+        v.text_box("sw_theme_lbl_default_${gi}", gx_text(lang, "Default", "默认"), .Fixed { pt: GX_SW_THEME_CARD_W }, .Fixed { pt: 16.0 }, muted_st)
+        v.text("sw_theme_lbl_builtin_${gi}", gx_text(lang, "Built-in", "内置"), muted_st)
+    }
+    v.spacer("sw_theme_lgap_${gi}", .Fill, .Fixed { pt: GX_SW_THEME_LABELS_GAP })
     v.row("sw_theme_cards_${gi}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SW_THEME_CARD_H + GX_SW_THEME_LABEL_GAP + GX_SW_THEME_LABEL_H }, gap: GX_SW_THEME_GAP, align: .Start }) { mut v =>
         for slot in 0..GX_SW_THEME_PER_PAGE {
             let idx: u64 = cur_page * GX_SW_THEME_PER_PAGE + slot
@@ -176,16 +185,18 @@ priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t:
                 let current: str = if dark { s.theme_dark.clone() } else { s.theme_light.clone() }
                 let selected: bool = current == name
                 let dc: GxColors = gx_colors_for(!dark)
-                let cbg: ui.Color = dc.bg
+                let cbg: ui.Color = dc.surface
                 let cfg: ui.Color = dc.text
                 let cacc: ui.Color = dc.accent
                 let bbg: ui.Color = gx_sw_theme_dot(name, dark, 0u64)
                 let bfg: ui.Color = gx_sw_theme_dot(name, dark, 3u64)
                 match gx_rex_theme_for(name) {
                     .Some(rt) => {
+                        // Gexi previewFor uses the terminal palette (term fg/cursor),
+                        // not the chrome text/accent.
                         cbg = gx_theme_rgb(rt.term_bg)
-                        cfg = gx_theme_rgb(rt.text)
-                        cacc = gx_theme_rgb(rt.accent)
+                        cfg = gx_theme_rgb(rt.term_fg)
+                        cacc = gx_theme_rgb(rt.term_cursor)
                         bbg = gx_theme_rgb(rt.ansi[0u64])
                         bfg = gx_theme_rgb(rt.ansi[3u64])
                     }

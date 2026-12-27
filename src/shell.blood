@@ -426,6 +426,27 @@ priv fn gx_colors_theme(light: bool, liquid: bool, theme_name: str) -> GxColors 
     gx_colors_with_glass(light, liquid)
 }
 
+/// Gexi backdrop: Comfortable uses the chrome/sidebar ground (tk.Muted),
+/// Compact uses the terminal/pane background (tk.Background).
+pub fn gx_backdrop_color(c: GxColors, style: GxPaneStyle) -> ui.Color {
+    match style {
+        .Compact => c.surface,
+        .Comfortable => c.bg,
+    }
+}
+
+/// Gexi quiet vertical light on dark Liquid Glass sides.
+pub fn gx_dark_side_gradient(c: GxColors) -> Option<ui.Gradient> {
+    if c.liquid && !c.light {
+        return .Some(ui.Gradient {
+            from: ui.Color.from_rgb(0xffffffffu32, 0.07),
+            to: ui.Color.from_rgb(0xffffffffu32, 0.02),
+            vertical: true,
+        })
+    }
+    .None
+}
+
 /// Dark shell colours: warm-ink text on near-black, a white capsule for the selected row.
 pub fn GxColors.dark() -> GxColors {
     GxColors {
@@ -828,7 +849,9 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.View<Msg>) {
     let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
     let press_hit: GxSideHit = shell.press_hit
-    let side_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.sidebar) }
+    // Gexi sidebar paints no background: the root backdrop (plus the dark
+    // glass vertical light) runs under both the sidebar and the canvas.
+    let side_bg: Option<ui.Color> = .None
     let side_st: ui.StyleId = v.style(ui.Style { bg: side_bg, clip_children: true })
     let list_pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: GX_SIDE_PAD_L, top: GX_SIDE_LIST_TOP, right: GX_SIDE_PAD_R, bottom: GX_SIDE_PAD_R, specified: true },
@@ -1475,8 +1498,8 @@ pub fn gx_draw_shell<Msg>(
     body: |mut ui.View<Msg>| -> (),
     mut v: ui.View<Msg>,
 ) {
-    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
-    let root: ui.StyleId = v.style(ui.Style { bg: root_bg })
+    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(gx_backdrop_color(c, shell.pane_style)) }
+    let root: ui.StyleId = v.style(ui.Style { bg: root_bg, gradient: gx_dark_side_gradient(c) })
     let pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true },
     })

@@ -703,8 +703,8 @@ priv fn gx_term_title_btn_at(app: GxApp, id: u64, px: f32, py: f32) -> u8 {
 priv fn gx_draw_term_tree(app: GxApp, mut v: ui.View<u8>) {
     let shell: GxShell = app.shell
     let c: GxColors = app.colors
-    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.bg) }
-    let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg })
+    let root_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(gx_backdrop_color(c, shell.pane_style)) }
+    let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg, gradient: gx_dark_side_gradient(c) })
     let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true } })
     let side_t: f32 = v.spring("sidebar_slide", if shell.sidebar_shown { 1.0 } else { 0.0 }, motion.GLIDE)
     let side_a: f32 = if side_t < 0.0 { 0.0 } else if side_t > 1.0 { 1.0 } else { side_t }

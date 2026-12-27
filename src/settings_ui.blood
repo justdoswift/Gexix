@@ -246,9 +246,11 @@ pub const GX_SW_THEME_RING: f32 = 2.0
 pub const GX_SW_THEME_GAP: f32 = 10.0
 pub const GX_SW_THEME_HDR_H: f32 = 24.0
 pub const GX_SW_THEME_HDR_GAP: f32 = 4.0
+pub const GX_SW_THEME_LABELS_H: f32 = 16.0
+pub const GX_SW_THEME_LABELS_GAP: f32 = 4.0
 pub const GX_SW_THEME_LABEL_GAP: f32 = 4.0
 pub const GX_SW_THEME_LABEL_H: f32 = 20.0
-pub const GX_SW_THEME_STRIP_H: f32 = 140.0
+pub const GX_SW_THEME_STRIP_H: f32 = 160.0
 pub const GX_SW_THEME_PER_PAGE: u64 = 4u64
 
 pub fn gx_settings_tab_at(index: u64) -> GxSettingsTab {
@@ -429,7 +431,7 @@ pub fn gx_settings_theme_card_rect(tab: GxSettingsTab, dark: bool, slot: u64, vi
         .Some(sy) => {
             let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
             let x0: f32 = panel.x + GX_SET_SIDEBAR_W + GX_SET_FORM_PAD_X
-            let y: f32 = sy + GX_SW_THEME_HDR_H + GX_SW_THEME_HDR_GAP
+            let y: f32 = sy + GX_SW_THEME_HDR_H + GX_SW_THEME_HDR_GAP + GX_SW_THEME_LABELS_H + GX_SW_THEME_LABELS_GAP
             .Some(GxSearchRect {
                 x: x0 + slot.to_f32() * (GX_SW_THEME_CARD_W + GX_SW_THEME_GAP),
                 y: y,
