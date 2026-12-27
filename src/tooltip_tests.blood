@@ -1,0 +1,133 @@
+/// Tooltip regression tests: rapid hover switching must not wedge the tooltip,
+/// and a scrolled sidebar must anchor tooltips to the rows actually drawn.
+namespace gexix
+
+const GX_TIP_TEST_FRAME_NS: u64 = 16_666_667u64
+const GX_TIP_TEST_SETTLE_NS: u64 = 2_000_000_000u64
+
+@derive(Copy)
+struct GxTipTestApp {
+    open: bool = false,
+    phase: u64 = 0u64,
+}
+
+priv fn gx_tip_test_draw(app: GxTipTestApp, mut v: ui.View<u8>) {
+    v.stack("tip_test_root", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+        if app.open {
+            let label: str = if app.phase % 2u64 == 0u64 { "Rapid tooltip even row" } else { "Rapid tooltip odd row" }
+            let ay: f32 = 80.0 + (app.phase % 7u64).to_f32() * 18.0
+            gx_draw_tooltip(label, 100.0, ay, 100.0, 32.0, gx_colors_for(false), 600.0, 400.0, mut v)
+        }
+    })
+}
+
+priv fn gx_tip_test_on(mut app: GxTipTestApp, move msg: u8, move cmds: ui.Cmds<u8>) -> ui.Cmds<u8> {
+    let _ = app
+    let _ = msg
+    cmds
+}
+
+priv fn gx_tip_test_step(mut w: ui.Scene<u8>, mut app: GxTipTestApp, mut sh: ui.Window, t_ns: u64) -> ui.engine.FrameKind {
+    w.invalidate()
+    w.input_with(mut app, .Tick { now_ns: t_ns }, gx_tip_test_draw, gx_tip_test_on)
+    w.step_with(app, mut sh, ui.OutlineText {}, gx_tip_test_draw)
+}
+
+test "rapid tooltip text and anchor changes keep the tooltip visible" {
+    let app = GxTipTestApp { open: false, phase: 0u64 }
+    let w = ui.Scene.open<u8>(2048u64, 600.0, 400.0)
+    let sh = ui.Window.headless(.Dark)
+    let t: u64 = 0u64
+    let _ = gx_tip_test_step(mut w, mut app, mut sh, t)
+    for cyc in 0..300u64 {
+        app.phase = cyc
+        app.open = cyc % 2u64 == 0u64
+        t += GX_TIP_TEST_FRAME_NS
+        let _ = gx_tip_test_step(mut w, mut app, mut sh, t)
+    }
+    app.phase = 301u64
+    app.open = true
+    t += GX_TIP_TEST_FRAME_NS
+    let _ = gx_tip_test_step(mut w, mut app, mut sh, t)
+    t += GX_TIP_TEST_SETTLE_NS
+    let _ = gx_tip_test_step(mut w, mut app, mut sh, t)
+    let layer: ui.Id = ui.key("tip_test_root").child("tooltip_layer")
+    let found: bool = w.slab.shown.find(layer) is .Some(_)
+    let alpha: f32 = if found { w.slab.shown.alpha[w.slab.shown.find(layer) ?? 0u64] } else { -1.0 }
+    let box_rect: Option<ui.Rect> = w.rect_of(layer.child("tooltip_col").child("tooltip_row").child("tooltip_shadow_wide").child("tooltip_shadow_tight").child("tooltip_box"))
+    let rect_ok: bool = match box_rect { .Some(r) => r.w > 10.0 && r.h > 10.0, .None => false }
+    let live_n: u64 = w.slab.shown.exiting_from.to_u64()
+    let total_n: u64 = w.slab.shown.id.len()
+    let busy: bool = w.wants_frame_now()
+    w.close()
+    assert found
+    assert alpha > 0.95
+    assert rect_ok
+    assert live_n == total_n
+    assert !busy
+}
+
+priv fn gx_tip_sidebar_draw(shell: GxShell, mut v: ui.View<u8>) {
+    v.col("side_test_root", ui.Box { w: .Fixed { pt: GX_SIDEBAR_W }, h: .Fixed { pt: 700.0 } }, |mut v| {
+        gx_draw_sidebar(shell, gx_colors_for(false), GX_SIDEBAR_W, mut v)
+    })
+}
+
+priv fn gx_tip_side_on(mut app: GxShell, move msg: u8, move cmds: ui.Cmds<u8>) -> ui.Cmds<u8> {
+    let _ = app
+    let _ = msg
+    cmds
+}
+
+test "sidebar tooltip anchor follows the drawn row after scrolling" {
+    let app: GxShell = GxShell {}
+    app.win_h = 700.0
+    let g: GxSideGroup = GxSideGroup { title: "proj" }
+    for i in 0..30u64 {
+        g.rows.push(GxSideRow { id: "s", title: "row" })
+    }
+    app.groups.push(g)
+    let w = ui.Scene.open<u8>(8192u64, 900.0, 700.0)
+    let sh = ui.FakeShell {}
+    w.invalidate()
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, gx_tip_sidebar_draw)
+    let scroll_list: ui.Id = ui.key("side_test_root").child("sidebar").child("sidebar_scroll").child("sidebar_list")
+    w.input_with(mut app, ui.Input.Wheel { x: 100.0, y: 300.0, dy: 120.0 }, gx_tip_sidebar_draw, gx_tip_side_on)
+    w.invalidate()
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, gx_tip_sidebar_draw)
+    let drawn: f32 = gx_sidebar_presented_scroll(w, scroll_list, app)
+    let row_id: ui.Id = scroll_list.child("side_group_0").child("side_row_box_5")
+    let row_opt: Option<ui.Rect> = w.rect_of(row_id)
+    w.close()
+    assert drawn > 100.0
+    assert row_opt is .Some(_)
+    let row: ui.Rect = match row_opt { .Some(r) => r, .None => ui.Rect.zero() }
+    app.sidebar_scroll = drawn
+    app.hover_x = 100.0
+    app.hover_y = row.y + 3.0 + 16.0
+    let hit: GxSideHit = gx_sidebar_hit_scrolled(app.hover_x, app.hover_y, 700.0, app, drawn)
+    let tip_opt: Option<ui.Rect> = gx_sidebar_tip_rect(app)
+    assert hit is GxSideHit.Session { group: 0u64, row: 5u64 }
+    let tip: ui.Rect = match tip_opt { .Some(r) => r, .None => ui.Rect.zero() }
+    let diff: i64 = ((tip.y - (row.y + 3.0)) * 100.0).to_i64()
+    assert diff == 0i64
+}
+test "the RPC sidebar list id resolves in the real window tree" {
+    let app: GxRpcApp = GxRpcApp {}
+    app.view_w = 900.0
+    app.view_h = 700.0
+    app.canvas_w = 640.0
+    app.canvas_h = 680.0
+    app.shell = gx_demo_shell()
+    app.shell.win_h = 700.0
+    let w = ui.Scene.open<u8>(8192u64, 900.0, 700.0)
+    let sh = ui.FakeShell {}
+    w.invalidate()
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, gx_draw_rpc)
+    let list_id: ui.Id = gx_rpc_sidebar_list_id()
+    let rect: Option<ui.Rect> = w.rect_of(list_id)
+    let scroll: f32 = gx_sidebar_presented_scroll(w, list_id, app.shell)
+    w.close()
+    assert rect is .Some(_)
+    assert scroll == 0.0
+}

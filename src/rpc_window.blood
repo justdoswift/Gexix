@@ -7,6 +7,12 @@ priv const gx_RPC_SHOT_MIN_NS: u64 = 900_000_000u64
 /// ...and at most this long when a turn never settles.
 priv const gx_RPC_SHOT_BUDGET_NS: u64 = 8_000_000_000u64
 
+/// Full Scene key path of the sidebar list scroller inside the RPC window.
+priv fn gx_rpc_sidebar_list_id() -> ui.Id {
+    ui.key("rpc_root").child("gexix_root").child("shell_stack").child("gexix_main").child("sidebar").child("sidebar_scroll").child("sidebar_list")
+}
+
+
 priv fn gx_rpc_is_exec(path: str) -> bool needs { std.sys.Fs } {
     let st: std.sys.Stat = try {
         std.sys.Fs.stat(path)?
@@ -982,7 +988,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         scene.input_with(mut app, ui.Input.Tick { now_ns: now_ns }, gx_draw_rpc, gx_rpc_on_ignore)
-        let scroll_now: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+        let scroll_now: f32 = gx_sidebar_presented_scroll(scene, gx_rpc_sidebar_list_id(), app.shell)
         if scroll_now != app.shell.sidebar_scroll {
             app.shell.sidebar_scroll = scroll_now
             scene.invalidate()
@@ -1096,7 +1102,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let over_id: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_title_name_at(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) }
                 let in_side: bool = app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W
                 if in_side {
-                    app.shell.sidebar_scroll = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                    app.shell.sidebar_scroll = gx_sidebar_presented_scroll(scene, gx_rpc_sidebar_list_id(), app.shell)
                 }
                 let side_now: GxSideHit = if in_side {
                     gx_sidebar_hit_scrolled(cursor_x, cursor_y, app.view_h, app.shell, app.shell.sidebar_scroll)
@@ -1198,7 +1204,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let py_c: f32 = ev.b.to_f32() / 16.0
                 app.context.start(px_c, py_c)
                 if app.shell.sidebar_shown && px_c >= 0.0 && px_c < GX_SIDEBAR_W {
-                    let side_scroll_c: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                    let side_scroll_c: f32 = gx_sidebar_presented_scroll(scene, gx_rpc_sidebar_list_id(), app.shell)
                     match gx_sidebar_hit_scrolled(px_c, py_c, app.view_h, app.shell, side_scroll_c) {
                         .Session { group, row } => {
                             let row_title: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].title.clone() } else { "" }
@@ -1250,7 +1256,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 if !gx_resource_panel_inside(rx_pt, ry_pt, app.view_w, app.view_h) {
                     let on_gauge: bool = false
                     if app.shell.sidebar_shown && rx_pt >= 0.0 && rx_pt < GX_SIDEBAR_W {
-                        let sc_res: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                        let sc_res: f32 = gx_sidebar_presented_scroll(scene, gx_rpc_sidebar_list_id(), app.shell)
                         let gh_res: GxSideHit = gx_sidebar_hit_scrolled(rx_pt, ry_pt, app.view_h, app.shell, sc_res)
                         if gh_res is GxSideHit.Stats { on_gauge = true }
                     }
@@ -1280,7 +1286,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let sx: f32 = ev.a.to_f32() / 16.0
                 let sy: f32 = ev.b.to_f32() / 16.0
                 if sx >= 0.0 && sx < GX_SIDEBAR_W {
-                    let side_scroll: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                    let side_scroll: f32 = gx_sidebar_presented_scroll(scene, gx_rpc_sidebar_list_id(), app.shell)
                     let hit: GxSideHit = gx_sidebar_hit_scrolled(sx, sy, app.view_h, app.shell, side_scroll)
                     if hit != GxSideHit.None {
                         app.shell.press_hit = hit
@@ -1559,7 +1565,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 match ui.engine.HostEvent.input(ev, cursor_x, cursor_y) {
                     .Some(wheel) => {
                         scene.input_with(mut app, wheel, gx_draw_rpc, gx_rpc_on_ignore)
-                        app.shell.sidebar_scroll = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                        app.shell.sidebar_scroll = gx_sidebar_presented_scroll(scene, gx_rpc_sidebar_list_id(), app.shell)
                         dirty = true
                     }
                     .None => {},

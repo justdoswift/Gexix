@@ -1553,6 +1553,21 @@ test "sidebar hit test follows the list scroll offset" {
     assert moved is GxSideHit.None
 }
 
+/// The sidebar list scroll offset the Scene actually drew. `Scene.scroll_of`
+/// returns the scroll target; while a trackpad scroll is settling the drawn rows
+/// are elsewhere, which made hover hit tests and tooltip anchors miss.
+pub fn gx_sidebar_presented_scroll<Msg>(scene: ui.Scene<Msg>, list_id: ui.Id, shell: GxShell) -> f32 {
+    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
+    let menu_h: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
+    match scene.rect_of(list_id) {
+        .Some(r) => {
+            let drawn: f32 = GX_SIDE_HEADER_H + menu_h - r.y
+            if std.f32.is_finite(drawn) { drawn } else { 0.0 }
+        }
+        .None => 0.0
+    }
+}
+
 /// Tooltip label for whatever sidebar target is under the pointer.
 pub fn gx_sidebar_tip(shell: GxShell) -> str {
     if shell.hover_x < 0.0 || shell.hover_y < 0.0 {
