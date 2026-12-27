@@ -35,8 +35,6 @@ test "sidebar menu entries are translated" {
     assert gx_sidebar_menu_label(.CloseSession, .Zh) == "关闭会话"
     assert gx_sidebar_menu_label(.Settings, .En) == "Settings"
     assert gx_sidebar_menu_label(.Settings, .Zh) == "设置"
-    assert gx_sidebar_menu_label(.Stats, .En) == "Stats"
-    assert gx_sidebar_menu_label(.Stats, .Zh) == "统计"
 }
 
 test "transcript role labels are translated" {

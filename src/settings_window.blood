@@ -6,7 +6,6 @@ pub struct GxSettingsApp {
     pub tab: GxSettingsTab = .General,
     pub view_w: f32 = 880.0,
     pub view_h: f32 = 620.0,
-    pub stats: GxStats = GxStats {},
     /// Pointer position in points, or negative when outside.
     pub hover_x: f32 = -1.0,
     pub hover_y: f32 = -1.0,
@@ -487,7 +486,7 @@ pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHo
     if !h.alive {
         return
     }
-    h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab, stats: gx_load_stats(gx_stats_path()) }
+    h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab }
     let bolt: GxBoltInfo = gx_bolt_info()
     h.app.bolt_installed = bolt.installed
     h.app.bolt_version = bolt.version.clone()
@@ -669,30 +668,6 @@ struct GxInfoRow {
     pub value: str = "",
 }
 
-priv fn gx_sw_fmt_ms(ms: u64) -> str {
-    let sec: u64 = ms / 1000u64
-    if sec >= 3600u64 {
-        return "${std.text.show<u64>(sec / 3600u64)}h ${std.text.show<u64>((sec % 3600u64) / 60u64)}m"
-    }
-    if sec >= 60u64 {
-        return "${std.text.show<u64>(sec / 60u64)}m ${std.text.show<u64>(sec % 60u64)}s"
-    }
-    "${std.text.show<u64>(sec)}s"
-}
-
-priv fn gx_sw_fmt_cost(c: f64) -> str {
-    let cents: u64 = (c * 100.0 + 0.5).to_u64()
-    let out: str = "$"
-    out.push(std.text.show<u64>(cents / 100u64))
-    out.push(".")
-    let frac: u64 = cents % 100u64
-    if frac < 10u64 {
-        out.push("0")
-    }
-    out.push(std.text.show<u64>(frac))
-    out
-}
-
 priv fn gx_sw_info_card(key: str, rows: Vec<GxInfoRow>, t: GxSwTheme, mut v: ui.View<u8>) {
     let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.card_bg), radius: 10.0, border_w: 1.0, border: .Some(t.card_border), clip_children: true })
     let div_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.divider) })
@@ -723,15 +698,6 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
     let section: str = ""
     let note: str = ""
     match app.tab {
-        .Usage => {
-            section = gx_text(lang, "Activity", "活动")
-            rows.push(GxInfoRow { label: gx_text(lang, "Sessions", "会话数"), value: std.text.show<u64>(app.stats.sessions) })
-            rows.push(GxInfoRow { label: gx_text(lang, "Tasks succeeded", "任务成功 / 总数"), value: "${std.text.show<u64>(app.stats.tasks_ok)} / ${std.text.show<u64>(app.stats.tasks)}" })
-            rows.push(GxInfoRow { label: gx_text(lang, "Requests", "请求数"), value: std.text.show<u64>(app.stats.requests) })
-            rows.push(GxInfoRow { label: gx_text(lang, "Total time", "总时长"), value: gx_sw_fmt_ms(app.stats.elapsed_ms) })
-            rows.push(GxInfoRow { label: gx_text(lang, "Cost", "累计成本"), value: gx_sw_fmt_cost(app.stats.cost_usd) })
-            note = gx_text(lang, "Aggregated from Sweet summary snapshots.", "汇总自 Sweet 会话摘要文件。")
-        }
         .Agent => {
             section = gx_text(lang, "Bolt", "Bolt")
             rows.push(GxInfoRow { label: gx_text(lang, "Runtime", "运行时"), value: "Pi-Bolt · sweet-bolt" })
@@ -794,7 +760,6 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
 priv fn gx_sw_key_tab(tab: GxSettingsTab) -> str {
     match tab {
         .General => "general",
-        .Usage => "usage",
         .Agent => "agent",
         .Themes => "themes",
         .Notifications => "notifications",

@@ -214,7 +214,6 @@ pub fn gx_settings_hit(x: f32, y: f32, style: GxPaneStyle, count: u64) -> GxSett
 @derive(Eq, Copy, Show)
 pub enum GxSettingsTab {
     General,
-    Usage,
     Agent,
     Themes,
     Notifications,
@@ -232,7 +231,7 @@ pub const GX_SET_TAB_TOP: f32 = 38.0
 pub const GX_SET_TAB_H: f32 = 32.0
 pub const GX_SET_TAB_GAP: f32 = 1.0
 pub const GX_SET_TAB_PAD: f32 = 8.0
-pub const GX_SET_TAB_COUNT: u64 = 10u64
+pub const GX_SET_TAB_COUNT: u64 = 9u64
 pub const GX_SET_FORM_PAD_X: f32 = 22.0
 pub const GX_SET_FORM_PAD_TOP: f32 = 28.0
 pub const GX_SET_FORM_PAD_BOTTOM: f32 = 20.0
@@ -258,14 +257,13 @@ pub const GX_SET_CARD_RADIUS: f32 = 10.0
 pub fn gx_settings_tab_at(index: u64) -> GxSettingsTab {
     match index {
         0u64 => .General,
-        1u64 => .Usage,
-        2u64 => .Agent,
-        3u64 => .Themes,
-        4u64 => .Notifications,
-        5u64 => .Permissions,
-        6u64 => .Keyboard,
-        7u64 => .Worktrees,
-        8u64 => .Archive,
+        1u64 => .Agent,
+        2u64 => .Themes,
+        3u64 => .Notifications,
+        4u64 => .Permissions,
+        5u64 => .Keyboard,
+        6u64 => .Worktrees,
+        7u64 => .Archive,
         _ => .Advanced,
     }
 }
@@ -273,22 +271,20 @@ pub fn gx_settings_tab_at(index: u64) -> GxSettingsTab {
 pub fn gx_settings_tab_index(tab: GxSettingsTab) -> u64 {
     match tab {
         .General => 0u64,
-        .Usage => 1u64,
-        .Agent => 2u64,
-        .Themes => 3u64,
-        .Notifications => 4u64,
-        .Permissions => 5u64,
-        .Keyboard => 6u64,
-        .Worktrees => 7u64,
-        .Archive => 8u64,
-        .Advanced => 9u64,
+        .Agent => 1u64,
+        .Themes => 2u64,
+        .Notifications => 3u64,
+        .Permissions => 4u64,
+        .Keyboard => 5u64,
+        .Worktrees => 6u64,
+        .Archive => 7u64,
+        .Advanced => 8u64,
     }
 }
 
 pub fn gx_settings_tab_label(tab: GxSettingsTab, lang: GxLang) -> str {
     match tab {
         .General => gx_text(lang, "General", "通用"),
-        .Usage => gx_text(lang, "Usage", "用量"),
         .Agent => "Agent",
         .Themes => gx_text(lang, "Themes", "主题"),
         .Notifications => gx_text(lang, "Notifications", "通知"),
@@ -303,7 +299,6 @@ pub fn gx_settings_tab_label(tab: GxSettingsTab, lang: GxLang) -> str {
 pub fn gx_settings_tab_icon(tab: GxSettingsTab) -> str {
     match tab {
         .General => "gearshape",
-        .Usage => "chart.bar",
         .Agent => "leaf",
         .Themes => "paintpalette",
         .Notifications => "bell",
