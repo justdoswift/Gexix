@@ -784,18 +784,18 @@ priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>)
 
 /// Draws the session sidebar at its fixed 240 pt width: an icon header, the
 /// scrollable list of projects and sessions, and a footer with stats and settings.
-priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
+priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.View<Msg>) {
     let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
     let press_hit: GxSideHit = shell.press_hit
     let side_bg: Option<ui.Color> = if c.liquid { .None } else { .Some(c.sidebar) }
-    let side_st: ui.StyleId = v.style(ui.Style { bg: side_bg })
+    let side_st: ui.StyleId = v.style(ui.Style { bg: side_bg, clip_children: true })
     let list_pad: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: GX_SIDE_PAD_L, top: GX_SIDE_LIST_TOP, right: GX_SIDE_PAD_R, bottom: GX_SIDE_PAD_R, specified: true },
     })
     let divider: ui.StyleId = v.style(ui.Style { bg: .Some(c.border) })
     v.col("sidebar", ui.Box {
         style: side_st,
-        w: .Fixed { pt: GX_SIDEBAR_W },
+        w: .Fixed { pt: width },
         h: .Fill,
         gap: 0.0,
     }) { mut v =>
@@ -1390,15 +1390,20 @@ pub fn gx_draw_drop_target(l: GxLayout, target_id: u64, zone: GxDropZone, view_w
 /// Draws the floating sidebar toggle beside the traffic lights while the
 /// sidebar is hidden, so the sidebar can always be brought back.
 pub fn gx_draw_sidebar_toggle_float<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
-    if shell.sidebar_shown {
+    let t: f32 = v.spring("sidebar_toggle_show", if shell.sidebar_shown { 0.0 } else { 1.0 }, ui.motion.GLIDE)
+    if shell.sidebar_shown || t <= 0.001 {
         return
     }
+    let a: f32 = if t > 1.0 { 1.0 } else { t }
     let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
     let toggle_hover: bool = hover_hit is GxSideHit.ToggleSidebar
     let toggle_press: bool = shell.press_hit is GxSideHit.ToggleSidebar
     let btn_top: f32 = GX_CHROME_CENTER_Y - GX_SIDE_BTN_H * 0.5
+    let fade_st: ui.StyleId = v.style(ui.Style { opacity: a })
     v.row("sidebar_toggle_layer", ui.Box { w: .Fill, h: .Fill, justify: .Start, align: .Start, pad: ui.Insets { left: GX_SIDE_TOGGLE_LEFT, top: btn_top, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
-        gx_draw_side_icon(0u32, "sidebar.left", c, c.muted, toggle_hover, toggle_press, mut v)
+        v.col("sidebar_toggle_fade", ui.Box { style: fade_st, w: .Hug, h: .Hug, gap: 0.0 }) { mut v =>
+            gx_draw_side_icon(0u32, "sidebar.left", c, c.muted, toggle_hover, toggle_press, mut v)
+        }
     }
 }
 
@@ -1432,18 +1437,21 @@ pub fn gx_draw_shell<Msg>(
     })
     let sh_wide: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 1u32) } else { ui.Style {} })
     let sh_tight: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 0u32) } else { ui.Style {} })
+    let side_t: f32 = v.spring("sidebar_slide", if shell.sidebar_shown { 1.0 } else { 0.0 }, ui.motion.GLIDE)
+    let side_a: f32 = if side_t < 0.0 { 0.0 } else if side_t > 1.0 { 1.0 } else { side_t }
+    let side_w: f32 = GX_SIDEBAR_W * side_a
+    let title_left: f32 = 12.0 + (GX_TITLE_UNDER_CHROME_LEFT - 12.0) * (1.0 - side_a)
     v.col("gexix_root", ui.Box { style: root, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         v.stack("shell_stack", ui.Box { w: .Fill, h: .Fill }, |mut v| {
             v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                if shell.sidebar_shown {
-                    gx_draw_sidebar(shell, c, mut v)
+                if side_w > 0.5 {
+                    gx_draw_sidebar(shell, c, side_w, mut v)
                 }
                 v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                     v.col("pane_shadow_wide", ui.Box { style: sh_wide, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                         v.col("pane_shadow_tight", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                             v.col("pane_card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
                                 if shell.panes.len() > 0u64 {
-                                    let title_left: f32 = if shell.sidebar_shown { 12.0 } else { GX_TITLE_UNDER_CHROME_LEFT }
                                     gx_draw_titlebar(0u32, shell.panes[0u64].title, shell.panes[0u64].path, shell.panes[0u64].branch, c, shell.pane_style, title_left, false, false, btn_hover, mut v)
                                 }
                                 body(mut v)
