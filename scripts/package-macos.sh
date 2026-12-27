@@ -17,6 +17,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 blood build gexix.main --release -o "$APP/Contents/MacOS/Gexix"
 # AppIcon.icns is produced by scripts/make-icns.sh from assets/icon.
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+mkdir -p "$APP/Contents/Resources/fonts"
+cp assets/fonts/*.ttf "$APP/Contents/Resources/fonts/"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
