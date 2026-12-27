@@ -1289,7 +1289,7 @@ priv fn gx_term_reflow(
 
 /// Entry: dispatches to the offscreen capture or the live window.
 pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Env }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Env, GxResLibc }
 {
     if opts.probe {
         let dir: str = if opts.cwd.len() > 0u64 { opts.cwd.clone() } else { "." }
@@ -1306,7 +1306,7 @@ pub fn run(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64
 
 /// Opens the window, spawns Sweet behind a PTY, and pumps both until the window closes.
 pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
-    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process }
+    needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, GxResLibc }
 {
     let settings: GxSettings = gx_load_settings(gx_settings_path())
     let light: bool = gx_effective_light(opts.light, settings.appearance)
@@ -1595,7 +1595,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             scene.invalidate()
         }
         if res_sample.child.is_some() {
-            match gx_res_sample_step(mut res_sample) {
+            match gx_res_sample_step(mut res_sample, now_ns) {
                 .Ready(meter) => {
                     if app.res_open {
                         app.res = meter

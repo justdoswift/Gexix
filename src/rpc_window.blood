@@ -685,7 +685,7 @@ priv fn gx_pump_rpc(mut rpc: GxRpc, mut t: GxTranscript, ix: u64) -> u64
 
 /// Opens a window driven by the RPC channel instead of a PTY.
 pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, event_cap: u64) -> u8
-    needs { ui.WindowHost, std.sys.Process, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Env }
+    needs { ui.WindowHost, std.sys.Process, std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Env, GxResLibc }
 {
     let headless: bool = shot is .Some(_)
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
@@ -947,7 +947,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             dirty = true
         }
         if res_sample.child.is_some() {
-            match gx_res_sample_step(mut res_sample) {
+            match gx_res_sample_step(mut res_sample, now_ns) {
                 .Ready(meter) => {
                     if app.res_open {
                         app.res = meter

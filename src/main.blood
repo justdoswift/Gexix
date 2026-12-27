@@ -14,6 +14,7 @@ pub fn main() -> u8 {
         std.os.Libc,
         pty.PtySys,
         ui.WindowHost,
+        GxResLibc,
         std.tasks.Tasks = std.tasks.PoolTasks,
     } {
         std.sys.Process.ignore_sigpipe()
