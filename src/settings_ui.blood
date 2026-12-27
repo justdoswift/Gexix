@@ -235,6 +235,15 @@ pub const GX_SET_SECTION_H: f32 = 16.0
 pub const GX_SET_SECTION_GAP: f32 = 6.0
 pub const GX_SET_ROW_H: f32 = 46.0
 pub const GX_SET_SECTION_SPACE: f32 = 20.0
+pub const GX_SW_THEME_CARD_W: f32 = 144.0
+pub const GX_SW_THEME_CARD_H: f32 = 88.0
+pub const GX_SW_THEME_GAP: f32 = 10.0
+pub const GX_SW_THEME_HDR_H: f32 = 24.0
+pub const GX_SW_THEME_HDR_GAP: f32 = 4.0
+pub const GX_SW_THEME_LABEL_GAP: f32 = 4.0
+pub const GX_SW_THEME_LABEL_H: f32 = 20.0
+pub const GX_SW_THEME_STRIP_H: f32 = 140.0
+pub const GX_SW_THEME_PER_PAGE: u64 = 4u64
 pub const GX_SET_CARD_RADIUS: f32 = 10.0
 
 pub fn gx_settings_tab_at(index: u64) -> GxSettingsTab {
@@ -373,16 +382,6 @@ pub fn gx_settings_row_rect(tab: GxSettingsTab, index: u64, view_w: f32, view_h:
                 let y: f32 = base + GX_SET_ROW_H + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP
                 .Some(GxSearchRect { x: x, y: y, w: w, h: GX_SET_ROW_H })
             }
-            2u64 => {
-                let y0: f32 = base + GX_SET_ROW_H + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP
-                let y: f32 = y0 + GX_SET_ROW_H + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP
-                .Some(GxSearchRect { x: x, y: y, w: w, h: GX_SET_ROW_H })
-            }
-            3u64 => {
-                let y0: f32 = base + GX_SET_ROW_H + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP
-                let y: f32 = y0 + GX_SET_ROW_H + GX_SET_SECTION_SPACE + GX_SET_SECTION_H + GX_SET_SECTION_GAP + GX_SET_ROW_H
-                .Some(GxSearchRect { x: x, y: y, w: w, h: GX_SET_ROW_H })
-            }
             _ => .None,
         },
         .Advanced => match index {
@@ -422,6 +421,51 @@ pub fn gx_settings_theme_left_rect(row: GxSearchRect) -> GxSearchRect {
     GxSearchRect { x: row.x + row.w - 16.0 - 24.0 - 4.0 - 24.0, y: row.y + (row.h - 24.0) * 0.5, w: 24.0, h: 24.0 }
 }
 
+pub fn gx_settings_theme_section_y(tab: GxSettingsTab, dark: bool, view_w: f32, view_h: f32) -> Option<f32> {
+    if tab != .Themes {
+        return .None
+    }
+    match gx_settings_row_rect(.Themes, 1u64, view_w, view_h) {
+        .Some(row1) => {
+            let y0: f32 = row1.y + row1.h + GX_SET_SECTION_SPACE
+            if dark {
+                return .Some(y0 + GX_SW_THEME_STRIP_H + GX_SET_SECTION_SPACE)
+            }
+            .Some(y0)
+        }
+        .None => .None,
+    }
+}
+
+pub fn gx_settings_theme_card_rect(tab: GxSettingsTab, dark: bool, slot: u64, view_w: f32, view_h: f32) -> Option<GxSearchRect> {
+    match gx_settings_theme_section_y(tab, dark, view_w, view_h) {
+        .Some(sy) => {
+            let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+            let x0: f32 = panel.x + GX_SET_SIDEBAR_W + GX_SET_FORM_PAD_X
+            let y: f32 = sy + GX_SW_THEME_HDR_H + GX_SW_THEME_HDR_GAP
+            .Some(GxSearchRect {
+                x: x0 + slot.to_f32() * (GX_SW_THEME_CARD_W + GX_SW_THEME_GAP),
+                y: y,
+                w: GX_SW_THEME_CARD_W,
+                h: GX_SW_THEME_CARD_H + GX_SW_THEME_LABEL_GAP + GX_SW_THEME_LABEL_H,
+            })
+        }
+        .None => .None,
+    }
+}
+
+pub fn gx_settings_theme_page_rect(tab: GxSettingsTab, dark: bool, delta: i64, view_w: f32, view_h: f32) -> Option<GxSearchRect> {
+    match gx_settings_theme_section_y(tab, dark, view_w, view_h) {
+        .Some(sy) => {
+            let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+            let right_x: f32 = panel.x + panel.w - GX_SET_FORM_PAD_X - 20.0
+            let x: f32 = if delta > 0i64 { right_x } else { right_x - 4.0 - 20.0 }
+            .Some(GxSearchRect { x: x, y: sy + 2.0, w: 20.0, h: 20.0 })
+        }
+        .None => .None,
+    }
+}
+
 priv fn gx_set_rect_has(r: GxSearchRect, x: f32, y: f32) -> bool {
     x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
 }
@@ -435,6 +479,8 @@ pub enum GxSettingsPageHit {
     Row { field: GxSettingRow },
     Select { field: GxSettingRow, value: u64 },
     Step { field: GxSettingRow, delta: i64 },
+    ThemePick { dark: bool, slot: u64 },
+    ThemePage { dark: bool, delta: i64 },
 }
 
 /// Maps a window point in the full-window settings panel to its control.
@@ -500,6 +546,25 @@ pub fn gx_settings_window_hit(x: f32, y: f32, view_w: f32, view_h: f32, tab: GxS
                 }
             }
             .None => {},
+        }
+    }
+    if tab == .Themes {
+        for d in 0..2u64 {
+            let dark: bool = d == 1u64
+            match gx_settings_theme_page_rect(tab, dark, 1i64, view_w, view_h) {
+                .Some(pr) => if gx_set_rect_has(pr, x, y) { return .ThemePage { dark: dark, delta: 1i64 } },
+                .None => {},
+            }
+            match gx_settings_theme_page_rect(tab, dark, -1i64, view_w, view_h) {
+                .Some(pl) => if gx_set_rect_has(pl, x, y) { return .ThemePage { dark: dark, delta: -1i64 } },
+                .None => {},
+            }
+            for slot in 0..GX_SW_THEME_PER_PAGE {
+                match gx_settings_theme_card_rect(tab, dark, slot, view_w, view_h) {
+                    .Some(cr) => if gx_set_rect_has(cr, x, y) { return .ThemePick { dark: dark, slot: slot } },
+                    .None => {},
+                }
+            }
         }
     }
     .None

@@ -10,6 +10,8 @@ pub struct GxSettingsApp {
     /// Pointer position in points, or negative when outside.
     pub hover_x: f32 = -1.0,
     pub hover_y: f32 = -1.0,
+    pub theme_page_light: u64 = 0u64,
+    pub theme_page_dark: u64 = 0u64,
 }
 
 @derive(Copy)
@@ -136,6 +138,122 @@ priv fn gx_sw_hover_from(hit: GxSettingsPageHit) -> GxSwHover {
         .Select { field, value } => GxSwHover { field: gx_sw_field_ord(field), select: value.to_i64() }
         .Step { field, delta } => GxSwHover { field: gx_sw_field_ord(field), step: delta }
         _ => GxSwHover {},
+    }
+}
+
+priv fn gx_sw_theme_dot(name: str, dark: bool, k: u64) -> ui.Color {
+    match gx_rex_theme_for(name) {
+        .Some(rt) => return gx_theme_rgb(rt.ansi[k]),
+        .None => {},
+    }
+    if dark {
+        match k {
+            0u64 => ui.Color.from_rgb(0x2c2c2eu32, 1.0),
+            1u64 => ui.Color.from_rgb(0x3a3a3cu32, 1.0),
+            2u64 => ui.Color.from_rgb(0x48484au32, 1.0),
+            3u64 => ui.Color.from_rgb(0x5a5a5eu32, 1.0),
+            4u64 => ui.Color.from_rgb(0x6c6c70u32, 1.0),
+            5u64 => ui.Color.from_rgb(0x8e8e93u32, 1.0),
+            6u64 => ui.Color.from_rgb(0xaeaeb2u32, 1.0),
+            _ => ui.Color.from_rgb(0xd1d1d6u32, 1.0),
+        }
+    } else {
+        match k {
+            0u64 => ui.Color.from_rgb(0x3d4652u32, 1.0),
+            1u64 => ui.Color.from_rgb(0xc25547u32, 1.0),
+            2u64 => ui.Color.from_rgb(0x57904du32, 1.0),
+            3u64 => ui.Color.from_rgb(0xac8125u32, 1.0),
+            4u64 => ui.Color.from_rgb(0x3a74adu32, 1.0),
+            5u64 => ui.Color.from_rgb(0x91589au32, 1.0),
+            6u64 => ui.Color.from_rgb(0x2f8fa6u32, 1.0),
+            _ => ui.Color.from_rgb(0xe3dccbu32, 1.0),
+        }
+    }
+}
+
+priv fn gx_sw_theme_section(gi: u64, dark: bool, s: GxSettings, lang: GxLang, t: GxSwTheme, hov: GxSettingsPageHit, active_light: bool, page: u64, mut v: ui.View<u8>) {
+    let names: Vec<str> = gx_rex_theme_names(dark)
+    let total: u64 = names.len() + 1u64
+    let pages: u64 = (total + GX_SW_THEME_PER_PAGE - 1u64) / GX_SW_THEME_PER_PAGE
+    let safe_pages: u64 = if pages == 0u64 { 1u64 } else { pages }
+    let cur_page: u64 = if page >= safe_pages { 0u64 } else { page }
+    let title: str = if dark { gx_text(lang, "Dark Mode", "深色模式") } else { gx_text(lang, "Light Mode", "浅色模式") }
+    let active: bool = (dark && !active_light) || (!dark && active_light)
+    let title_txt: str = if active { "${title} · ${gx_text(lang, "Active", "当前")}" } else { title.clone() }
+    let hdr_st: ui.StyleId = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
+    let muted_st: ui.StyleId = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+    let btn_bg: ui.StyleId = v.style(ui.Style { bg: .Some(t.track), radius: 10.0 })
+    let btn_hov: ui.StyleId = v.style(ui.Style { bg: .Some(t.btn_hover_bg), radius: 10.0 })
+    let left_hov: bool = match hov { .ThemePage { dark: d, delta } => d == dark && delta < 0i64, _ => false }
+    let right_hov: bool = match hov { .ThemePage { dark: d, delta } => d == dark && delta > 0i64, _ => false }
+    v.row("sw_theme_hdr_${gi}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SW_THEME_HDR_H }, align: .Center, gap: 0.0 }) { mut v =>
+        v.text("sw_theme_hdr_t_${gi}", title_txt, hdr_st)
+        v.spacer("sw_theme_hdr_gap_${gi}", .Fill, .Fixed { pt: 1.0 })
+        v.text("sw_theme_pages_${gi}", "${std.text.show<u64>(cur_page + 1u64)} / ${std.text.show<u64>(safe_pages)}", muted_st)
+        v.spacer("sw_theme_pages_gap_${gi}", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+        v.row("sw_theme_prev_${gi}", ui.Box { style: if left_hov { btn_hov } else { btn_bg }, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.system_symbol("sw_theme_prev_icon_${gi}", "chevron.left", 10.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: if left_hov { t.text } else { t.muted } })
+        }
+        v.spacer("sw_theme_btns_gap_${gi}", .Fixed { pt: 4.0 }, .Fixed { pt: 1.0 })
+        v.row("sw_theme_next_${gi}", ui.Box { style: if right_hov { btn_hov } else { btn_bg }, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+            v.system_symbol("sw_theme_next_icon_${gi}", "chevron.right", 10.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: if right_hov { t.text } else { t.muted } })
+        }
+    }
+    v.spacer("sw_theme_hgap_${gi}", .Fill, .Fixed { pt: GX_SW_THEME_HDR_GAP })
+    v.row("sw_theme_cards_${gi}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SW_THEME_CARD_H + GX_SW_THEME_LABEL_GAP + GX_SW_THEME_LABEL_H }, gap: GX_SW_THEME_GAP, align: .Start }) { mut v =>
+        for slot in 0..GX_SW_THEME_PER_PAGE {
+            let idx: u64 = cur_page * GX_SW_THEME_PER_PAGE + slot
+            if idx < total {
+                let name: str = if idx == 0u64 { "" } else { names[idx - 1u64].clone() }
+                let current: str = if dark { s.theme_dark.clone() } else { s.theme_light.clone() }
+                let selected: bool = current == name
+                let dc: GxColors = gx_colors_for(!dark)
+                let cbg: ui.Color = dc.bg
+                let cfg: ui.Color = dc.text
+                let cacc: ui.Color = dc.accent
+                let cborder: ui.Color = dc.border
+                let bbg: ui.Color = gx_sw_theme_dot(name, dark, 7u64)
+                let bfg: ui.Color = gx_sw_theme_dot(name, dark, 0u64)
+                match gx_rex_theme_for(name) {
+                    .Some(rt) => {
+                        cbg = gx_theme_rgb(rt.term_bg)
+                        cfg = gx_theme_rgb(rt.text)
+                        cacc = gx_theme_rgb(rt.accent)
+                        cborder = gx_theme_rgb(rt.border)
+                        bbg = gx_theme_rgb(rt.ansi[7u64])
+                        bfg = gx_theme_rgb(rt.ansi[0u64])
+                    }
+                    .None => {},
+                }
+                let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(cbg), radius: 10.0, border_w: if selected { 2.0 } else { 1.0 }, border: .Some(if selected { t.accent } else { cborder }) })
+                let aa_st: ui.StyleId = v.style(ui.Style { color: .Some(cfg), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
+                let badge_st: ui.StyleId = v.style(ui.Style { bg: .Some(bbg), radius: 4.0 })
+                let badge_txt_st: ui.StyleId = v.style(ui.Style { color: .Some(bfg), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+                let acc_st: ui.StyleId = v.style(ui.Style { bg: .Some(cacc), radius: 4.0 })
+                let lbl_st: ui.StyleId = v.style(ui.Style { color: .Some(if selected { t.text } else { t.muted }), font: ui.Font.sized(11.0, if selected { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
+                v.col("sw_theme_cell_${gi}_${slot}", ui.Box { w: .Fixed { pt: GX_SW_THEME_CARD_W }, h: .Fixed { pt: GX_SW_THEME_CARD_H + GX_SW_THEME_LABEL_GAP + GX_SW_THEME_LABEL_H }, gap: GX_SW_THEME_LABEL_GAP }) { mut v =>
+                    v.col("sw_theme_card_${gi}_${slot}", ui.Box { style: card_st, w: .Fixed { pt: GX_SW_THEME_CARD_W }, h: .Fixed { pt: GX_SW_THEME_CARD_H }, gap: 0.0, pad: ui.Insets { left: 9.0, top: 9.0, right: 9.0, bottom: 9.0, specified: true }, justify: .SpaceBetween }) { mut v =>
+                        v.row("sw_theme_top_${gi}_${slot}", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                            v.text("sw_theme_aa_${gi}_${slot}", "Aa", aa_st)
+                            v.spacer("sw_theme_top_gap_${gi}_${slot}", .Fill, .Fixed { pt: 1.0 })
+                            v.row("sw_theme_badge_${gi}_${slot}", ui.Box { style: badge_st, w: .Hug, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center, pad: ui.Insets { left: 6.0, top: 0.0, right: 6.0, bottom: 0.0, specified: true } }) { mut v =>
+                                v.text("sw_theme_badge_t_${gi}_${slot}", "~/", badge_txt_st)
+                            }
+                            v.rect("sw_theme_acc_${gi}_${slot}", ui.Box { style: acc_st, w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 20.0 } })
+                        }
+                        v.row("sw_theme_dots_${gi}_${slot}", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 }, gap: 2.0, align: .Center }) { mut v =>
+                            for k in 0..8u64 {
+                                let dot_st: ui.StyleId = v.style(ui.Style { bg: .Some(gx_sw_theme_dot(name, dark, k)), radius: 3.0 })
+                                v.rect("sw_theme_dot_${gi}_${slot}_${k}", ui.Box { style: dot_st, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } })
+                            }
+                        }
+                    }
+                    v.row("sw_theme_lblwrap_${gi}_${slot}", ui.Box { w: .Fixed { pt: GX_SW_THEME_CARD_W }, h: .Fixed { pt: GX_SW_THEME_LABEL_H }, align: .Center, justify: .Center }) { mut v =>
+                        v.text("sw_theme_lbl_${gi}_${slot}", gx_theme_display_name(name, lang), lbl_st)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -494,6 +612,33 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                     h.dirty = true
                     h.changed = true
                 }
+                .ThemePick { dark, slot } => {
+                    let page: u64 = if dark { h.app.theme_page_dark } else { h.app.theme_page_light }
+                    let idx: u64 = page * GX_SW_THEME_PER_PAGE + slot
+                    let names: Vec<str> = gx_rex_theme_names(dark)
+                    if idx < names.len() + 1u64 {
+                        let chosen: str = if idx == 0u64 { "" } else { names[idx - 1u64].clone() }
+                        if dark { h.app.settings.theme_dark = chosen } else { h.app.settings.theme_light = chosen }
+                        h.app.settings = h.app.settings.healed()
+                        let _ = gx_save_settings(path, h.app.settings)
+                        let light: bool = gx_effective_light(false, h.app.settings.appearance)
+                        let active_theme: str = gx_active_theme_name(h.app.settings, light)
+                        let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
+                        let _ = h.win.set_glass(gx_glass_knobs_theme(hc, h.app.settings.liquid_glass))
+                        h.dirty = true
+                        h.changed = true
+                    }
+                }
+                .ThemePage { dark, delta } => {
+                    let names: Vec<str> = gx_rex_theme_names(dark)
+                    let total: u64 = names.len() + 1u64
+                    let pages: u64 = (total + GX_SW_THEME_PER_PAGE - 1u64) / GX_SW_THEME_PER_PAGE
+                    let safe_pages: u64 = if pages == 0u64 { 1u64 } else { pages }
+                    let cur: u64 = if dark { h.app.theme_page_dark } else { h.app.theme_page_light }
+                    let next: u64 = if delta > 0i64 { if cur + 1u64 >= safe_pages { 0u64 } else { cur + 1u64 } } else if delta < 0i64 { if cur == 0u64 { safe_pages - 1u64 } else { cur - 1u64 } } else { cur }
+                    if dark { h.app.theme_page_dark = next } else { h.app.theme_page_light = next }
+                    h.dirty = true
+                }
                 .Close => {
                     h.open = false
                     h.win.set_visible(false)
@@ -781,11 +926,9 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
                     v.spacer("sw_th_gap2", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
                     gx_sw_card(.Themes, 1u64, 1u64, app.settings, lang, shov, sw_t, mut v)
                     v.spacer("sw_th_space2", .Fill, .Fixed { pt: GX_SET_SECTION_SPACE })
-                    v.row("sw_th_lab3", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
-                        v.text("sw_th_lab3_text", gx_text(lang, "Themes", "主题"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
-                    }
-                    v.spacer("sw_th_gap3", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
-                    gx_sw_card(.Themes, 2u64, 2u64, app.settings, lang, shov, sw_t, mut v)
+                    gx_sw_theme_section(0u64, false, app.settings, lang, sw_t, hover_hit, light, app.theme_page_light, mut v)
+                    v.spacer("sw_th_space3", .Fill, .Fixed { pt: GX_SET_SECTION_SPACE })
+                    gx_sw_theme_section(1u64, true, app.settings, lang, sw_t, hover_hit, light, app.theme_page_dark, mut v)
                 } else if app.tab == .Advanced {
                     v.row("sw_adv_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
                         v.text("sw_adv_lab_text", gx_text(lang, "Terminal", "终端"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
