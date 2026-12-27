@@ -848,8 +848,6 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
         glass_rim: if liquid { .Some(gx_glass_rim(base_c, true)) } else { .None },
         border_w: if liquid { 1.0 } else { 0.0 },
         border: if liquid { .Some(gx_glass_rim_ink(base_c, true)) } else { .None },
-        fade_enter: true,
-        enter_dy: 4.0,
         pad: ui.Insets { left: GX_SET_FORM_PAD_X, top: GX_SET_FORM_PAD_TOP, right: GX_SET_FORM_PAD_X, bottom: GX_SET_FORM_PAD_BOTTOM, specified: true },
     })
     let title_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) })
@@ -875,7 +873,7 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
         bg: if shov.open_config { .Some(sw_t.tab_hover_bg) } else { .None },
         radius: 8.0,
     })
-    let form_key: str = "sw_form_${gx_settings_tab_index(app.tab)}"
+    let form_key: str = "sw_form"
     v.col("settings_window_root", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         v.row("settings_window_body", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.col("settings_sidebar", ui.Box { style: side_st, w: .Fixed { pt: GX_SET_SIDEBAR_W }, h: .Fill, gap: 0.0 }) { mut v =>
