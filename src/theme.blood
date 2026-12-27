@@ -68,11 +68,19 @@ pub fn gx_theme_palette(light: bool) -> GxThemePalette {
 /// (43% in light, 95% in dark, as Gexi does) over the system's glass. The tint is
 /// the warm paper colour, not the darker sidebar shade: the sidebar itself is
 /// transparent so this one tinted sheet runs under both sides of the window.
+pub fn gx_glass_knobs_theme(c: GxColors, enabled: bool) -> ui.GlassKnobs {
+    let tint_rgb: u32 = if c.themed { c.tint_rgb } else if c.light { 0xd8ccb8u32 } else { 0x111113u32 }
+    gx_glass_knobs_rgb(tint_rgb, c.light, enabled)
+}
+
 priv fn gx_glass_knobs(light: bool, enabled: bool) -> ui.GlassKnobs {
+    gx_glass_knobs_rgb(if light { 0xd8ccb8u32 } else { 0x111113u32 }, light, enabled)
+}
+
+priv fn gx_glass_knobs_rgb(tint_rgb: u32, light: bool, enabled: bool) -> ui.GlassKnobs {
     if !enabled {
         return ui.GlassKnobs.off()
     }
-    let tint_rgb: u32 = if light { 0xd8ccb8u32 } else { 0x111113u32 }
     let tint_alpha: f32 = if light { 0.62 } else { 0.949 }
     ui.GlassKnobs {
         glass_opacity: 1.0,
@@ -91,6 +99,9 @@ priv fn gx_glass_knobs(light: bool, enabled: bool) -> ui.GlassKnobs {
 /// glass surfaces over it are filled opaque to avoid sRGB-window over-brightening;
 /// their Liquid Glass look comes from the lit rim, sheen, glow and corner wash.
 pub fn gx_glass_paper_tint(c: GxColors) -> ui.Color {
+    if c.themed {
+        return c.bg
+    }
     if c.light {
         return c.bg
     }
@@ -99,6 +110,9 @@ pub fn gx_glass_paper_tint(c: GxColors) -> ui.Color {
 
 /// The warm-white body small floating surfaces (selected rows, chips, menus) wear.
 pub fn gx_glass_notice_tint(c: GxColors) -> ui.Color {
+    if c.themed {
+        return c.raised
+    }
     if c.light {
         return ui.Color.from_rgb(0xfff8e8u32, 1.0)
     }
@@ -107,6 +121,9 @@ pub fn gx_glass_notice_tint(c: GxColors) -> ui.Color {
 
 /// A header chip's paper body: a shade quieter than a selected row.
 pub fn gx_glass_chip_tint(c: GxColors) -> ui.Color {
+    if c.themed {
+        return c.raised
+    }
     if c.light {
         return ui.Color.from_rgb(0xf9f3e6u32, 1.0)
     }
@@ -119,6 +136,9 @@ pub fn gx_glass_chip_tint(c: GxColors) -> ui.Color {
 /// pre-darkening the linear channels makes the 55% veil land on the sidebar's
 /// tan (#d2c9b9) while leaving ~45% of the native glass and desktop visible.
 pub fn gx_glass_root_veil(c: GxColors) -> ui.Color {
+    if c.themed {
+        return ui.Color { a: if c.light { 0.58 } else { 0.82 }, ..c.sidebar }
+    }
     if c.light {
         return ui.Color.from_rgb(0xa6a097u32, 0.50)
     }
@@ -246,9 +266,49 @@ pub fn gx_terminal_palette(light: bool) -> ui.terminal.Theme {
     }
 }
 
-/// Creates a terminal pane already wearing the appearance's custom theme.
-pub fn gx_pane_new(rows: u64, cols: u64, light: bool) -> ui.terminal.PaneState {
+priv fn gx_srgb_hex(hex: u32) -> ui.terminal.Srgb {
+    ui.terminal.Srgb { r: ((hex >> 16u32) & 255u32).to_u8(), g: ((hex >> 8u32) & 255u32).to_u8(), b: (hex & 255u32).to_u8() }
+}
+
+/// Terminal palette for an appearance, honoring a Rex theme pick when present.
+pub fn gx_terminal_palette_for(light: bool, theme_name: str) -> ui.terminal.Theme {
+    match gx_rex_theme_for(theme_name) {
+        .Some(t) => {
+            if t.dark == !light {
+                let base: ui.terminal.Theme = if light { ui.terminal.Theme.light() } else { ui.terminal.Theme.dark() }
+                return ui.terminal.Theme {
+                    fg: gx_srgb_hex(t.term_fg),
+                    bg: gx_srgb_hex(t.term_bg),
+                    cursor: gx_srgb_hex(t.term_cursor),
+                    cursor_text: gx_srgb_hex(t.term_cursor_text),
+                    selection_bg: gx_srgb_hex(t.term_selection),
+                    selection_alpha: 0.72,
+                    match_bg: gx_srgb_hex(t.term_selection),
+                    active_match_bg: gx_srgb_hex(t.term_cursor),
+                    link_color: gx_srgb_hex(t.ansi[4u64]),
+                    ansi: [
+                        gx_srgb_hex(t.ansi[0u64]), gx_srgb_hex(t.ansi[1u64]), gx_srgb_hex(t.ansi[2u64]), gx_srgb_hex(t.ansi[3u64]),
+                        gx_srgb_hex(t.ansi[4u64]), gx_srgb_hex(t.ansi[5u64]), gx_srgb_hex(t.ansi[6u64]), gx_srgb_hex(t.ansi[7u64]),
+                        gx_srgb_hex(t.ansi[8u64]), gx_srgb_hex(t.ansi[9u64]), gx_srgb_hex(t.ansi[10u64]), gx_srgb_hex(t.ansi[11u64]),
+                        gx_srgb_hex(t.ansi[12u64]), gx_srgb_hex(t.ansi[13u64]), gx_srgb_hex(t.ansi[14u64]), gx_srgb_hex(t.ansi[15u64]),
+                    ],
+                    ..base
+                }
+            }
+        }
+        .None => {},
+    }
+    gx_terminal_palette(light)
+}
+
+/// Creates a terminal pane wearing the selected appearance/theme palette.
+pub fn gx_pane_new_themed(rows: u64, cols: u64, light: bool, theme_name: str) -> ui.terminal.PaneState {
     let p: ui.terminal.PaneState = ui.terminal.PaneState.new(rows, cols, gx_terminal_theme(light))
-    p.set_custom_theme(gx_terminal_palette(light), gx_terminal_theme(light))
+    p.set_custom_theme(gx_terminal_palette_for(light, theme_name), gx_terminal_theme(light))
     p
+}
+
+/// Creates a terminal pane already wearing the default appearance palette.
+pub fn gx_pane_new(rows: u64, cols: u64, light: bool) -> ui.terminal.PaneState {
+    gx_pane_new_themed(rows, cols, light, "")
 }

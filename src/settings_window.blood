@@ -29,6 +29,8 @@ priv fn gx_sw_field_ord(f: GxSettingRow) -> i64 {
         .Animations => 3i64,
         .Sidebar => 4i64,
         .LiquidGlass => 5i64,
+        .ThemeLight => 7i64,
+        .ThemeDark => 8i64,
         .Language => 6i64,
     }
 }
@@ -55,7 +57,31 @@ priv struct GxSwTheme {
     form_bg: ui.Color = ui.Color.from_rgb(0xffffffffu32, 1.0),
 }
 
-priv fn gx_sw_theme(light: bool, liquid: bool) -> GxSwTheme {
+priv fn gx_sw_theme(light: bool, liquid: bool, theme_name: str) -> GxSwTheme {
+    let tc: GxColors = gx_colors_theme(light, liquid, theme_name)
+    if tc.themed {
+        return GxSwTheme {
+            light: light,
+            text: tc.text,
+            muted: tc.muted,
+            card_bg: tc.raised,
+            card_border: tc.border,
+            divider: tc.border,
+            track: tc.hover,
+            seg_sel_bg: tc.selection,
+            seg_hover_bg: tc.hover,
+            row_hover: tc.hover,
+            btn_hover_bg: tc.hover,
+            knob: ui.Color.from_rgb(0xffffffffu32, 1.0),
+            accent: tc.accent,
+            on_accent: tc.accent,
+            off_hover: tc.hover,
+            sel_bg: tc.selection,
+            tab_hover_bg: tc.hover,
+            side_bg: if liquid { .None } else { .Some(tc.sidebar) },
+            form_bg: tc.bg,
+        }
+    }
     if light {
         return GxSwTheme {
             light: true,
@@ -121,6 +147,8 @@ priv fn gx_sw_key(row: GxSettingRow) -> str {
         .Animations => "animations",
         .Sidebar => "sidebar",
         .LiquidGlass => "liquid_glass",
+        .ThemeLight => "theme_light",
+        .ThemeDark => "theme_dark",
         .Language => "language",
     }
 }
@@ -225,6 +253,46 @@ priv fn gx_sw_row(field: GxSettingRow, row_ix: u64, s: GxSettings, lang: GxLang,
                     v.system_symbol("sw_step_down_icon", "chevron.down", 11.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: muted })
                 }
             }
+        } else if field == .ThemeLight || field == .ThemeDark {
+            let dark_theme: bool = field == .ThemeDark
+            let cur_name: str = if dark_theme { s.theme_dark.clone() } else { s.theme_light.clone() }
+            let disp: str = gx_theme_display_name(cur_name, lang)
+            let prev_bg: ui.Color = ui.Color.from_rgb(0xfaf4e8u32, 1.0)
+            let prev_fg: ui.Color = ui.Color.from_rgb(0x3d4652u32, 1.0)
+            let prev_accent: ui.Color = ui.Color.from_rgb(0x12758au32, 1.0)
+            match gx_rex_theme_for(cur_name) {
+                .Some(rt) => {
+                    prev_bg = gx_theme_rgb(rt.term_bg)
+                    prev_fg = gx_theme_rgb(rt.text)
+                    prev_accent = gx_theme_rgb(rt.accent)
+                }
+                .None => {
+                    let dc: GxColors = gx_colors_for(!dark_theme)
+                    prev_bg = dc.bg
+                    prev_fg = dc.text
+                    prev_accent = dc.accent
+                },
+            }
+            let swatch_st: ui.StyleId = v.style(ui.Style { bg: .Some(prev_bg), border_w: 1.0, border: .Some(t.card_border), radius: 6.0 })
+            let swatch_ink: ui.StyleId = v.style(ui.Style { color: .Some(prev_fg), font: ui.Font.sized(10.0, ui.FACE_SEMIBOLD) })
+            let swatch_dot: ui.StyleId = v.style(ui.Style { bg: .Some(prev_accent), radius: 4.0 })
+            let left_hov: bool = hov.field == field_ord && hov.step == -1i64
+            let right_hov: bool = hov.field == field_ord && hov.step == 1i64
+            v.row("sw_theme_ctrl_${key}", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0 }) { mut v =>
+                v.row("sw_theme_swatch_${key}", ui.Box { style: swatch_st, w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, gap: 4.0 }) { mut v =>
+                    v.text("sw_theme_swatch_text_${key}", "Aa", swatch_ink)
+                    v.rect("sw_theme_swatch_dot_${key}", ui.Box { style: swatch_dot, w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 } })
+                }
+                v.text("sw_theme_name_${key}", disp, val_st)
+                v.row("sw_theme_btns_${key}", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, gap: 4.0 }) { mut v =>
+                    v.row("sw_theme_left_${key}", ui.Box { style: if left_hov { btn_hover_bg } else { btn_bg }, w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                        v.system_symbol("sw_theme_left_icon_${key}", "chevron.left", 10.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: if left_hov { text } else { muted } })
+                    }
+                    v.row("sw_theme_right_${key}", ui.Box { style: if right_hov { btn_hover_bg } else { btn_bg }, w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+                        v.system_symbol("sw_theme_right_icon_${key}", "chevron.right", 10.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: if right_hov { text } else { muted } })
+                    }
+                }
+            }
         } else if field == .Language {
             v.row("sw_lang_value", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, gap: 5.0 }) { mut v =>
                 v.text("sw_lang_text", gx_setting_value(s, field), val_st)
@@ -327,8 +395,10 @@ pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHo
     }
     h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab, stats: gx_load_stats(gx_stats_path()) }
     let light: bool = gx_effective_light(false, h.app.settings.appearance)
+    let active_theme: str = gx_active_theme_name(h.app.settings, light)
+    let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
     let _ = h.win.set_theme(gx_tokens_theme(light))
-    let _ = h.win.set_glass(gx_glass_knobs(light, h.app.settings.liquid_glass))
+    let _ = h.win.set_glass(gx_glass_knobs_theme(hc, h.app.settings.liquid_glass))
     h.scene.prefer(gx_motion_for(h.app.settings.animations))
     h.open = true
     h.dirty = true
@@ -394,7 +464,9 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                     h.app.settings = gx_setting_apply(move h.app.settings, field)
                     let _ = gx_save_settings(path, h.app.settings)
                     let light: bool = gx_effective_light(false, h.app.settings.appearance)
-                    let _ = h.win.set_glass(gx_glass_knobs(light, h.app.settings.liquid_glass))
+                    let active_theme: str = gx_active_theme_name(h.app.settings, light)
+                    let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
+                    let _ = h.win.set_glass(gx_glass_knobs_theme(hc, h.app.settings.liquid_glass))
                     h.scene.prefer(gx_motion_for(h.app.settings.animations))
                     h.dirty = true
                     h.changed = true
@@ -403,8 +475,10 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                     h.app.settings = gx_setting_select(move h.app.settings, field, value)
                     let _ = gx_save_settings(path, h.app.settings)
                     let light: bool = gx_effective_light(false, h.app.settings.appearance)
+                    let active_theme: str = gx_active_theme_name(h.app.settings, light)
+                    let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
                     let _ = h.win.set_theme(gx_tokens_theme(light))
-                    let _ = h.win.set_glass(gx_glass_knobs(light, h.app.settings.liquid_glass))
+                    let _ = h.win.set_glass(gx_glass_knobs_theme(hc, h.app.settings.liquid_glass))
                     h.scene.prefer(gx_motion_for(h.app.settings.animations))
                     h.dirty = true
                     h.changed = true
@@ -412,6 +486,10 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                 .Step { field, delta } => {
                     h.app.settings = gx_setting_step(move h.app.settings, field, delta)
                     let _ = gx_save_settings(path, h.app.settings)
+                    let light: bool = gx_effective_light(false, h.app.settings.appearance)
+                    let active_theme: str = gx_active_theme_name(h.app.settings, light)
+                    let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
+                    let _ = h.win.set_glass(gx_glass_knobs_theme(hc, h.app.settings.liquid_glass))
                     h.scene.prefer(gx_motion_for(h.app.settings.animations))
                     h.dirty = true
                     h.changed = true
@@ -610,8 +688,9 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
     let lang: GxLang = gx_lang_for(app.settings.locale)
     let liquid: bool = app.settings.liquid_glass
     let light: bool = gx_effective_light(false, app.settings.appearance)
-    let sw_t: GxSwTheme = gx_sw_theme(light, liquid)
-    let base_c: GxColors = gx_colors_for(light)
+    let active_theme: str = gx_active_theme_name(app.settings, light)
+    let sw_t: GxSwTheme = gx_sw_theme(light, liquid, active_theme)
+    let base_c: GxColors = gx_colors_theme(light, liquid, active_theme)
     let side_bg: Option<ui.Color> = sw_t.side_bg
     let form_bg: ui.Color = sw_t.form_bg
     let text: ui.Color = sw_t.text
@@ -701,6 +780,12 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
                     }
                     v.spacer("sw_th_gap2", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
                     gx_sw_card(.Themes, 1u64, 1u64, app.settings, lang, shov, sw_t, mut v)
+                    v.spacer("sw_th_space2", .Fill, .Fixed { pt: GX_SET_SECTION_SPACE })
+                    v.row("sw_th_lab3", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+                        v.text("sw_th_lab3_text", gx_text(lang, "Themes", "主题"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))
+                    }
+                    v.spacer("sw_th_gap3", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+                    gx_sw_card(.Themes, 2u64, 2u64, app.settings, lang, shov, sw_t, mut v)
                 } else if app.tab == .Advanced {
                     v.row("sw_adv_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
                         v.text("sw_adv_lab_text", gx_text(lang, "Terminal", "终端"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))

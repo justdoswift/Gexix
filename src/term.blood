@@ -136,6 +136,8 @@ struct GxApp {
     behind: Vec<GxTermBehind> = Vec.new<GxTermBehind>(),
     /// Launch directory used for fresh sessions, before a sidebar row moves cwd.
     base_cwd: str = "",
+    /// Explicit project directory for the next new-session restart.
+    new_session_cwd: str = "",
     /// Resource usage popover: open flag and last sample time.
     res_open: bool = false,
     res: GxResMeter = GxResMeter {},
@@ -1340,11 +1342,13 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
         sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
     }
-    let _ = sh.set_glass(gx_glass_knobs(light, settings.liquid_glass))
+    let start_theme: str = gx_active_theme_name(settings, light)
+    let start_colors: GxColors = gx_colors_theme(light, settings.liquid_glass, start_theme)
+    let _ = sh.set_glass(gx_glass_knobs_theme(start_colors, settings.liquid_glass))
     sh.set_visible(true)
 
     let size: vt.GridSize = metrics.grid_for(pane_w, pane_h)
-    let pane: ui.terminal.PaneState = gx_pane_new(size.rows, size.cols, light)
+    let pane: ui.terminal.PaneState = gx_pane_new_themed(size.rows, size.cols, light, start_theme)
     pane.bg_alpha = if settings.liquid_glass { 0.0 } else { 1.0 }
     pane.set_metrics(metrics, effective_pt)
     gx_apply_fonts(mut pane, fonts)
@@ -1391,7 +1395,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let app: GxApp = GxApp {
         pane: move pane,
         shell: move shell,
-        colors: gx_colors_with_glass(light, settings.liquid_glass),
+        colors: gx_colors_theme(light, settings.liquid_glass, start_theme),
         light: light,
         program: opts.program.clone(),
         cwd: startup_cwd.clone(),
@@ -1443,7 +1447,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         continue
                     }
                     let leaf_size: vt.GridSize = gx_term_layout_size(app.layout, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style, id, metrics)
-                    let p: ui.terminal.PaneState = gx_pane_new(leaf_size.rows, leaf_size.cols, app.light)
+                    let p: ui.terminal.PaneState = gx_pane_new_themed(leaf_size.rows, leaf_size.cols, app.light, gx_active_theme_name(app.settings, app.light))
                     p.bg_alpha = if app.colors.liquid { 0.0 } else { 1.0 }
                     p.set_metrics(metrics, effective_pt)
                     gx_apply_fonts(mut p, fonts)
@@ -1517,26 +1521,31 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 let old_anim: bool = app.settings.animations
                 let old_glass: bool = app.settings.liquid_glass
                 let old_appr: GxAppearance = gx_parse_appearance(app.settings.appearance)
+                let old_theme_light: str = app.settings.theme_light.clone()
+                let old_theme_dark: str = app.settings.theme_dark.clone()
                 app.settings = reloaded_cfg
-                if gx_parse_appearance(app.settings.appearance) != old_appr {
-                    let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
-                    app.light = now_light
-                    let _ = sh.set_theme(gx_tokens_theme(now_light))
-                    app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass)
-                    let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass))
-                    app.pane.set_theme(gx_terminal_theme(now_light))
-                    app.pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
-                    app.pane.dirty = true
-                    let bn: u64 = app.behind.len()
-                    for j in 0..bn {
-                        app.behind[j].pane.set_theme(gx_terminal_theme(now_light))
-                        app.behind[j].pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
-                        app.behind[j].pane.dirty = true
+                let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
+                let appr_changed: bool = gx_parse_appearance(app.settings.appearance) != old_appr
+                let cur_theme: str = gx_active_theme_name(app.settings, now_light)
+                let theme_changed: bool = if now_light { app.settings.theme_light != old_theme_light } else { app.settings.theme_dark != old_theme_dark }
+                if appr_changed || theme_changed || app.settings.liquid_glass != old_glass {
+                    if appr_changed {
+                        app.light = now_light
+                        let _ = sh.set_theme(gx_tokens_theme(now_light))
                     }
-                }
-                if app.settings.liquid_glass != old_glass {
-                    app.colors = gx_colors_with_glass(app.light, app.settings.liquid_glass)
-                    let _ = sh.set_glass(gx_glass_knobs(app.light, app.settings.liquid_glass))
+                    app.colors = gx_colors_theme(app.light, app.settings.liquid_glass, cur_theme)
+                    let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, app.settings.liquid_glass))
+                    if appr_changed || theme_changed {
+                        app.pane.set_theme(gx_terminal_theme(app.light))
+                        app.pane.set_custom_theme(gx_terminal_palette_for(app.light, cur_theme), gx_terminal_theme(app.light))
+                        app.pane.dirty = true
+                        let bn: u64 = app.behind.len()
+                        for j in 0..bn {
+                            app.behind[j].pane.set_theme(gx_terminal_theme(app.light))
+                            app.behind[j].pane.set_custom_theme(gx_terminal_palette_for(app.light, cur_theme), gx_terminal_theme(app.light))
+                            app.behind[j].pane.dirty = true
+                        }
+                    }
                     gx_term_apply_glass(mut app)
                 }
                 if app.settings.animations != old_anim {
@@ -1849,15 +1858,28 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
                                 app.light = now_light
                                 let _ = sh.set_theme(gx_tokens_theme(now_light))
-                                app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass)
-                                let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass))
+                                let cur_theme: str = gx_active_theme_name(app.settings, now_light)
+                                app.colors = gx_colors_theme(now_light, app.settings.liquid_glass, cur_theme)
+                                let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, app.settings.liquid_glass))
                                 app.pane.set_theme(gx_terminal_theme(now_light))
-                                app.pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
+                                app.pane.set_custom_theme(gx_terminal_palette_for(now_light, cur_theme), gx_terminal_theme(now_light))
                                 app.pane.dirty = true
                                 let bn: u64 = app.behind.len()
                                 for j in 0..bn {
                                     app.behind[j].pane.set_theme(gx_terminal_theme(now_light))
-                                    app.behind[j].pane.set_custom_theme(gx_terminal_palette(now_light), gx_terminal_theme(now_light))
+                                    app.behind[j].pane.set_custom_theme(gx_terminal_palette_for(now_light, cur_theme), gx_terminal_theme(now_light))
+                                    app.behind[j].pane.dirty = true
+                                }
+                            }
+                            if row is GxSettingRow.ThemeLight || row is GxSettingRow.ThemeDark {
+                                let cur_theme: str = gx_active_theme_name(app.settings, app.light)
+                                app.colors = gx_colors_theme(app.light, app.settings.liquid_glass, cur_theme)
+                                let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, app.settings.liquid_glass))
+                                app.pane.set_custom_theme(gx_terminal_palette_for(app.light, cur_theme), gx_terminal_theme(app.light))
+                                app.pane.dirty = true
+                                let bn: u64 = app.behind.len()
+                                for j in 0..bn {
+                                    app.behind[j].pane.set_custom_theme(gx_terminal_palette_for(app.light, cur_theme), gx_terminal_theme(app.light))
                                     app.behind[j].pane.dirty = true
                                 }
                             }
@@ -1865,8 +1887,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 scene.prefer(gx_motion_for(app.settings.animations))
                             }
                             if row is GxSettingRow.LiquidGlass {
-                                app.colors = gx_colors_with_glass(app.light, app.settings.liquid_glass)
-                                let _ = sh.set_glass(gx_glass_knobs(app.light, app.settings.liquid_glass))
+                                let cur_theme: str = gx_active_theme_name(app.settings, app.light)
+                                app.colors = gx_colors_theme(app.light, app.settings.liquid_glass, cur_theme)
+                                let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, app.settings.liquid_glass))
                                 gx_term_apply_glass(mut app)
                             }
                             if row is GxSettingRow.Sidebar {
@@ -2143,6 +2166,26 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             }
                             scene.invalidate()
                         }
+                        .GroupPlus { index } => {
+                            if index < app.shell.groups.len() {
+                                let dir_i: str = app.shell.groups[index].dir.clone()
+                                app.new_session_cwd = if dir_i.len > 0u64 { dir_i } else { app.cwd.clone() }
+                                restart_wanted = true
+                                restart_id = ""
+                                clear_selection = true
+                                scene.invalidate()
+                            }
+                        }
+                        .GroupMenu { index } => {
+                            let _ = index
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Project menu", "项目菜单"), now_ns)
+                            scene.invalidate()
+                        }
+                        .GroupClose { index } => {
+                            let _ = index
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Close project", "关闭项目"), now_ns)
+                            scene.invalidate()
+                        }
                         .Stats => {
                             app.shell.menu_open = false
                             app.res_open = !app.res_open
@@ -2177,9 +2220,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         }
                         .NewSession => {
                             app.shell.menu_open = false
-                            restart_wanted = true
-                            restart_id = ""
-                            clear_selection = true
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "New project", "创建项目"), now_ns)
                             scene.invalidate()
                         }
                         .Menu { item } => {
@@ -2277,7 +2318,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         let (slots_next, opened) = gx_term_slots_open(move slots, fresh, app.program, app.base_args.view_of(), app.cwd, new_size, app.light)
                         slots = slots_next
                         if opened {
-                            let new_pane: ui.terminal.PaneState = gx_pane_new(new_size.rows, new_size.cols, app.light)
+                            let new_pane: ui.terminal.PaneState = gx_pane_new_themed(new_size.rows, new_size.cols, app.light, gx_active_theme_name(app.settings, app.light))
                             new_pane.set_metrics(metrics, effective_pt)
                             gx_apply_fonts(mut new_pane, fonts)
                             new_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
@@ -2512,7 +2553,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         let (slots_next, opened) = gx_term_slots_open(move slots, fresh, app.program, app.base_args.view_of(), app.cwd, new_size, app.light)
                         slots = slots_next
                         if opened {
-                            let new_pane: ui.terminal.PaneState = gx_pane_new(new_size.rows, new_size.cols, app.light)
+                            let new_pane: ui.terminal.PaneState = gx_pane_new_themed(new_size.rows, new_size.cols, app.light, gx_active_theme_name(app.settings, app.light))
                             new_pane.set_metrics(metrics, effective_pt)
                             gx_apply_fonts(mut new_pane, fonts)
                             new_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
@@ -2617,7 +2658,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             // own cwd: Sweet refuses to resume a session from another project.
             let selected_dir: str = gx_selected_dir(app.shell)
             let spawn_cwd: str = app.base_cwd.clone()
-            if selected_dir.len > 0u64 {
+            let picked_cwd: str = app.new_session_cwd.clone()
+            app.new_session_cwd = ""
+            if picked_cwd.len > 0u64 {
+                spawn_cwd = picked_cwd
+            } else if selected_dir.len > 0u64 {
                 spawn_cwd = selected_dir
             }
             if spawn_cwd.len == 0u64 {
@@ -2631,7 +2676,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     slots = gx_term_slots_close_id(move slots, focused_id)
                     slots.push_linear(GxTermSlot { id: focused_id, local: .Some(move session) })
                     let next_pane: ui.terminal.PaneState =
-                        gx_pane_new(size.rows, size.cols, app.light)
+                        gx_pane_new_themed(size.rows, size.cols, app.light, gx_active_theme_name(app.settings, app.light))
                     next_pane.bg_alpha = if app.colors.liquid { 0.0 } else { 1.0 }
                     next_pane.set_metrics(metrics, effective_pt)
                     gx_apply_fonts(mut next_pane, fonts)
@@ -2774,7 +2819,7 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     let show_settings: bool = opts.open_settings
     let show_stats: bool = opts.stats
     let stats_now: GxStats = if show_stats { gx_load_stats(gx_stats_path()) } else { GxStats {} }
-    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_for(light), light: light, settings: move settings, show_settings: show_settings, show_stats: show_stats, stats: stats_now }
+    let app: GxApp = GxApp { pane: move pane, shell: move shell, colors: gx_colors_theme(light, settings.liquid_glass, gx_active_theme_name(settings, light)), light: light, settings: move settings, show_settings: show_settings, show_stats: show_stats, stats: stats_now }
     let tr: GxTransport = GxTransport { local: move session }
     let scene: ui.Scene<u8> = ui.Scene.open<u8>(512u64, win_w, win_h)
     scene.prefer(gx_motion_for(animations))

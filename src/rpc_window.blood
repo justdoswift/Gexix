@@ -728,8 +728,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     if std.f32.is_finite(win_w) && std.f32.is_finite(win_h) && win_w >= 10.0 && win_h >= 10.0 {
         sh.set_logical_size(win_w.to_u32(), win_h.to_u32())
     }
+    let start_theme: str = gx_active_theme_name(settings, light)
+    let start_liquid: bool = settings.liquid_glass && !headless
+    let start_colors: GxColors = gx_colors_theme(light, start_liquid, start_theme)
     if !headless {
-        let _ = sh.set_glass(gx_glass_knobs(light, settings.liquid_glass))
+        let _ = sh.set_glass(gx_glass_knobs_theme(start_colors, start_liquid))
         sh.set_visible(true)
     }
 
@@ -780,7 +783,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let _ = gx_layout_set_pane_context(mut startup_layout, 1u64, first_title, startup_resume, cwd)
     let app: GxRpcApp = GxRpcApp {
         shell: move shell,
-        colors: gx_colors_with_glass(light, liquid),
+        colors: gx_colors_theme(light, liquid, start_theme),
         transcript: GxTranscript {},
         composer: GxComposer {},
         status: "ready",
@@ -898,19 +901,20 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let old_anim: bool = app.settings.animations
                 let old_glass: bool = app.settings.liquid_glass
                 let old_appr: GxAppearance = gx_parse_appearance(app.settings.appearance)
+                let old_theme_light: str = app.settings.theme_light.clone()
+                let old_theme_dark: str = app.settings.theme_dark.clone()
                 app.settings = reloaded_cfg
-                if gx_parse_appearance(app.settings.appearance) != old_appr {
-                    let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
-                    let _ = sh.set_theme(gx_tokens_theme(now_light))
-                    app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass && !headless)
-                    let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass && !headless))
-                    dirty = true
-                }
-                if app.settings.liquid_glass != old_glass {
-                    let liquid: bool = app.settings.liquid_glass && !headless
-                    let now_light: bool = app.colors.light
-                    app.colors = gx_colors_with_glass(now_light, liquid)
-                    let _ = sh.set_glass(gx_glass_knobs(now_light, liquid))
+                let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
+                let appr_changed: bool = gx_parse_appearance(app.settings.appearance) != old_appr
+                let cur_theme: str = gx_active_theme_name(app.settings, now_light)
+                let theme_changed: bool = if now_light { app.settings.theme_light != old_theme_light } else { app.settings.theme_dark != old_theme_dark }
+                if appr_changed || theme_changed || app.settings.liquid_glass != old_glass {
+                    let liquid_now: bool = app.settings.liquid_glass && !headless
+                    if appr_changed {
+                        let _ = sh.set_theme(gx_tokens_theme(now_light))
+                    }
+                    app.colors = gx_colors_theme(now_light, liquid_now, cur_theme)
+                    let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, liquid_now))
                     dirty = true
                 }
                 if app.settings.animations != old_anim {
@@ -1173,6 +1177,28 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             }
                             dirty = true
                         }
+                        .GroupPlus { index } => {
+                            gx_shell_clear_selection(mut app.shell)
+                            gx_rpc_remember(mut app, "")
+                            app.show_settings = false
+                            let dir_i: str = if index < app.shell.groups.len() && app.shell.groups[index].dir.len > 0u64 { app.shell.groups[index].dir.clone() } else { gx_rpc_active_dir(app, opts) }
+                            let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                            let status: str = gx_text(app.shell.lang, "new session", "新会话")
+                            let (slots_next_g, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: dir_i, title: title, status: status })
+                            slots = slots_next_g
+                            let _ = switched
+                            dirty = true
+                        }
+                        .GroupMenu { index } => {
+                            let _ = index
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Project menu", "项目菜单"), now_ns)
+                            dirty = true
+                        }
+                        .GroupClose { index } => {
+                            let _ = index
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "Close project", "关闭项目"), now_ns)
+                            dirty = true
+                        }
                         .Stats => {
                             app.shell.menu_open = false
                             app.res_open = !app.res_open
@@ -1211,15 +1237,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         }
                         .NewSession => {
                             app.shell.menu_open = false
-                            gx_shell_clear_selection(mut app.shell)
-                            gx_rpc_remember(mut app, "")
-                            app.show_settings = false
-                            let active_dir: str = gx_rpc_active_dir(app, opts)
-                            let title: str = gx_text(app.shell.lang, "New session", "新会话")
-                            let status: str = gx_text(app.shell.lang, "new session", "新会话")
-                            let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: active_dir, title: title, status: status })
-                            slots = slots_next
-                            let _ = switched
+                            gx_notice_unsupported_feature(mut app.shell, app.shell.lang, gx_text(app.shell.lang, "New project", "创建项目"), now_ns)
                             dirty = true
                         }
                         .Menu { item } => {
@@ -1375,17 +1393,27 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             if row is GxSettingRow.Appearance {
                                 let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
                                 let _ = sh.set_theme(gx_tokens_theme(now_light))
-                                app.colors = gx_colors_with_glass(now_light, app.settings.liquid_glass && !headless)
-                                let _ = sh.set_glass(gx_glass_knobs(now_light, app.settings.liquid_glass && !headless))
+                                let liquid_now: bool = app.settings.liquid_glass && !headless
+                                let cur_theme: str = gx_active_theme_name(app.settings, now_light)
+                                app.colors = gx_colors_theme(now_light, liquid_now, cur_theme)
+                                let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, liquid_now))
+                            }
+                            if row is GxSettingRow.ThemeLight || row is GxSettingRow.ThemeDark {
+                                let now_light: bool = app.colors.light
+                                let liquid_now: bool = app.settings.liquid_glass && !headless
+                                let cur_theme: str = gx_active_theme_name(app.settings, now_light)
+                                app.colors = gx_colors_theme(now_light, liquid_now, cur_theme)
+                                let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, liquid_now))
                             }
                             if row is GxSettingRow.Animations {
                                 scene.prefer(gx_motion_for(app.settings.animations))
                             }
                             if row is GxSettingRow.LiquidGlass {
-                                let liquid: bool = app.settings.liquid_glass && !headless
+                                let liquid_now: bool = app.settings.liquid_glass && !headless
                                 let now_light: bool = app.colors.light
-                                app.colors = gx_colors_with_glass(now_light, liquid)
-                                let _ = sh.set_glass(gx_glass_knobs(now_light, liquid))
+                                let cur_theme: str = gx_active_theme_name(app.settings, now_light)
+                                app.colors = gx_colors_theme(now_light, liquid_now, cur_theme)
+                                let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, liquid_now))
                             }
                             if row is GxSettingRow.Language {
                                 app.shell.lang = gx_lang_for(app.settings.locale)

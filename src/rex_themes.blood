@@ -1,0 +1,1240 @@
+/// Built-in Rex theme catalog (generated from Gexi resources/rex-themes.json).
+namespace gexix
+
+pub struct GxRexTheme {
+    pub name: str,
+    pub dark: bool,
+    pub term_bg: u32,
+    pub term_fg: u32,
+    pub term_cursor: u32,
+    pub term_cursor_text: u32,
+    pub term_selection: u32,
+    pub term_selection_text: u32,
+    pub ansi: [u32; 16],
+    pub chrome_bg: u32,
+    pub sidebar: u32,
+    pub raised: u32,
+    pub border: u32,
+    pub border_strong: u32,
+    pub hover: u32,
+    pub selected: u32,
+    pub control: u32,
+    pub text: u32,
+    pub text_secondary: u32,
+    pub accent: u32,
+    pub success: u32,
+    pub warning: u32,
+    pub danger: u32,
+}
+
+pub fn gx_rex_theme_for(name: str) -> Option<GxRexTheme> {
+    if name == "Abyssal Trench" {
+        return .Some(GxRexTheme {
+            name: "Abyssal Trench",
+            dark: true,
+            term_bg: 0x0a141du32,
+            term_fg: 0xb8cdd9u32,
+            term_cursor: 0x4fe3c1u32,
+            term_cursor_text: 0x06101au32,
+            term_selection: 0x143349u32,
+            term_selection_text: 0xdcebf3u32,
+            ansi: [0x0e1c29u32, 0xe26a6au32, 0x52c79au32, 0xd4b25eu32, 0x4a90c9u32, 0x9179c9u32, 0x3fbdc9u32, 0x9db4c2u32, 0x47606fu32, 0xf18787u32, 0x74dcb2u32, 0xe6ca7fu32, 0x6dabddu32, 0xab95dcu32, 0x64d5dfu32, 0xdcebf3u32],
+            chrome_bg: 0x06101au32,
+            sidebar: 0x0d1720u32,
+            raised: 0x16202au32,
+            border: 0x25323du32,
+            border_strong: 0x384652u32,
+            hover: 0x0f1923u32,
+            selected: 0x15202au32,
+            control: 0x384652u32,
+            text: 0xb8cdd9u32,
+            text_secondary: 0x768894u32,
+            accent: 0x4fe3c1u32,
+            success: 0x52c79au32,
+            warning: 0xd4b25eu32,
+            danger: 0xe26a6au32,
+        })
+    }
+    if name == "Alpine Milk" {
+        return .Some(GxRexTheme {
+            name: "Alpine Milk",
+            dark: false,
+            term_bg: 0xfafbfdu32,
+            term_fg: 0x333940u32,
+            term_cursor: 0x4a90d9u32,
+            term_cursor_text: 0xffffffu32,
+            term_selection: 0xd6e6f7u32,
+            term_selection_text: 0x333940u32,
+            ansi: [0x333940u32, 0xc94f46u32, 0x4a9256u32, 0xb28422u32, 0x3d7cc9u32, 0x8a5fb0u32, 0x2e8fa0u32, 0xd7dadeu32, 0x757d86u32, 0xe0655bu32, 0x58ab66u32, 0xc9982eu32, 0x5292ddu32, 0xa075c6u32, 0x3ba6b8u32, 0xffffffu32],
+            chrome_bg: 0xfafafau32,
+            sidebar: 0xf0f0f0u32,
+            raised: 0xfbfcfeu32,
+            border: 0xeaebebu32,
+            border_strong: 0xd3d4d6u32,
+            hover: 0xf1f1f1u32,
+            selected: 0xe8e9eau32,
+            control: 0xd3d4d6u32,
+            text: 0x333940u32,
+            text_secondary: 0x696e74u32,
+            accent: 0x2d6fb1u32,
+            success: 0x367a42u32,
+            warning: 0x8f6600u32,
+            danger: 0xbb453du32,
+        })
+    }
+    if name == "Basalt Shore" {
+        return .Some(GxRexTheme {
+            name: "Basalt Shore",
+            dark: true,
+            term_bg: 0x181c1eu32,
+            term_fg: 0xc8d3d3u32,
+            term_cursor: 0x7fd8c4u32,
+            term_cursor_text: 0x14181au32,
+            term_selection: 0x23393cu32,
+            term_selection_text: 0xe5ededu32,
+            ansi: [0x1f2527u32, 0xdd7a72u32, 0x7cbfa0u32, 0xd2b071u32, 0x729fc0u32, 0xa68fc0u32, 0x66c2b5u32, 0xa9b7b7u32, 0x576466u32, 0xea948du32, 0x97d5b7u32, 0xe3c78eu32, 0x8fb8d4u32, 0xbcaad4u32, 0x86d9ccu32, 0xe5ededu32],
+            chrome_bg: 0x14181au32,
+            sidebar: 0x1b1f21u32,
+            raised: 0x25282au32,
+            border: 0x33383au32,
+            border_strong: 0x464c4eu32,
+            hover: 0x1b1f21u32,
+            selected: 0x212527u32,
+            control: 0x464c4eu32,
+            text: 0xc8d3d3u32,
+            text_secondary: 0x879090u32,
+            accent: 0x7fd8c4u32,
+            success: 0x7cbfa0u32,
+            warning: 0xd2b071u32,
+            danger: 0xdd7a72u32,
+        })
+    }
+    if name == "Buttercream Diner" {
+        return .Some(GxRexTheme {
+            name: "Buttercream Diner",
+            dark: false,
+            term_bg: 0xfcf6e6u32,
+            term_fg: 0x4d3f33u32,
+            term_cursor: 0xd1603du32,
+            term_cursor_text: 0xfbf3ddu32,
+            term_selection: 0xf2dfaeu32,
+            term_selection_text: 0x4d3f33u32,
+            ansi: [0x4d3f33u32, 0xc8432fu32, 0x5c8a3cu32, 0xac7c14u32, 0x3f74a8u32, 0xa2538cu32, 0x38857au32, 0xecdfc2u32, 0x8a7a68u32, 0xe0553fu32, 0x6fa24au32, 0xc79320u32, 0x5089bfu32, 0xb968a2u32, 0x479e91u32, 0xfffcf2u32],
+            chrome_bg: 0xfbf3ddu32,
+            sidebar: 0xf0e9d6u32,
+            raised: 0xfdf8ebu32,
+            border: 0xece4ceu32,
+            border_strong: 0xd7cdb9u32,
+            hover: 0xf2ead5u32,
+            selected: 0xebe2cdu32,
+            control: 0xd7cdb9u32,
+            text: 0x4d3f33u32,
+            text_secondary: 0x756759u32,
+            accent: 0xb04827u32,
+            success: 0x4a742au32,
+            warning: 0x8b6200u32,
+            danger: 0xbd3b28u32,
+        })
+    }
+    if name == "Cathode Amber" {
+        return .Some(GxRexTheme {
+            name: "Cathode Amber",
+            dark: true,
+            term_bg: 0x18130du32,
+            term_fg: 0xf0c88au32,
+            term_cursor: 0xffb642u32,
+            term_cursor_text: 0x140f08u32,
+            term_selection: 0x4a3212u32,
+            term_selection_text: 0xffe8c2u32,
+            ansi: [0x241a0eu32, 0xe8763fu32, 0xb8a83fu32, 0xffb642u32, 0xc98d4fu32, 0xcf8a62u32, 0xd4a852u32, 0xcfa972u32, 0x7a6238u32, 0xf2925fu32, 0xd0c05eu32, 0xffcc70u32, 0xdca86eu32, 0xe2a67fu32, 0xe7c077u32, 0xffe8c2u32],
+            chrome_bg: 0x140f08u32,
+            sidebar: 0x1a160fu32,
+            raised: 0x241f18u32,
+            border: 0x3a2f1eu32,
+            border_strong: 0x51432cu32,
+            hover: 0x1e180eu32,
+            selected: 0x261e13u32,
+            control: 0x51432cu32,
+            text: 0xf0c88au32,
+            text_secondary: 0x9d8259u32,
+            accent: 0xffb642u32,
+            success: 0xb8a83fu32,
+            warning: 0xffb642u32,
+            danger: 0xe8763fu32,
+        })
+    }
+    if name == "Charcoal Atelier" {
+        return .Some(GxRexTheme {
+            name: "Charcoal Atelier",
+            dark: true,
+            term_bg: 0x1a1a1au32,
+            term_fg: 0xd6d2ccu32,
+            term_cursor: 0xe05d3au32,
+            term_cursor_text: 0x161616u32,
+            term_selection: 0x3a3835u32,
+            term_selection_text: 0xefece7u32,
+            ansi: [0x222222u32, 0xd96a4du32, 0x9aab84u32, 0xcfae7au32, 0x8aa0b4u32, 0xb193a8u32, 0x8fafa8u32, 0xb5b1abu32, 0x5f5c58u32, 0xe8886eu32, 0xb3c39du32, 0xe0c493u32, 0xa4b9ccu32, 0xc8adc0u32, 0xa8c7c0u32, 0xefece7u32],
+            chrome_bg: 0x161616u32,
+            sidebar: 0x1d1d1du32,
+            raised: 0x262626u32,
+            border: 0x373635u32,
+            border_strong: 0x4b4a48u32,
+            hover: 0x1e1e1du32,
+            selected: 0x242423u32,
+            control: 0x4b4a48u32,
+            text: 0xd6d2ccu32,
+            text_secondary: 0x8f8c88u32,
+            accent: 0xe66543u32,
+            success: 0x9aab84u32,
+            warning: 0xcfae7au32,
+            danger: 0xdb6d50u32,
+        })
+    }
+    if name == "Cinder Peak" {
+        return .Some(GxRexTheme {
+            name: "Cinder Peak",
+            dark: true,
+            term_bg: 0x191415u32,
+            term_fg: 0xddccc6u32,
+            term_cursor: 0xff6b4au32,
+            term_cursor_text: 0x151011u32,
+            term_selection: 0x45262au32,
+            term_selection_text: 0xf2e7e3u32,
+            ansi: [0x231a1bu32, 0xf25c4au32, 0x97ad72u32, 0xf0a04fu32, 0x9188c4u32, 0xd47a94u32, 0x8fb2a8u32, 0xc0b0abu32, 0x6d5a58u32, 0xff7f68u32, 0xb1c58du32, 0xfcba70u32, 0xaba3d6u32, 0xe596acu32, 0xa9cabfu32, 0xf2e7e3u32],
+            chrome_bg: 0x151011u32,
+            sidebar: 0x1c1718u32,
+            raised: 0x252021u32,
+            border: 0x383030u32,
+            border_strong: 0x4d4443u32,
+            hover: 0x1e1819u32,
+            selected: 0x251f1fu32,
+            control: 0x4d4443u32,
+            text: 0xddccc6u32,
+            text_secondary: 0x928582u32,
+            accent: 0xff6b4au32,
+            success: 0x97ad72u32,
+            warning: 0xf0a04fu32,
+            danger: 0xf25c4au32,
+        })
+    }
+    if name == "Coastal Linen" {
+        return .Some(GxRexTheme {
+            name: "Coastal Linen",
+            dark: false,
+            term_bg: 0xfbf8f2u32,
+            term_fg: 0x3d4652u32,
+            term_cursor: 0x2f8fa6u32,
+            term_cursor_text: 0xfaf6eeu32,
+            term_selection: 0xcbe5e8u32,
+            term_selection_text: 0x3d4652u32,
+            ansi: [0x3d4652u32, 0xc25547u32, 0x57904du32, 0xac8125u32, 0x3a74adu32, 0x91589au32, 0x2f8fa6u32, 0xe3dccbu32, 0x7a828cu32, 0xd96a5au32, 0x68a95du32, 0xc39631u32, 0x4c89c4u32, 0xa86db1u32, 0x3ba6bfu32, 0xfefcf7u32],
+            chrome_bg: 0xfaf6eeu32,
+            sidebar: 0xefece5u32,
+            raised: 0xfcfaf5u32,
+            border: 0xeae7e1u32,
+            border_strong: 0xd2d1cdu32,
+            hover: 0xf1ede6u32,
+            selected: 0xe8e5dfu32,
+            control: 0xd2d1cdu32,
+            text: 0x3d4652u32,
+            text_secondary: 0x656c74u32,
+            accent: 0x12758au32,
+            success: 0x417638u32,
+            warning: 0x8b6400u32,
+            danger: 0xb34a3du32,
+        })
+    }
+    if name == "Cobalt Foundry" {
+        return .Some(GxRexTheme {
+            name: "Cobalt Foundry",
+            dark: true,
+            term_bg: 0x141920u32,
+            term_fg: 0xc2cedbu32,
+            term_cursor: 0x4fa8ffu32,
+            term_cursor_text: 0x10151cu32,
+            term_selection: 0x1f3a5cu32,
+            term_selection_text: 0xe2eaf2u32,
+            ansi: [0x1a2129u32, 0xe57373u32, 0x81b366u32, 0xd4a95fu32, 0x4f95e0u32, 0x9d85cfu32, 0x56b3c4u32, 0xa2b0beu32, 0x56626fu32, 0xef8f8fu32, 0x9cc983u32, 0xe5c07eu32, 0x74aeecu32, 0xb5a0e0u32, 0x78cbdau32, 0xe2eaf2u32],
+            chrome_bg: 0x10151cu32,
+            sidebar: 0x171c22u32,
+            raised: 0x20252cu32,
+            border: 0x2f363eu32,
+            border_strong: 0x424a53u32,
+            hover: 0x171d24u32,
+            selected: 0x1e232bu32,
+            control: 0x424a53u32,
+            text: 0xc2cedbu32,
+            text_secondary: 0x828c97u32,
+            accent: 0x4fa8ffu32,
+            success: 0x81b366u32,
+            warning: 0xd4a95fu32,
+            danger: 0xe57373u32,
+        })
+    }
+    if name == "Ember Hollow" {
+        return .Some(GxRexTheme {
+            name: "Ember Hollow",
+            dark: true,
+            term_bg: 0x1b1614u32,
+            term_fg: 0xe0cfc4u32,
+            term_cursor: 0xf0955cu32,
+            term_cursor_text: 0x171210u32,
+            term_selection: 0x47302au32,
+            term_selection_text: 0xf3e8e0u32,
+            ansi: [0x241b17u32, 0xe06c4fu32, 0xa3b06au32, 0xe8a75au32, 0x8e9fb3u32, 0xc98a8eu32, 0x8fb0a2u32, 0xc3b3a8u32, 0x6b5a50u32, 0xf08767u32, 0xbcc985u32, 0xf5bf77u32, 0xa8b9ccu32, 0xdda4a7u32, 0xa9c9bau32, 0xf3e8e0u32],
+            chrome_bg: 0x171210u32,
+            sidebar: 0x1e1917u32,
+            raised: 0x272220u32,
+            border: 0x39322fu32,
+            border_strong: 0x4e4641u32,
+            hover: 0x1f1a18u32,
+            selected: 0x26201eu32,
+            control: 0x4e4641u32,
+            text: 0xe0cfc4u32,
+            text_secondary: 0x94877fu32,
+            accent: 0xf0955cu32,
+            success: 0xa3b06au32,
+            warning: 0xe8a75au32,
+            danger: 0xe06c4fu32,
+        })
+    }
+    if name == "Glacier Mint" {
+        return .Some(GxRexTheme {
+            name: "Glacier Mint",
+            dark: false,
+            term_bg: 0xf4fbf8u32,
+            term_fg: 0x2f4640u32,
+            term_cursor: 0x2aa88au32,
+            term_cursor_text: 0xf0f9f6u32,
+            term_selection: 0xc6ebddu32,
+            term_selection_text: 0x2f4640u32,
+            ansi: [0x2f4640u32, 0xc05045u32, 0x3d9060u32, 0xa48224u32, 0x3f7ab8u32, 0x8858abu32, 0x26948eu32, 0xd2e8e0u32, 0x6c837cu32, 0xd76458u32, 0x4aa971u32, 0xbb9830u32, 0x5190ccu32, 0x9e6ec1u32, 0x32ada6u32, 0xfbfffdu32],
+            chrome_bg: 0xf0f9f6u32,
+            sidebar: 0xe7efecu32,
+            raised: 0xf6fbfau32,
+            border: 0xe0eae7u32,
+            border_strong: 0xc8d4d0u32,
+            hover: 0xe7f0edu32,
+            selected: 0xdee8e5u32,
+            control: 0xc8d4d0u32,
+            text: 0x2f4640u32,
+            text_secondary: 0x5c706au32,
+            accent: 0x007961u32,
+            success: 0x28784cu32,
+            warning: 0x866700u32,
+            danger: 0xb5483eu32,
+        })
+    }
+    if name == "Heliotrope Haze" {
+        return .Some(GxRexTheme {
+            name: "Heliotrope Haze",
+            dark: true,
+            term_bg: 0x181422u32,
+            term_fg: 0xdcd2eeu32,
+            term_cursor: 0xff7edbu32,
+            term_cursor_text: 0x14101fu32,
+            term_selection: 0x3a2b5cu32,
+            term_selection_text: 0xf0eaf9u32,
+            ansi: [0x211a33u32, 0xf66e93u32, 0x72e0aau32, 0xfdca6au32, 0x7a9bf5u32, 0xc980f2u32, 0x5fd0e5u32, 0xb6abd0u32, 0x6a5f85u32, 0xfa8cabu32, 0x92edc0u32, 0xfed98cu32, 0x97b2f8u32, 0xda9ff6u32, 0x82e0efu32, 0xf0eaf9u32],
+            chrome_bg: 0x14101fu32,
+            sidebar: 0x1b1725u32,
+            raised: 0x24202fu32,
+            border: 0x353042u32,
+            border_strong: 0x4a4458u32,
+            hover: 0x1c1828u32,
+            selected: 0x231f2fu32,
+            control: 0x4a4458u32,
+            text: 0xdcd2eeu32,
+            text_secondary: 0x8d859du32,
+            accent: 0xff7edbu32,
+            success: 0x72e0aau32,
+            warning: 0xfdca6au32,
+            danger: 0xf66e93u32,
+        })
+    }
+    if name == "Ink Meridian" {
+        return .Some(GxRexTheme {
+            name: "Ink Meridian",
+            dark: true,
+            term_bg: 0x151a26u32,
+            term_fg: 0xccd6eau32,
+            term_cursor: 0x83a8f2u32,
+            term_cursor_text: 0x101623u32,
+            term_selection: 0x26365au32,
+            term_selection_text: 0xe6ecf7u32,
+            ansi: [0x1a2233u32, 0xde6e7cu32, 0x7cbf8eu32, 0xd9b06eu32, 0x6f96e8u32, 0xa687e0u32, 0x67b7cfu32, 0xaab8d0u32, 0x58657fu32, 0xec8b97u32, 0x98d4a7u32, 0xe9c78cu32, 0x8db0f2u32, 0xbda3ecu32, 0x87cee2u32, 0xe6ecf7u32],
+            chrome_bg: 0x101623u32,
+            sidebar: 0x171d29u32,
+            raised: 0x202734u32,
+            border: 0x2f3645u32,
+            border_strong: 0x434a5au32,
+            hover: 0x181e2bu32,
+            selected: 0x1d2431u32,
+            control: 0x434a5au32,
+            text: 0xccd6eau32,
+            text_secondary: 0x848d9fu32,
+            accent: 0x83a8f2u32,
+            success: 0x7cbf8eu32,
+            warning: 0xd9b06eu32,
+            danger: 0xde6e7cu32,
+        })
+    }
+    if name == "Ivory Gallery" {
+        return .Some(GxRexTheme {
+            name: "Ivory Gallery",
+            dark: false,
+            term_bg: 0xfafbfdu32,
+            term_fg: 0x1f2328u32,
+            term_cursor: 0x1a6fd4u32,
+            term_cursor_text: 0xffffffu32,
+            term_selection: 0xb6d5f5u32,
+            term_selection_text: 0x1f2328u32,
+            ansi: [0x1f2328u32, 0xc13a24u32, 0x2f7d3cu32, 0x9a6a00u32, 0x1a6fd4u32, 0x7d4bb5u32, 0x1b7c8cu32, 0xd0d7deu32, 0x656d76u32, 0xdd4a30u32, 0x3a9449u32, 0xb37e0au32, 0x388ae8u32, 0x9560ccu32, 0x2694a6u32, 0xffffffu32],
+            chrome_bg: 0xffffffu32,
+            sidebar: 0xf5f5f5u32,
+            raised: 0xfbfcfeu32,
+            border: 0xefeff0u32,
+            border_strong: 0xd8d9dau32,
+            hover: 0xf6f6f6u32,
+            selected: 0xeeeeeeu32,
+            control: 0xd8d9dau32,
+            text: 0x1f2328u32,
+            text_secondary: 0x6e7175u32,
+            accent: 0x1a6fd4u32,
+            success: 0x2f7d3cu32,
+            warning: 0x966700u32,
+            danger: 0xc13a24u32,
+        })
+    }
+    if name == "Juniper Smoke" {
+        return .Some(GxRexTheme {
+            name: "Juniper Smoke",
+            dark: true,
+            term_bg: 0x1b1f1cu32,
+            term_fg: 0xccd5cdu32,
+            term_cursor: 0xa9c7adu32,
+            term_cursor_text: 0x171b18u32,
+            term_selection: 0x303a32u32,
+            term_selection_text: 0xe8ede8u32,
+            ansi: [0x232823u32, 0xd59090u32, 0x99bd9bu32, 0xd3bb8bu32, 0x8ea8c0u32, 0xb39cbbu32, 0x92bab2u32, 0xb4bfb5u32, 0x5d6a5fu32, 0xe2a8a8u32, 0xb1d1b2u32, 0xe3cea4u32, 0xa7bed3u32, 0xc8b3cfu32, 0xabd0c8u32, 0xe8ede8u32],
+            chrome_bg: 0x171b18u32,
+            sidebar: 0x1e221fu32,
+            raised: 0x282c29u32,
+            border: 0x363b37u32,
+            border_strong: 0x4a4f4bu32,
+            hover: 0x1e221fu32,
+            selected: 0x232824u32,
+            control: 0x4a4f4bu32,
+            text: 0xccd5cdu32,
+            text_secondary: 0x8b938cu32,
+            accent: 0xa9c7adu32,
+            success: 0x99bd9bu32,
+            warning: 0xd3bb8bu32,
+            danger: 0xd59090u32,
+        })
+    }
+    if name == "Lavender Postcard" {
+        return .Some(GxRexTheme {
+            name: "Lavender Postcard",
+            dark: false,
+            term_bg: 0xf9f7fcu32,
+            term_fg: 0x40374fu32,
+            term_cursor: 0x7a5bbfu32,
+            term_cursor_text: 0xf7f4fbu32,
+            term_selection: 0xe2d6f5u32,
+            term_selection_text: 0x40374fu32,
+            ansi: [0x40374fu32, 0xc04e56u32, 0x4a8f56u32, 0xa67e28u32, 0x4a6fc0u32, 0x8557b8u32, 0x3e8496u32, 0xded7ecu32, 0x7d7590u32, 0xd86470u32, 0x58a866u32, 0xbf9334u32, 0x5d84d6u32, 0x9b6ecdu32, 0x4c9cb0u32, 0xfefdffu32],
+            chrome_bg: 0xf7f4fbu32,
+            sidebar: 0xedeaf0u32,
+            raised: 0xfaf8fdu32,
+            border: 0xe8e5edu32,
+            border_strong: 0xd2ced9u32,
+            hover: 0xeeebf3u32,
+            selected: 0xe7e3ecu32,
+            control: 0xd2ced9u32,
+            text: 0x40374fu32,
+            text_secondary: 0x6f677cu32,
+            accent: 0x7758bbu32,
+            success: 0x367742u32,
+            warning: 0x886307u32,
+            danger: 0xb3454du32,
+        })
+    }
+    if name == "Merino Dark" {
+        return .Some(GxRexTheme {
+            name: "Merino Dark",
+            dark: true,
+            term_bg: 0x0d1117u32,
+            term_fg: 0xe6edf3u32,
+            term_cursor: 0x2f81f7u32,
+            term_cursor_text: 0xeff8ffu32,
+            term_selection: 0xe6edf3u32,
+            term_selection_text: 0x0d1117u32,
+            ansi: [0x484f58u32, 0xff7b72u32, 0x3fb950u32, 0xd29922u32, 0x58a6ffu32, 0xbc8cffu32, 0x39c5cfu32, 0xb1bac4u32, 0x6e7681u32, 0xffa198u32, 0x56d364u32, 0xe3b341u32, 0x79c0ffu32, 0xd2a8ffu32, 0x56d4ddu32, 0xffffffu32],
+            chrome_bg: 0x0c0e11u32,
+            sidebar: 0x131519u32,
+            raised: 0x1e2023u32,
+            border: 0x2e3135u32,
+            border_strong: 0x424549u32,
+            hover: 0x15171au32,
+            selected: 0x1c1e21u32,
+            control: 0x424549u32,
+            text: 0xe6edf3u32,
+            text_secondary: 0x82878cu32,
+            accent: 0x3485fau32,
+            success: 0x3fb950u32,
+            warning: 0xd29922u32,
+            danger: 0xff7b72u32,
+        })
+    }
+    if name == "Merino Light" {
+        return .Some(GxRexTheme {
+            name: "Merino Light",
+            dark: false,
+            term_bg: 0xffffffu32,
+            term_fg: 0x1f2328u32,
+            term_cursor: 0x0969dau32,
+            term_cursor_text: 0xb6d8ffu32,
+            term_selection: 0x1f2328u32,
+            term_selection_text: 0xffffffu32,
+            ansi: [0x24292fu32, 0xcf222eu32, 0x116329u32, 0x9d5c00u32, 0x0969dau32, 0x8250dfu32, 0x1b7c83u32, 0x6e7781u32, 0x57606au32, 0xa40e26u32, 0x1a7f37u32, 0xc47a00u32, 0x218bffu32, 0xa475f9u32, 0x3192aau32, 0x8c959fu32],
+            chrome_bg: 0xf6f7f9u32,
+            sidebar: 0xeceef2u32,
+            raised: 0xfafbfcu32,
+            border: 0xe7e9ebu32,
+            border_strong: 0xd1d2d5u32,
+            hover: 0xedeef0u32,
+            selected: 0xe5e6e8u32,
+            control: 0xd1d2d5u32,
+            text: 0x1f2328u32,
+            text_secondary: 0x696d71u32,
+            accent: 0x0667d8u32,
+            success: 0x116329u32,
+            warning: 0x9d5c00u32,
+            danger: 0xcf222eu32,
+        })
+    }
+    if name == "Midnight Tundra" {
+        return .Some(GxRexTheme {
+            name: "Midnight Tundra",
+            dark: true,
+            term_bg: 0x12181fu32,
+            term_fg: 0xc9d4deu32,
+            term_cursor: 0x8fb8d8u32,
+            term_cursor_text: 0x0e141bu32,
+            term_selection: 0x24384au32,
+            term_selection_text: 0xe6eef5u32,
+            ansi: [0x17202au32, 0xd9707cu32, 0x7fb88au32, 0xd8b174u32, 0x6da3cfu32, 0xa58cc7u32, 0x6fb5b8u32, 0xaebccbu32, 0x4f6272u32, 0xe88a95u32, 0x99cfa3u32, 0xe8c88fu32, 0x8abde4u32, 0xbda6ddu32, 0x8cced0u32, 0xe6eef5u32],
+            chrome_bg: 0x0e141bu32,
+            sidebar: 0x151b21u32,
+            raised: 0x1e242bu32,
+            border: 0x2d353du32,
+            border_strong: 0x414951u32,
+            hover: 0x161c23u32,
+            selected: 0x1c222au32,
+            control: 0x414951u32,
+            text: 0xc9d4deu32,
+            text_secondary: 0x818b94u32,
+            accent: 0x8fb8d8u32,
+            success: 0x7fb88au32,
+            warning: 0xd8b174u32,
+            danger: 0xd9707cu32,
+        })
+    }
+    if name == "Misty Forest" {
+        return .Some(GxRexTheme {
+            name: "Misty Forest",
+            dark: true,
+            term_bg: 0x181e1au32,
+            term_fg: 0xc4d2c5u32,
+            term_cursor: 0x9dc2a0u32,
+            term_cursor_text: 0x131a16u32,
+            term_selection: 0x2c3f33u32,
+            term_selection_text: 0xe2ece2u32,
+            ansi: [0x1c2620u32, 0xcf7a70u32, 0x8fbf8fu32, 0xc9ad72u32, 0x77a3b5u32, 0xa793bbu32, 0x7cb5a3u32, 0xaebbafu32, 0x55665au32, 0xe09489u32, 0xa9d6a6u32, 0xddc48du32, 0x93bccbu32, 0xbfadd1u32, 0x97cdbbu32, 0xe2ece2u32],
+            chrome_bg: 0x131a16u32,
+            sidebar: 0x1a211du32,
+            raised: 0x242b27u32,
+            border: 0x323b35u32,
+            border_strong: 0x454e48u32,
+            hover: 0x1a211du32,
+            selected: 0x202723u32,
+            control: 0x454e48u32,
+            text: 0xc4d2c5u32,
+            text_secondary: 0x869288u32,
+            accent: 0x9dc2a0u32,
+            success: 0x8fbf8fu32,
+            warning: 0xc9ad72u32,
+            danger: 0xcf7a70u32,
+        })
+    }
+    if name == "Moss Cathedral" {
+        return .Some(GxRexTheme {
+            name: "Moss Cathedral",
+            dark: true,
+            term_bg: 0x141b14u32,
+            term_fg: 0xc6d5c2u32,
+            term_cursor: 0x8fd48fu32,
+            term_cursor_text: 0x0f1710u32,
+            term_selection: 0x27402au32,
+            term_selection_text: 0xe4eee1u32,
+            ansi: [0x1a261bu32, 0xd4756bu32, 0x74bd74u32, 0xcdb35eu32, 0x6d9cbau32, 0xa488bdu32, 0x6bb8a0u32, 0xaabca6u32, 0x52654fu32, 0xe39187u32, 0x92d492u32, 0xe0ca7eu32, 0x8ab6d1u32, 0xbba4d2u32, 0x89d0b8u32, 0xe4eee1u32],
+            chrome_bg: 0x0f1710u32,
+            sidebar: 0x161e17u32,
+            raised: 0x1f2720u32,
+            border: 0x2e382eu32,
+            border_strong: 0x424c41u32,
+            hover: 0x171f17u32,
+            selected: 0x1d251du32,
+            control: 0x424c41u32,
+            text: 0xc6d5c2u32,
+            text_secondary: 0x828f80u32,
+            accent: 0x8fd48fu32,
+            success: 0x74bd74u32,
+            warning: 0xcdb35eu32,
+            danger: 0xd4756bu32,
+        })
+    }
+    if name == "Neon Arcade" {
+        return .Some(GxRexTheme {
+            name: "Neon Arcade",
+            dark: true,
+            term_bg: 0x111118u32,
+            term_fg: 0xd8dcf0u32,
+            term_cursor: 0xff4fd8u32,
+            term_cursor_text: 0x0d0d15u32,
+            term_selection: 0x2c2c4au32,
+            term_selection_text: 0xf0f2ffu32,
+            ansi: [0x1a1a28u32, 0xff5370u32, 0x3ddc97u32, 0xffd166u32, 0x4f9cffu32, 0xc774ffu32, 0x2fd6e0u32, 0xb8bcd8u32, 0x5c5e78u32, 0xff7a92u32, 0x6ceeb4u32, 0xffe08au32, 0x7cb6ffu32, 0xda9bffu32, 0x63e6eeu32, 0xf0f2ffu32],
+            chrome_bg: 0x0d0d15u32,
+            sidebar: 0x14141bu32,
+            raised: 0x1d1d25u32,
+            border: 0x2d2e39u32,
+            border_strong: 0x41424eu32,
+            hover: 0x16161fu32,
+            selected: 0x1d1d26u32,
+            control: 0x41424eu32,
+            text: 0xd8dcf0u32,
+            text_secondary: 0x818393u32,
+            accent: 0xff4fd8u32,
+            success: 0x3ddc97u32,
+            warning: 0xffd166u32,
+            danger: 0xff5370u32,
+        })
+    }
+    if name == "Newsprint Fog" {
+        return .Some(GxRexTheme {
+            name: "Newsprint Fog",
+            dark: false,
+            term_bg: 0xf5f5f3u32,
+            term_fg: 0x333331u32,
+            term_cursor: 0xb3402eu32,
+            term_cursor_text: 0xf2f2f0u32,
+            term_selection: 0xddddd6u32,
+            term_selection_text: 0x333331u32,
+            ansi: [0x333331u32, 0xb3402eu32, 0x5d7f52u32, 0x987921u32, 0x4f6d94u32, 0x85607fu32, 0x4d7f7cu32, 0xd5d5d0u32, 0x78786fu32, 0xcc4f3bu32, 0x6f9562u32, 0xaf8e2cu32, 0x6182abu32, 0x9b7494u32, 0x5e9692u32, 0xfdfdfbu32],
+            chrome_bg: 0xf2f2f0u32,
+            sidebar: 0xe8e8e6u32,
+            raised: 0xf7f7f5u32,
+            border: 0xe3e3e1u32,
+            border_strong: 0xcdcdcbu32,
+            hover: 0xe9e9e7u32,
+            selected: 0xe1e1dfu32,
+            control: 0xcdcdcbu32,
+            text: 0x333331u32,
+            text_secondary: 0x696967u32,
+            accent: 0xb3402eu32,
+            success: 0x507045u32,
+            warning: 0x816407u32,
+            danger: 0xb3402eu32,
+        })
+    }
+    if name == "Nocturne Rose" {
+        return .Some(GxRexTheme {
+            name: "Nocturne Rose",
+            dark: true,
+            term_bg: 0x1d161au32,
+            term_fg: 0xe2cdd6u32,
+            term_cursor: 0xf27fa5u32,
+            term_cursor_text: 0x191216u32,
+            term_selection: 0x442c38u32,
+            term_selection_text: 0xf5e9eeu32,
+            ansi: [0x271c22u32, 0xec6d8bu32, 0x8cba92u32, 0xdfae79u32, 0x8f95d6u32, 0xcd85c0u32, 0x83b7b2u32, 0xc3aeb8u32, 0x6e5a63u32, 0xf68ba4u32, 0xa7d1abu32, 0xefc694u32, 0xaab0e5u32, 0xdfa2d4u32, 0x9ecfcau32, 0xf5e9eeu32],
+            chrome_bg: 0x191216u32,
+            sidebar: 0x20191du32,
+            raised: 0x292226u32,
+            border: 0x3b3237u32,
+            border_strong: 0x51454bu32,
+            hover: 0x211a1eu32,
+            selected: 0x282024u32,
+            control: 0x51454bu32,
+            text: 0xe2cdd6u32,
+            text_secondary: 0x96868du32,
+            accent: 0xf27fa5u32,
+            success: 0x8cba92u32,
+            warning: 0xdfae79u32,
+            danger: 0xec6d8bu32,
+        })
+    }
+    if name == "Orchard Breeze" {
+        return .Some(GxRexTheme {
+            name: "Orchard Breeze",
+            dark: false,
+            term_bg: 0xf7fbf3u32,
+            term_fg: 0x3a4a35u32,
+            term_cursor: 0x5da24fu32,
+            term_cursor_text: 0xf4f9efu32,
+            term_selection: 0xd4ecc4u32,
+            term_selection_text: 0x3a4a35u32,
+            ansi: [0x3a4a35u32, 0xc65043u32, 0x4f9440u32, 0xa8831fu32, 0x4478b0u32, 0x90569cu32, 0x37897au32, 0xd9e5cfu32, 0x75856bu32, 0xdd6455u32, 0x5fae4eu32, 0xc1992bu32, 0x558dc6u32, 0xa76bb3u32, 0x45a191u32, 0xfcfef9u32],
+            chrome_bg: 0xf4f9efu32,
+            sidebar: 0xeaefe6u32,
+            raised: 0xf8fbf5u32,
+            border: 0xe4eadfu32,
+            border_strong: 0xccd4c7u32,
+            hover: 0xebf0e6u32,
+            selected: 0xe2e8ddu32,
+            control: 0xccd4c7u32,
+            text: 0x3a4a35u32,
+            text_secondary: 0x62705du32,
+            accent: 0x3b792eu32,
+            success: 0x397a2au32,
+            warning: 0x866600u32,
+            danger: 0xb64539u32,
+        })
+    }
+    if name == "Oxblood Library" {
+        return .Some(GxRexTheme {
+            name: "Oxblood Library",
+            dark: true,
+            term_bg: 0x1d1416u32,
+            term_fg: 0xdfcbc2u32,
+            term_cursor: 0xd96459u32,
+            term_cursor_text: 0x191012u32,
+            term_selection: 0x45272cu32,
+            term_selection_text: 0xf1e4ddu32,
+            ansi: [0x281a1du32, 0xcf5a52u32, 0x94ad72u32, 0xd8a55cu32, 0x8f97b8u32, 0xc07e93u32, 0x8fb0a0u32, 0xc0aca4u32, 0x705a58u32, 0xe07a70u32, 0xadc48cu32, 0xe8be7cu32, 0xa9b1ccu32, 0xd49aabu32, 0xa8c8b8u32, 0xf1e4ddu32],
+            chrome_bg: 0x191012u32,
+            sidebar: 0x201719u32,
+            raised: 0x292022u32,
+            border: 0x3c3031u32,
+            border_strong: 0x514443u32,
+            hover: 0x22181au32,
+            selected: 0x281f20u32,
+            control: 0x514443u32,
+            text: 0xdfcbc2u32,
+            text_secondary: 0x968581u32,
+            accent: 0xda655au32,
+            success: 0x94ad72u32,
+            warning: 0xd8a55cu32,
+            danger: 0xd9675eu32,
+        })
+    }
+    if name == "Peach Veranda" {
+        return .Some(GxRexTheme {
+            name: "Peach Veranda",
+            dark: false,
+            term_bg: 0xfef6f1u32,
+            term_fg: 0x4d3a33u32,
+            term_cursor: 0xe07a4fu32,
+            term_cursor_text: 0xfdf3ecu32,
+            term_selection: 0xf7d7c2u32,
+            term_selection_text: 0x4d3a33u32,
+            ansi: [0x4d3a33u32, 0xc44f36u32, 0x578c42u32, 0xab7c1cu32, 0x4472acu32, 0x9c5589u32, 0x3a8878u32, 0xf0ddd0u32, 0x8a746au32, 0xdc6146u32, 0x67a350u32, 0xc39228u32, 0x5687c2u32, 0xb26a9fu32, 0x48a08eu32, 0xfffaf6u32],
+            chrome_bg: 0xfdf3ecu32,
+            sidebar: 0xf2e9e3u32,
+            raised: 0xfef8f4u32,
+            border: 0xefe4dcu32,
+            border_strong: 0xd9cdc6u32,
+            hover: 0xf5eae3u32,
+            selected: 0xede2dbu32,
+            control: 0xd9cdc6u32,
+            text: 0x4d3a33u32,
+            text_secondary: 0x796760u32,
+            accent: 0xa95028u32,
+            success: 0x457630u32,
+            warning: 0x8b6200u32,
+            danger: 0xb5442cu32,
+        })
+    }
+    if name == "Petrol Lagoon" {
+        return .Some(GxRexTheme {
+            name: "Petrol Lagoon",
+            dark: true,
+            term_bg: 0x111a1cu32,
+            term_fg: 0xc2d8d8u32,
+            term_cursor: 0x35d0c0u32,
+            term_cursor_text: 0x0c1618u32,
+            term_selection: 0x17393du32,
+            term_selection_text: 0xdfeeeeu32,
+            ansi: [0x152325u32, 0xe0736eu32, 0x6cc48eu32, 0xd1b366u32, 0x5b9fc4u32, 0x9d8cccu32, 0x3fc4b7u32, 0xa0b8b8u32, 0x4d6467u32, 0xec8f88u32, 0x8adaa8u32, 0xe2c985u32, 0x7db8d8u32, 0xb5a7ddu32, 0x66d9cdu32, 0xdfeeeeu32],
+            chrome_bg: 0x0c1618u32,
+            sidebar: 0x141d1fu32,
+            raised: 0x1d2628u32,
+            border: 0x2b3739u32,
+            border_strong: 0x3d4b4du32,
+            hover: 0x131e20u32,
+            selected: 0x192426u32,
+            control: 0x3d4b4du32,
+            text: 0xc2d8d8u32,
+            text_secondary: 0x7c8e8fu32,
+            accent: 0x35d0c0u32,
+            success: 0x6cc48eu32,
+            warning: 0xd1b366u32,
+            danger: 0xe0736eu32,
+        })
+    }
+    if name == "Phosphor Archive" {
+        return .Some(GxRexTheme {
+            name: "Phosphor Archive",
+            dark: true,
+            term_bg: 0x0f1610u32,
+            term_fg: 0xa8e5a8u32,
+            term_cursor: 0x58f158u32,
+            term_cursor_text: 0x0a120cu32,
+            term_selection: 0x1e4020u32,
+            term_selection_text: 0xd2f5d2u32,
+            ansi: [0x142314u32, 0xcf9a5fu32, 0x4fd24fu32, 0xa5dc5fu32, 0x55b884u32, 0x8fce74u32, 0x5fdcb0u32, 0x8fc48fu32, 0x3f6b3fu32, 0xe5b578u32, 0x74e874u32, 0xbfeb82u32, 0x77d1a2u32, 0xaade92u32, 0x82edc6u32, 0xd2f5d2u32],
+            chrome_bg: 0x0a120cu32,
+            sidebar: 0x111913u32,
+            raised: 0x1a221cu32,
+            border: 0x243526u32,
+            border_strong: 0x344a36u32,
+            hover: 0x111b13u32,
+            selected: 0x162218u32,
+            control: 0x344a36u32,
+            text: 0xa8e5a8u32,
+            text_secondary: 0x689069u32,
+            accent: 0x58f158u32,
+            success: 0x4fd24fu32,
+            warning: 0xa5dc5fu32,
+            danger: 0xcf9a5fu32,
+        })
+    }
+    if name == "Polar Aurora" {
+        return .Some(GxRexTheme {
+            name: "Polar Aurora",
+            dark: true,
+            term_bg: 0x0f1419u32,
+            term_fg: 0xcfdae2u32,
+            term_cursor: 0x6ef2b8u32,
+            term_cursor_text: 0x0b1016u32,
+            term_selection: 0x1d3547u32,
+            term_selection_text: 0xe8f1f7u32,
+            ansi: [0x151d26u32, 0xee7189u32, 0x55dfa2u32, 0xe5c568u32, 0x5fa5e8u32, 0xa888efu32, 0x47d3d6u32, 0xa9bac6u32, 0x526270u32, 0xf78da1u32, 0x79eeb9u32, 0xf1d787u32, 0x82bcf2u32, 0xbfa3f6u32, 0x6ce5e8u32, 0xe8f1f7u32],
+            chrome_bg: 0x0b1016u32,
+            sidebar: 0x12171cu32,
+            raised: 0x1b2026u32,
+            border: 0x2b3138u32,
+            border_strong: 0x3e454du32,
+            hover: 0x14191fu32,
+            selected: 0x1a2026u32,
+            control: 0x3e454du32,
+            text: 0xcfdae2u32,
+            text_secondary: 0x7e878fu32,
+            accent: 0x6ef2b8u32,
+            success: 0x55dfa2u32,
+            warning: 0xe5c568u32,
+            danger: 0xee7189u32,
+        })
+    }
+    if name == "Porcelain Morning" {
+        return .Some(GxRexTheme {
+            name: "Porcelain Morning",
+            dark: false,
+            term_bg: 0xf8fbfcu32,
+            term_fg: 0x2e3a42u32,
+            term_cursor: 0x2277ccu32,
+            term_cursor_text: 0xffffffu32,
+            term_selection: 0xcde3f5u32,
+            term_selection_text: 0x2e3a42u32,
+            ansi: [0x2e3a42u32, 0xc74e42u32, 0x3d8a4eu32, 0xb07c22u32, 0x2c6fbeu32, 0x8455a8u32, 0x22808au32, 0xcfd8ddu32, 0x6d7d88u32, 0xe0604fu32, 0x4aa55fu32, 0xcf9226u32, 0x3d85d8u32, 0x9c6ac2u32, 0x2d99a5u32, 0xffffffu32],
+            chrome_bg: 0xf7f9fau32,
+            sidebar: 0xedeff0u32,
+            raised: 0xfafcfcu32,
+            border: 0xe7eaebu32,
+            border_strong: 0xcfd4d6u32,
+            hover: 0xeef0f2u32,
+            selected: 0xe5e8eau32,
+            control: 0xcfd4d6u32,
+            text: 0x2e3a42u32,
+            text_secondary: 0x656e75u32,
+            accent: 0x176dbfu32,
+            success: 0x2f7a41u32,
+            warning: 0x926300u32,
+            danger: 0xba4439u32,
+        })
+    }
+    if name == "Roasted Umber" {
+        return .Some(GxRexTheme {
+            name: "Roasted Umber",
+            dark: true,
+            term_bg: 0x1a1511u32,
+            term_fg: 0xd9c8b8u32,
+            term_cursor: 0xc98a4bu32,
+            term_cursor_text: 0x16110du32,
+            term_selection: 0x3e3225u32,
+            term_selection_text: 0xefe3d5u32,
+            ansi: [0x241c15u32, 0xcf6f52u32, 0x96a86au32, 0xd3a35fu32, 0x8c95a8u32, 0xb58a92u32, 0x8fac93u32, 0xbfae9du32, 0x6d5e50u32, 0xdf8a6eu32, 0xafbf84u32, 0xe4bb7du32, 0xa6afc0u32, 0xc9a4abu32, 0xa8c3abu32, 0xefe3d5u32],
+            chrome_bg: 0x16110du32,
+            sidebar: 0x1d1814u32,
+            raised: 0x26211du32,
+            border: 0x39312bu32,
+            border_strong: 0x4e453du32,
+            hover: 0x1f1915u32,
+            selected: 0x26201bu32,
+            control: 0x4e453du32,
+            text: 0xd9c8b8u32,
+            text_secondary: 0x93867au32,
+            accent: 0xc98a4bu32,
+            success: 0x96a86au32,
+            warning: 0xd3a35fu32,
+            danger: 0xcf6f52u32,
+        })
+    }
+    if name == "Saffron Nightfall" {
+        return .Some(GxRexTheme {
+            name: "Saffron Nightfall",
+            dark: true,
+            term_bg: 0x171723u32,
+            term_fg: 0xd9d4c8u32,
+            term_cursor: 0xffc247u32,
+            term_cursor_text: 0x131320u32,
+            term_selection: 0x33324eu32,
+            term_selection_text: 0xf1ecdfu32,
+            ansi: [0x1e1e30u32, 0xe0705fu32, 0x9cb56bu32, 0xffc247u32, 0x7d8fd0u32, 0xbb87c0u32, 0x76b7adu32, 0xb7b2a5u32, 0x625f72u32, 0xee8b7au32, 0xb6cc87u32, 0xffd36eu32, 0x98a9e0u32, 0xd0a3d3u32, 0x93cfc5u32, 0xf1ecdfu32],
+            chrome_bg: 0x131320u32,
+            sidebar: 0x1a1a26u32,
+            raised: 0x232330u32,
+            border: 0x34343eu32,
+            border_strong: 0x484850u32,
+            hover: 0x1b1b27u32,
+            selected: 0x22212cu32,
+            control: 0x484850u32,
+            text: 0xd9d4c8u32,
+            text_secondary: 0x8d8a89u32,
+            accent: 0xffc247u32,
+            success: 0x9cb56bu32,
+            warning: 0xffc247u32,
+            danger: 0xe0705fu32,
+        })
+    }
+    if name == "Silver Point Dark" {
+        return .Some(GxRexTheme {
+            name: "Silver Point Dark",
+            dark: true,
+            term_bg: 0x171717u32,
+            term_fg: 0xb4b4b4u32,
+            term_cursor: 0xf4f4f4u32,
+            term_cursor_text: 0x1a1a1au32,
+            term_selection: 0xb4b4b4u32,
+            term_selection_text: 0x1a1a1au32,
+            ansi: [0x1a1a1au32, 0xb4b4b4u32, 0x707070u32, 0xb4b4b4u32, 0x707070u32, 0xb4b4b4u32, 0x707070u32, 0xb4b4b4u32, 0x707070u32, 0xf4f4f4u32, 0xb4b4b4u32, 0xf4f4f4u32, 0xb4b4b4u32, 0xf4f4f4u32, 0xb4b4b4u32, 0xf4f4f4u32],
+            chrome_bg: 0x131313u32,
+            sidebar: 0x1a1a1au32,
+            raised: 0x232323u32,
+            border: 0x333333u32,
+            border_strong: 0x474747u32,
+            hover: 0x1b1b1bu32,
+            selected: 0x212121u32,
+            control: 0x474747u32,
+            text: 0xb4b4b4u32,
+            text_secondary: 0x898989u32,
+            accent: 0x898989u32,
+            success: 0x898989u32,
+            warning: 0xb4b4b4u32,
+            danger: 0xb4b4b4u32,
+        })
+    }
+    if name == "Silver Point Light" {
+        return .Some(GxRexTheme {
+            name: "Silver Point Light",
+            dark: false,
+            term_bg: 0xf5f7f9u32,
+            term_fg: 0x1a1a1au32,
+            term_cursor: 0x1a1a1au32,
+            term_cursor_text: 0xf4f4f4u32,
+            term_selection: 0x1a1a1au32,
+            term_selection_text: 0xf4f4f4u32,
+            ansi: [0x1a1a1au32, 0x5c5c5cu32, 0x8e8e8eu32, 0x5c5c5cu32, 0x8e8e8eu32, 0x5c5c5cu32, 0x8e8e8eu32, 0x8e8e8eu32, 0x5c5c5cu32, 0x1a1a1au32, 0x5c5c5cu32, 0x1a1a1au32, 0x5c5c5cu32, 0x1a1a1au32, 0x5c5c5cu32, 0xf4f4f4u32],
+            chrome_bg: 0xf4f4f4u32,
+            sidebar: 0xeaeaeau32,
+            raised: 0xf7f9fau32,
+            border: 0xe5e5e5u32,
+            border_strong: 0xcfcfcfu32,
+            hover: 0xebebebu32,
+            selected: 0xe3e3e3u32,
+            control: 0xcfcfcfu32,
+            text: 0x1a1a1au32,
+            text_secondary: 0x6a6a6au32,
+            accent: 0x696969u32,
+            success: 0x6a6a6au32,
+            warning: 0x5c5c5cu32,
+            danger: 0x5c5c5cu32,
+        })
+    }
+    if name == "Sonoran Dusk" {
+        return .Some(GxRexTheme {
+            name: "Sonoran Dusk",
+            dark: true,
+            term_bg: 0x1b1816u32,
+            term_fg: 0xddd0bfu32,
+            term_cursor: 0xe8a860u32,
+            term_cursor_text: 0x171412u32,
+            term_selection: 0x423528u32,
+            term_selection_text: 0xf2e9dcu32,
+            ansi: [0x26201cu32, 0xd96e56u32, 0xa0b06au32, 0xe0a45cu32, 0x8598b0u32, 0xbd8aa2u32, 0x92b39cu32, 0xc2b4a3u32, 0x6e6355u32, 0xe88a72u32, 0xb8c786u32, 0xefbc7cu32, 0xa0b2c8u32, 0xd1a5b8u32, 0xaccab4u32, 0xf2e9dcu32],
+            chrome_bg: 0x171412u32,
+            sidebar: 0x1e1b19u32,
+            raised: 0x272422u32,
+            border: 0x393430u32,
+            border_strong: 0x4e4842u32,
+            hover: 0x1f1c19u32,
+            selected: 0x26221fu32,
+            control: 0x4e4842u32,
+            text: 0xddd0bfu32,
+            text_secondary: 0x938a7eu32,
+            accent: 0xe8a860u32,
+            success: 0xa0b06au32,
+            warning: 0xe0a45cu32,
+            danger: 0xd96e56u32,
+        })
+    }
+    if name == "Static Noir" {
+        return .Some(GxRexTheme {
+            name: "Static Noir",
+            dark: true,
+            term_bg: 0x0e0e0eu32,
+            term_fg: 0xedededu32,
+            term_cursor: 0xff3b30u32,
+            term_cursor_text: 0x0a0a0au32,
+            term_selection: 0x333333u32,
+            term_selection_text: 0xffffffu32,
+            ansi: [0x1a1a1au32, 0xff4d42u32, 0x9fd08au32, 0xe6c15cu32, 0x7fb2e8u32, 0xd093d0u32, 0x74cfd1u32, 0xc9c9c9u32, 0x666666u32, 0xff6e64u32, 0xb7e2a3u32, 0xf2d47cu32, 0x9dc7f2u32, 0xe0aedeu32, 0x93e1e2u32, 0xffffffu32],
+            chrome_bg: 0x0a0a0au32,
+            sidebar: 0x101010u32,
+            raised: 0x191919u32,
+            border: 0x2c2c2cu32,
+            border_strong: 0x404040u32,
+            hover: 0x151515u32,
+            selected: 0x1c1c1cu32,
+            control: 0x404040u32,
+            text: 0xedededu32,
+            text_secondary: 0x818181u32,
+            accent: 0xff3b30u32,
+            success: 0x9fd08au32,
+            warning: 0xe6c15cu32,
+            danger: 0xff4d42u32,
+        })
+    }
+    if name == "Sunlit Parchment" {
+        return .Some(GxRexTheme {
+            name: "Sunlit Parchment",
+            dark: false,
+            term_bg: 0xfaf5eau32,
+            term_fg: 0x4a3f2eu32,
+            term_cursor: 0xb5722au32,
+            term_cursor_text: 0xf8f2e3u32,
+            term_selection: 0xecd9a8u32,
+            term_selection_text: 0x4a3f2eu32,
+            ansi: [0x4a3f2eu32, 0xb8442fu32, 0x587f35u32, 0x9a7410u32, 0x3a6ea5u32, 0x96568eu32, 0x337a70u32, 0xe2d7bdu32, 0x85765eu32, 0xd4553cu32, 0x6b9642u32, 0xb58a1au32, 0x4a82bdu32, 0xad6ba4u32, 0x429388u32, 0xfdfaf1u32],
+            chrome_bg: 0xf8f2e3u32,
+            sidebar: 0xede8dbu32,
+            raised: 0xfbf7eeu32,
+            border: 0xe9e3d3u32,
+            border_strong: 0xd4cdbdu32,
+            hover: 0xefe9dau32,
+            selected: 0xe8e1d2u32,
+            control: 0xd4cdbdu32,
+            text: 0x4a3f2eu32,
+            text_secondary: 0x726857u32,
+            accent: 0x975a0fu32,
+            success: 0x4c722au32,
+            warning: 0x846200u32,
+            danger: 0xb6432eu32,
+        })
+    }
+    if name == "Terracotta Noon" {
+        return .Some(GxRexTheme {
+            name: "Terracotta Noon",
+            dark: false,
+            term_bg: 0xfbf3ecu32,
+            term_fg: 0x4a382cu32,
+            term_cursor: 0xc05a35u32,
+            term_cursor_text: 0xf9efe6u32,
+            term_selection: 0xf0d4b8u32,
+            term_selection_text: 0x4a382cu32,
+            ansi: [0x4a382cu32, 0xbd4a2du32, 0x5f8a3au32, 0xa97a16u32, 0x47709fu32, 0x9d5680u32, 0x3e8570u32, 0xead9c8u32, 0x857262u32, 0xd55c3cu32, 0x72a248u32, 0xc18f22u32, 0x5985b5u32, 0xb36b95u32, 0x4d9d86u32, 0xfefaf5u32],
+            chrome_bg: 0xf9efe6u32,
+            sidebar: 0xeee5deu32,
+            raised: 0xfbf5f0u32,
+            border: 0xebe0d6u32,
+            border_strong: 0xd6cac0u32,
+            hover: 0xf1e6ddu32,
+            selected: 0xe9ded5u32,
+            control: 0xd6cac0u32,
+            text: 0x4a382cu32,
+            text_secondary: 0x766559u32,
+            accent: 0xaa4a26u32,
+            success: 0x497125u32,
+            warning: 0x896000u32,
+            danger: 0xb24226u32,
+        })
+    }
+    if name == "Velvet Dusk" {
+        return .Some(GxRexTheme {
+            name: "Velvet Dusk",
+            dark: true,
+            term_bg: 0x1b1525u32,
+            term_fg: 0xd6cbe6u32,
+            term_cursor: 0xc9a1f0u32,
+            term_cursor_text: 0x171122u32,
+            term_selection: 0x372a52u32,
+            term_selection_text: 0xede6f7u32,
+            ansi: [0x241a35u32, 0xe07396u32, 0x83bb8du32, 0xdcae76u32, 0x7f95dcu32, 0xb98ae0u32, 0x7fb8c4u32, 0xb5aacbu32, 0x635677u32, 0xef92aeu32, 0x9ed3a7u32, 0xedc793u32, 0x9cafe9u32, 0xcfa8f0u32, 0x9cd0dau32, 0xede6f7u32],
+            chrome_bg: 0x171122u32,
+            sidebar: 0x1e1828u32,
+            raised: 0x272232u32,
+            border: 0x383145u32,
+            border_strong: 0x4c455au32,
+            hover: 0x1f192au32,
+            selected: 0x261f31u32,
+            control: 0x4c455au32,
+            text: 0xd6cbe6u32,
+            text_secondary: 0x90869fu32,
+            accent: 0xc9a1f0u32,
+            success: 0x83bb8du32,
+            warning: 0xdcae76u32,
+            danger: 0xe07396u32,
+        })
+    }
+    if name == "Whitby Bay" {
+        return .Some(GxRexTheme {
+            name: "Whitby Bay",
+            dark: true,
+            term_bg: 0x2c2f3cu32,
+            term_fg: 0xf7f7eeu32,
+            term_cursor: 0xf7f7eeu32,
+            term_cursor_text: 0x272a38u32,
+            term_selection: 0x434861u32,
+            term_selection_text: 0xfdfdfau32,
+            ansi: [0x20222eu32, 0xff5d57u32, 0x4df08au32, 0xf5f28au32, 0xb696f7u32, 0xff7ed1u32, 0x90ecf6u32, 0xf2f2eau32, 0x66759fu32, 0xff7a72u32, 0x72fa9eu32, 0xfbfcaeu32, 0xd0b0fbu32, 0xfc97d8u32, 0xaefbf8u32, 0xfdfdfau32],
+            chrome_bg: 0x272a38u32,
+            sidebar: 0x2f323fu32,
+            raised: 0x393c4au32,
+            border: 0x474a56u32,
+            border_strong: 0x5b5e67u32,
+            hover: 0x2d303du32,
+            selected: 0x323441u32,
+            control: 0x5b5e67u32,
+            text: 0xf7f7eeu32,
+            text_secondary: 0xa4a6a7u32,
+            accent: 0xb696f7u32,
+            success: 0x4df08au32,
+            warning: 0xf5f28au32,
+            danger: 0xff8177u32,
+        })
+    }
+    .None
+}
+
+pub fn gx_rex_theme_names(dark: bool) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    if dark {
+        out.push("Abyssal Trench")
+        out.push("Basalt Shore")
+        out.push("Cathode Amber")
+        out.push("Charcoal Atelier")
+        out.push("Cinder Peak")
+        out.push("Cobalt Foundry")
+        out.push("Ember Hollow")
+        out.push("Heliotrope Haze")
+        out.push("Ink Meridian")
+        out.push("Juniper Smoke")
+        out.push("Merino Dark")
+        out.push("Midnight Tundra")
+        out.push("Misty Forest")
+        out.push("Moss Cathedral")
+        out.push("Neon Arcade")
+        out.push("Nocturne Rose")
+        out.push("Oxblood Library")
+        out.push("Petrol Lagoon")
+        out.push("Phosphor Archive")
+        out.push("Polar Aurora")
+        out.push("Roasted Umber")
+        out.push("Saffron Nightfall")
+        out.push("Silver Point Dark")
+        out.push("Sonoran Dusk")
+        out.push("Static Noir")
+        out.push("Velvet Dusk")
+        out.push("Whitby Bay")
+    } else {
+        out.push("Alpine Milk")
+        out.push("Buttercream Diner")
+        out.push("Coastal Linen")
+        out.push("Glacier Mint")
+        out.push("Ivory Gallery")
+        out.push("Lavender Postcard")
+        out.push("Merino Light")
+        out.push("Newsprint Fog")
+        out.push("Orchard Breeze")
+        out.push("Peach Veranda")
+        out.push("Porcelain Morning")
+        out.push("Silver Point Light")
+        out.push("Sunlit Parchment")
+        out.push("Terracotta Noon")
+    }
+    out
+}
+
+pub fn gx_theme_valid(name: str, dark: bool) -> bool {
+    if name.len == 0u64 {
+        return true
+    }
+    match gx_rex_theme_for(name) {
+        .Some(t) => t.dark == dark,
+        .None => false,
+    }
+}
+
+pub fn gx_theme_cycle(current: str, dark: bool, delta: i64) -> str {
+    let names: Vec<str> = gx_rex_theme_names(dark)
+    let total: u64 = names.len() + 1u64
+    let idx: u64 = 0u64
+    let found: bool = current.len() == 0u64
+    if !found {
+        for i in 0..names.len() {
+            if names[i] == current {
+                idx = i + 1u64
+                found = true
+            }
+        }
+    }
+    if !found {
+        idx = 0u64
+    }
+    let next: u64 = if delta > 0i64 {
+        if idx + 1u64 >= total { 0u64 } else { idx + 1u64 }
+    } else if delta < 0i64 {
+        if idx == 0u64 { total - 1u64 } else { idx - 1u64 }
+    } else { idx }
+    if next == 0u64 {
+        return ""
+    }
+    names[next - 1u64].clone()
+}
+
+pub fn gx_active_theme_name(s: GxSettings, light: bool) -> str {
+    if light { s.theme_light.clone() } else { s.theme_dark.clone() }
+}
+
+pub fn gx_theme_display_name(name: str, lang: GxLang) -> str {
+    if name.len == 0u64 {
+        return gx_text(lang, "Default", "默认")
+    }
+    name.clone()
+}
+
+pub fn gx_theme_rgb(hex: u32) -> ui.Color {
+    ui.Color.from_rgb(hex, 1.0)
+}

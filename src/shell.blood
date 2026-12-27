@@ -163,6 +163,10 @@ pub enum GxSideHit {
     Menu { item: GxSideMenuItem },
     /// A project heading: folds or unfolds its sessions.
     Group { index: u64 },
+    /// A project heading's hover actions: new session, project menu, close.
+    GroupPlus { index: u64 },
+    GroupMenu { index: u64 },
+    GroupClose { index: u64 },
     Session { group: u64, row: u64 },
     /// Footer icons: remote control at the left, settings at the right.
     Stats,
@@ -281,9 +285,20 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
     let list_y: f32 = (y - list_top) + scroll
     let cursor: f32 = 0.0
     for gi in 0..shell.groups.len() {
-        // Group heading: a quiet 28 pt row above its sessions.
+        // Group heading: a quiet 28 pt row above its sessions, with hover
+        // actions on its right edge: + new session, ... menu, x close.
         if list_y >= cursor && list_y < cursor + GX_SIDE_GROUP_H {
             if x >= content_left && x < content_right {
+                let btn_right: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_R
+                let btn_y0: f32 = cursor + 4.0
+                if list_y >= btn_y0 && list_y < btn_y0 + 20.0 {
+                    let close_l: f32 = btn_right - 20.0
+                    let menu_l: f32 = close_l - 2.0 - 20.0
+                    let plus_l: f32 = menu_l - 2.0 - 20.0
+                    if x >= close_l && x < btn_right { return .GroupClose { index: gi } }
+                    if x >= menu_l && x < close_l - 2.0 { return .GroupMenu { index: gi } }
+                    if x >= plus_l && x < menu_l - 2.0 { return .GroupPlus { index: gi } }
+                }
                 return .Group { index: gi }
             }
             return .None
@@ -317,6 +332,14 @@ pub struct GxColors {
     pub subtle: ui.Color,
     pub selection: ui.Color,
     pub hover: ui.Color,
+    /// Theme accent (switches, rings and links).
+    pub accent: ui.Color,
+    /// Raised card surface in the active theme.
+    pub raised: ui.Color,
+    /// Window glass tint RGB (theme terminal background).
+    pub tint_rgb: u32 = 0u32,
+    /// True when a Rex theme is active instead of the built-in default.
+    pub themed: bool = false,
     /// Whether this is the light palette: selected capsules then lift with a shadow.
     pub light: bool = false,
     /// Whether the chrome draws with the system's Liquid Glass.
@@ -344,9 +367,42 @@ priv fn gx_colors_with_glass(light: bool, liquid: bool) -> GxColors {
         subtle: c.subtle,
         selection: c.selection,
         hover: c.hover,
+        accent: c.accent,
+        raised: c.raised,
+        tint_rgb: c.tint_rgb,
+        themed: c.themed,
         light: c.light,
         liquid: liquid,
     }
+}
+
+/// The palette for an appearance and an optional Rex theme name.
+priv fn gx_colors_theme(light: bool, liquid: bool, theme_name: str) -> GxColors {
+    match gx_rex_theme_for(theme_name) {
+        .Some(t) => {
+            if t.dark == !light {
+                return GxColors {
+                    bg: gx_theme_rgb(t.term_bg),
+                    surface: gx_theme_rgb(t.raised),
+                    sidebar: gx_theme_rgb(t.sidebar),
+                    border: gx_theme_rgb(t.border),
+                    text: gx_theme_rgb(t.text),
+                    muted: gx_theme_rgb(t.text_secondary),
+                    subtle: gx_theme_rgb(t.border_strong),
+                    selection: gx_theme_rgb(t.selected),
+                    hover: gx_theme_rgb(t.hover),
+                    accent: gx_theme_rgb(t.accent),
+                    raised: gx_theme_rgb(t.raised),
+                    tint_rgb: t.term_bg,
+                    themed: true,
+                    light: light,
+                    liquid: liquid,
+                }
+            }
+        }
+        .None => {},
+    }
+    gx_colors_with_glass(light, liquid)
 }
 
 /// Dark shell colours: warm-ink text on near-black, a white capsule for the selected row.
@@ -361,6 +417,10 @@ pub fn GxColors.dark() -> GxColors {
         subtle: ui.Color.from_rgb(0x71717au32, 1.0),
         selection: ui.Color.from_rgb(0x2d2d32u32, 1.0),
         hover: ui.Color.from_rgb(0x222226u32, 1.0),
+        accent: ui.Color.from_rgb(0x61afefu32, 1.0),
+        raised: ui.Color.from_rgb(0x18181bu32, 1.0),
+        tint_rgb: 0x111113u32,
+        themed: false,
         light: false,
     }
 }
@@ -377,6 +437,10 @@ pub fn GxColors.light() -> GxColors {
         subtle: ui.Color.from_rgb(0x929599u32, 1.0),
         selection: ui.Color.from_rgb(0xffffffu32, 1.0),
         hover: ui.Color.from_rgb(0xf1ede6u32, 1.0),
+        accent: ui.Color.from_rgb(0x12758au32, 1.0),
+        raised: ui.Color.from_rgb(0xf8f1e6u32, 1.0),
+        tint_rgb: 0xd8ccb8u32,
+        themed: false,
         light: true,
     }
 }
@@ -506,6 +570,22 @@ priv fn gx_draw_side_row<Msg>(
     }
 }
 
+priv fn gx_draw_group_action<Msg>(gi: u64, slot: u32, symbol: str, size: f32, hovered: bool, c: GxColors, mut v: ui.View<Msg>) {
+    let key: str = "side_group_btn_${gi}_${slot}"
+    let lit: bool = hovered
+    let st: ui.StyleId = v.style(ui.Style {
+        bg: if lit { .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.hover }) } else { .None },
+        radius: 10.0,
+        border_w: if lit && c.liquid { 1.0 } else { 0.0 },
+        border: if lit && c.liquid { .Some(gx_glass_rim_ink(c, false)) } else { .None },
+        glass: if lit && c.liquid { ui.Glass.Pill } else { ui.Glass.Flat },
+        glass_rim: if lit && c.liquid { .Some(gx_glass_rim(c, false)) } else { .None },
+    })
+    v.row(key, ui.Box { style: st, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.system_symbol("${key}_icon", symbol, size, size - 1.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: if lit { c.text } else { c.muted } })
+    }
+}
+
 /// Draws one project group: a chevron and a quiet 11.5 pt heading over its rows.
 priv fn gx_draw_side_group<Msg>(
     gi: u64,
@@ -521,10 +601,16 @@ priv fn gx_draw_side_group<Msg>(
     })
     let head_hover: bool = match hover_hit {
         .Group { index } => index == gi,
+        .GroupPlus { index } => index == gi,
+        .GroupMenu { index } => index == gi,
+        .GroupClose { index } => index == gi,
         _ => false,
     }
     let head_pressed: bool = match press_hit {
         .Group { index } => index == gi,
+        .GroupPlus { index } => index == gi,
+        .GroupMenu { index } => index == gi,
+        .GroupClose { index } => index == gi,
         _ => false,
     }
     let head_glass: bool = c.liquid && (head_pressed || head_hover)
@@ -555,6 +641,16 @@ priv fn gx_draw_side_group<Msg>(
                 v.system_symbol(chev_key, chev, 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: c.subtle })
                 let title_key: str = "side_group_title_${gi}"
                 v.text_box(title_key, group.title, .Fill, .Fixed { pt: 18.0 }, head)
+                if head_hover || head_pressed {
+                    let plus_hov: bool = match hover_hit { .GroupPlus { index } => index == gi, _ => false }
+                    let menu_hov: bool = match hover_hit { .GroupMenu { index } => index == gi, _ => false }
+                    let close_hov: bool = match hover_hit { .GroupClose { index } => index == gi, _ => false }
+                    v.row("side_group_actions_${gi}", ui.Box { w: .Hug, h: .Fixed { pt: 20.0 }, align: .Center, gap: 2.0 }) { mut v =>
+                        gx_draw_group_action(gi, 0u32, "plus", 12.0, plus_hov, c, mut v)
+                        gx_draw_group_action(gi, 1u32, "ellipsis", 13.0, menu_hov, c, mut v)
+                        gx_draw_group_action(gi, 2u32, "xmark", 10.0, close_hov, c, mut v)
+                    }
+                }
             }
         }
         if !group.collapsed {
@@ -1310,6 +1406,9 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         .Remote => gx_text(shell.lang, "Remote control", "远程控制"),
         .Settings => gx_text(shell.lang, "Settings (⌘,)", "设置 (⌘,)"),
         .Menu { item } => gx_sidebar_menu_label(item, shell.lang),
+        .GroupPlus { .. } => gx_text(shell.lang, "New session", "新建会话"),
+        .GroupMenu { .. } => gx_text(shell.lang, "Project menu", "项目菜单"),
+        .GroupClose { .. } => gx_text(shell.lang, "Close project", "关闭项目"),
         .Group { index } => if index < shell.groups.len() { shell.groups[index].title.clone() } else { "" },
         .Session { group, row } => if group < shell.groups.len() && row < shell.groups[group].rows.len() {
             shell.groups[group].rows[row].title.clone()
@@ -1320,6 +1419,25 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
 
 /// Rect of the sidebar control currently under the pointer, used to anchor
 /// tooltips centered on the control as Gexi does.
+priv fn gx_sidebar_group_row_rect(shell: GxShell, index: u64) -> Option<ui.Rect> {
+    if index >= shell.groups.len() {
+        return .None
+    }
+    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
+    let menu_extra: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
+    let list_top: f32 = GX_SIDE_HEADER_H + menu_extra + GX_SIDE_LIST_TOP
+    let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) { shell.sidebar_scroll } else { 0.0 }
+    let cursor: f32 = 0.0
+    for gi in 0..index {
+        cursor += GX_SIDE_GROUP_H
+        if !shell.groups[gi].collapsed {
+            cursor += shell.groups[gi].rows.len().to_f32() * GX_SIDE_ROW_PITCH
+        }
+        cursor += GX_SIDE_GROUP_SPACING
+    }
+    .Some(ui.Rect { x: GX_SIDE_PAD_L, y: list_top + cursor - scroll, w: GX_SIDEBAR_W - GX_SIDE_PAD_L - GX_SIDE_PAD_R, h: GX_SIDE_GROUP_H })
+}
+
 pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
     if !shell.sidebar_shown || shell.hover_x < 0.0 || shell.hover_y < 0.0 {
         return .None
@@ -1370,6 +1488,9 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
             let y: f32 = GX_SIDE_HEADER_H + GX_SIDE_MENU_PAD + idx.to_f32() * GX_SIDE_MENU_ROW_H
             .Some(ui.Rect { x: content_left, y: y, w: content_w, h: GX_SIDE_MENU_ROW_H })
         }
+        .GroupPlus { index } => gx_sidebar_group_row_rect(shell, index),
+        .GroupMenu { index } => gx_sidebar_group_row_rect(shell, index),
+        .GroupClose { index } => gx_sidebar_group_row_rect(shell, index),
         .Group { index } => {
             if index >= shell.groups.len() {
                 return .None
@@ -1445,7 +1566,7 @@ pub fn gx_sidebar_tip_right(shell: GxShell) -> bool {
     }
     let hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
     match hit {
-        .Menu { .. } | .Group { .. } | .Session { .. } => true,
+        .Menu { .. } | .Group { .. } | .GroupPlus { .. } | .GroupMenu { .. } | .GroupClose { .. } | .Session { .. } => true,
         _ => false,
     }
 }

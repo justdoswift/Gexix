@@ -41,6 +41,10 @@ pub struct GxSettings {
     pub locale: str = ""
     /// Whether the window draws with the system's Liquid Glass.
     pub liquid_glass: bool = true
+    /// Rex light theme name ("" keeps the built-in Coastal Linen palette).
+    pub theme_light: str = ""
+    /// Rex dark theme name ("" keeps the built-in dark palette).
+    pub theme_dark: str = ""
 }
 
 /// The settings a fresh install starts with.
@@ -54,6 +58,8 @@ pub fn GxSettings.defaults() -> GxSettings {
         sidebar_collapsed: false,
         locale: "",
         liquid_glass: true,
+        theme_light: "",
+        theme_dark: "",
     }
 }
 
@@ -120,6 +126,8 @@ pub fn GxSettings.healed(move s: GxSettings) -> GxSettings {
         sidebar_collapsed: s.sidebar_collapsed,
         locale: s.locale.clone(),
         liquid_glass: s.liquid_glass,
+        theme_light: s.theme_light.clone(),
+        theme_dark: s.theme_dark.clone(),
     }
     match gx_parse_appearance(s.appearance) {
         .Light => out.appearance = "light",
@@ -132,6 +140,12 @@ pub fn GxSettings.healed(move s: GxSettings) -> GxSettings {
     }
     out.font_size = gx_clamp_font_size(s.font_size)
     out.locale = gx_heal_locale(s.locale)
+    if !gx_theme_valid(out.theme_light, false) {
+        out.theme_light = ""
+    }
+    if !gx_theme_valid(out.theme_dark, true) {
+        out.theme_dark = ""
+    }
     out
 }
 
@@ -252,5 +266,5 @@ pub fn gx_motion_for(animations: bool) -> ui.MotionPref {
 
 /// True when any persisted setting differs between two records.
 pub fn gx_settings_differs(a: GxSettings, b: GxSettings) -> bool {
-    a.appearance != b.appearance || a.pane_style != b.pane_style || a.font_family != b.font_family || a.font_size != b.font_size || a.animations != b.animations || a.sidebar_collapsed != b.sidebar_collapsed || a.locale != b.locale || a.liquid_glass != b.liquid_glass
+    a.appearance != b.appearance || a.pane_style != b.pane_style || a.font_family != b.font_family || a.font_size != b.font_size || a.animations != b.animations || a.sidebar_collapsed != b.sidebar_collapsed || a.locale != b.locale || a.liquid_glass != b.liquid_glass || a.theme_light != b.theme_light || a.theme_dark != b.theme_dark
 }

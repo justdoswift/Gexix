@@ -1,13 +1,15 @@
 /// Settings page logic: what each row shows and what a click does.
 namespace gexix
 
-test "the page lists seven rows in draw order" {
+test "the page lists nine rows in draw order" {
     let rows: Vec<GxSettingRow> = gx_settings_rows()
-    assert rows.len() == 7u64
+    assert rows.len() == 9u64
     assert rows[0u64] is GxSettingRow.Appearance
     assert rows[4u64] is GxSettingRow.Sidebar
     assert rows[5u64] is GxSettingRow.LiquidGlass
-    assert rows[6u64] is GxSettingRow.Language
+    assert rows[6u64] is GxSettingRow.ThemeLight
+    assert rows[7u64] is GxSettingRow.ThemeDark
+    assert rows[8u64] is GxSettingRow.Language
 }
 
 test "the default locale draws the page in Chinese" {
