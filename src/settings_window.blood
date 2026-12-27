@@ -12,6 +12,11 @@ pub struct GxSettingsApp {
     pub hover_y: f32 = -1.0,
     pub theme_page_light: u64 = 0u64,
     pub theme_page_dark: u64 = 0u64,
+    /// Cached Bolt runtime facts, refreshed when Settings opens.
+    pub bolt_installed: bool = false,
+    pub bolt_version: str = "",
+    pub bolt_path: str = "",
+    pub bolt_harness: bool = false,
 }
 
 @derive(Copy)
@@ -472,6 +477,11 @@ pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHo
         return
     }
     h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab, stats: gx_load_stats(gx_stats_path()) }
+    let bolt: GxBoltInfo = gx_bolt_info()
+    h.app.bolt_installed = bolt.installed
+    h.app.bolt_version = bolt.version.clone()
+    h.app.bolt_path = bolt.path.clone()
+    h.app.bolt_harness = bolt.harness
     let light: bool = gx_effective_light(false, h.app.settings.appearance)
     let active_theme: str = gx_active_theme_name(h.app.settings, light)
     let hc: GxColors = gx_colors_theme(light, h.app.settings.liquid_glass, active_theme)
@@ -704,12 +714,13 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
             note = gx_text(lang, "Aggregated from Sweet summary snapshots.", "汇总自 Sweet 会话摘要文件。")
         }
         .Agent => {
-            section = gx_text(lang, "Runtime", "运行时")
-            rows.push(GxInfoRow { label: gx_text(lang, "Default runtime", "默认运行时"), value: "sweet-bolt · Pi-Bolt" })
-            rows.push(GxInfoRow { label: gx_text(lang, "Session store", "会话记录"), value: "~/.pi/agent/sessions" })
-            rows.push(GxInfoRow { label: gx_text(lang, "Sidebar source", "侧栏会话来源"), value: gx_text(lang, "Gexi workspace.json (read-only)", "Gexi workspace.json（只读）") })
-            rows.push(GxInfoRow { label: gx_text(lang, "Config file", "配置文件"), value: "Gexix/settings.json" })
-            note = gx_text(lang, "Gexix drives Sweet sessions through a terminal PTY.", "Gexix 通过终端 PTY 驱动 Sweet 会话。")
+            section = gx_text(lang, "Bolt", "Bolt")
+            rows.push(GxInfoRow { label: gx_text(lang, "Runtime", "运行时"), value: "Pi-Bolt · sweet-bolt" })
+            rows.push(GxInfoRow { label: gx_text(lang, "Status", "状态"), value: if app.bolt_installed { gx_text(lang, "Installed", "已安装") } else { gx_text(lang, "Not found", "未检测到") } })
+            rows.push(GxInfoRow { label: gx_text(lang, "Version", "版本"), value: if app.bolt_version.len > 0u64 { app.bolt_version.clone() } else { "—" } })
+            rows.push(GxInfoRow { label: gx_text(lang, "Executable", "可执行文件"), value: if app.bolt_path.len > 0u64 { app.bolt_path.clone() } else { "—" } })
+            rows.push(GxInfoRow { label: gx_text(lang, "Harness", "Harness"), value: if app.bolt_harness { gx_text(lang, "Ready", "已就绪") } else { gx_text(lang, "Not found", "未检测到") } })
+            note = gx_text(lang, "Only the Bolt runtime is supported. Gexix drives it through a terminal PTY.", "仅支持 Bolt 运行时，Gexix 通过终端 PTY 驱动。")
         }
         .Notifications => {
             section = gx_text(lang, "Delivery", "通知方式")

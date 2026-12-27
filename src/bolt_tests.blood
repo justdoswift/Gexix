@@ -1,0 +1,22 @@
+/// Bolt runtime detection helpers.
+namespace gexix
+
+test "bolt base dir prefers SWEET_BOLT_HOME then home" {
+    assert gx_bolt_base_dir("/Users/ada", "  /opt/bolt  ") == "/opt/bolt"
+    assert gx_bolt_base_dir("/Users/ada", "") == "/Users/ada/.local/share/sweet-bolt"
+    assert gx_bolt_base_dir("", "") == ""
+}
+
+test "bolt executable honors SWEET_BOLT_PI override" {
+    assert gx_bolt_executable("/b", "") == "/b/pi-bolt/pi"
+    assert gx_bolt_executable("/b", "  /x/pi  ") == "/x/pi"
+    assert gx_bolt_executable("", "") == "pi-bolt"
+}
+
+test "bolt version parses pi-bolt.txt" {
+    assert gx_bolt_version_from_text("Pi-Bolt 1.7.3 (Pi 1.11.0), arm64, JIT off, built 2026-12-26\n") == "1.7.3"
+    assert gx_bolt_version_from_text("  Pi-Bolt   2.0.1  x") == "2.0.1"
+    assert gx_bolt_version_from_text("Pi-Bolt") == ""
+    assert gx_bolt_version_from_text("other 1.0") == ""
+    assert gx_bolt_version_from_text("") == ""
+}

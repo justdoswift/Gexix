@@ -1,0 +1,94 @@
+/// Minimal Bolt (Pi-Bolt) runtime facts, mirroring Gexi's sweetBolt* checks.
+namespace gexix
+
+pub struct GxBoltInfo {
+    pub installed: bool = false
+    pub version: str = ""
+    pub path: str = ""
+    pub harness: bool = false
+    pub base: str = ""
+}
+
+/// Canonical Bolt root: SWEET_BOLT_HOME when set, else ~/.local/share/sweet-bolt.
+pub fn gx_bolt_base_dir(home: str, env_home: str) -> str {
+    let v: str = env_home.trim()
+    if v.len > 0u64 {
+        return v.clone()
+    }
+    if home.len > 0u64 {
+        return "${home}/.local/share/sweet-bolt"
+    }
+    ""
+}
+
+/// Pi-Bolt executable: SWEET_BOLT_PI override, else <base>/pi-bolt/pi.
+pub fn gx_bolt_executable(base: str, env_pi: str) -> str {
+    let p: str = env_pi.trim()
+    if p.len > 0u64 {
+        return p.clone()
+    }
+    if base.len == 0u64 {
+        return "pi-bolt"
+    }
+    "${base}/pi-bolt/pi"
+}
+
+/// Reads the version from pi-bolt.txt: "Pi-Bolt 1.7.3 (Pi 1.11.0), ...".
+pub fn gx_bolt_version_from_text(text: str) -> str {
+    let lines: Vec<str> = text.split("\n")
+    if lines.len() == 0u64 {
+        return ""
+    }
+    let fields: Vec<str> = lines[0u64].trim().split(" ")
+    let clean: Vec<str> = Vec.new<str>()
+    for f in fields {
+        let v: str = f.trim()
+        if v.len > 0u64 {
+            clean.push(v.clone())
+        }
+    }
+    if clean.len() >= 2u64 && clean[0u64] == "Pi-Bolt" {
+        return clean[1u64].clone()
+    }
+    ""
+}
+
+/// Detects the installed Bolt runtime without spawning any process.
+pub fn gx_bolt_info() -> GxBoltInfo needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
+    let env_pi: str = std.sys.Env.var("SWEET_BOLT_PI") ?? ""
+    let base: str = gx_bolt_base_dir(home, env_home)
+    let exe: str = gx_bolt_executable(base, env_pi)
+    let installed: bool = try {
+        std.sys.Fs.exists(exe)?
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    let harness: bool = if base.len > 0u64 {
+        try {
+            std.sys.Fs.exists("${base}/harness/extensions")?
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+    } else { false }
+    let version: str = if base.len > 0u64 {
+        let text: str = try {
+            std.sys.Fs.read_text("${base}/pi-bolt/pi-bolt.txt")?
+        } catch {
+            std.sys.IoError { kind, .. } => {
+                match kind {
+                    std.sys.IoKind.NotFound => {},
+                    _ => gx_log("gexix: cannot read bolt version file\n"),
+                }
+                ""
+            },
+            std.Malformed { .. } => {
+                gx_log("gexix: bolt version file is not UTF-8\n")
+                ""
+            },
+        }
+        gx_bolt_version_from_text(text)
+    } else { "" }
+    GxBoltInfo { installed: installed, version: version, path: exe, harness: harness, base: base }
+}
