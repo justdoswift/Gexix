@@ -17,6 +17,8 @@ pub struct GxOptions {
     pub light: bool = false
     /// `--rpc` drives the window from the JSONL RPC channel instead of a PTY.
     pub rpc: bool = false
+    /// `--terminal` forces the PTY terminal channel even for an agent program.
+    pub terminal: bool = false
     /// `--prompt <text>` sends one prompt right after the RPC channel opens.
     pub prompt: str = ""
     /// `--settings` opens the settings page instead of the transcript.
@@ -58,6 +60,9 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
             i += 1u64
         } else if w == "--rpc" {
             opts.rpc = true
+            i += 1u64
+        } else if w == "--terminal" {
+            opts.terminal = true
             i += 1u64
         } else if w == "--prompt" && has_next {
             opts.prompt = words.get(i + 1u64) ?? ""
@@ -416,7 +421,7 @@ pub fn gx_session_args(base: Vec<str>, id: str) -> Vec<str> {
 
 /// Like gx_session_args, but drops a resume id Sweet no longer knows so the
 /// window starts fresh instead of exiting with "No session found matching".
-pub fn gx_session_args_checked(base: Vec<str>, id: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+pub fn gx_session_args_checked(base: Vec<str>, id: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
     if id.len > 0u64 && !gx_sweet_session_exists(id) {
         return gx_session_args(base, "")
     }
@@ -1417,6 +1422,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
     let shell: GxShell = gx_sidebar_for(opts)
+    shell.win_h = win_h
     let sweet_id: ui.ImageId = gx_sweet_logo_upload(mut sh)
     shell.sweet_icon = if sweet_id.is_none() { .None } else { .Some(sweet_id) }
     if saved_state.selected_session.len > 0u64 {
@@ -1832,6 +1838,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     app.app_state = gx_state_with_size(app.app_state.clone(), rw_pt.to_u64(), rh_pt.to_u64())
                     app.view_w = rw_pt
                     app.view_h = rh_pt
+                    app.shell.win_h = rh_pt
                     scene.input_with(mut app, ui.Input.Resize { width: rw_pt, height: rh_pt }, gx_draw, gx_term_on_ignore)
                     let (slots_next, new_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
                     slots = slots_next
@@ -2291,9 +2298,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             scene.invalidate()
                         }
                         .Group { index } => {
-                            if index < app.shell.groups.len() {
-                                app.shell.groups[index].collapsed = !app.shell.groups[index].collapsed
-                            }
+                            gx_shell_toggle_group(mut app.shell, index)
                             scene.invalidate()
                         }
                         .GroupPlus { index } => {

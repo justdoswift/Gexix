@@ -98,6 +98,16 @@ pub fn gx_message_body(m: GxMessage) -> str {
     if m.text.len > 0u64 {
         return m.text.clone()
     }
+    if m.blocks.len() > 0u64 {
+        let out: str = ""
+        for i in 0..m.blocks.len() {
+            if i > 0u64 {
+                out.push("\n\n")
+            }
+            out.push(m.blocks[i].text)
+        }
+        return out
+    }
     if m.streaming {
         return "..."
     }
@@ -189,6 +199,12 @@ pub fn gx_message_matches(m: GxMessage, query: str) -> bool {
     } else if m.text.len > 0u64 {
         if m.text.contains(query) {
             return true
+        }
+    } else if m.blocks.len() > 0u64 {
+        for i in 0..m.blocks.len() {
+            if m.blocks[i].text.contains(query) {
+                return true
+            }
         }
     } else if m.streaming && "...".contains(query) {
         return true

@@ -7,6 +7,31 @@ priv const gx_RPC_SHOT_MIN_NS: u64 = 900_000_000u64
 /// ...and at most this long when a turn never settles.
 priv const gx_RPC_SHOT_BUDGET_NS: u64 = 8_000_000_000u64
 
+priv fn gx_rpc_is_exec(path: str) -> bool needs { std.sys.Fs } {
+    let st: std.sys.Stat = try {
+        std.sys.Fs.stat(path)?
+    } catch {
+        std.sys.IoError { .. } => return false,
+    }
+    if st.kind is std.sys.FileKind.Dir {
+        return false
+    }
+    (st.mode & 0o111u16) != 0u16
+}
+
+priv fn gx_rpc_cua_driver_on_path() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let path: str = std.sys.Env.var("PATH") ?? ""
+    for dir in path.split(":") {
+        if dir.len == 0u64 {
+            continue
+        }
+        if gx_rpc_is_exec("${dir}/cua-driver") {
+            return true
+        }
+    }
+    false
+}
+
 /// Pi extensions Sweet embeds; only the ones on disk are passed with `-e`.
 pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let names: Vec<str> = [
@@ -53,6 +78,9 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
             std.sys.IoError { .. } => false,
         }
         if present {
+            if names[i] == "computer-use.ts" && !gx_rpc_cua_driver_on_path() {
+                continue
+            }
             out.push("-e")
             out.push(path)
         }
@@ -344,7 +372,7 @@ priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxR
             let sid: u64 = slot.id
             if sid == app.layout.focused {
                 let was_open: bool = slot.open_ix != NO_INDEX
-                let before: u64 = app.transcript.messages.len() + app.transcript.tools.len()
+                let before: u64 = app.transcript.rev
                 let (next, _ix) = gx_slot_poll(move slot, mut app.transcript)
                 if was_open && next.open_ix == NO_INDEX {
                     gx_rpc_notify_finished(mut app, sid)
@@ -352,7 +380,7 @@ priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxR
                 if next.open_ix != NO_INDEX {
                     streaming = true
                 }
-                if app.transcript.messages.len() + app.transcript.tools.len() != before {
+                if app.transcript.rev != before {
                     changed = true
                 }
                 out.push_linear(move next)
@@ -360,7 +388,7 @@ priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxR
                 let j: u64 = gx_behind_index(app, sid)
                 if j < app.behind.len() {
                     let was_open: bool = slot.open_ix != NO_INDEX
-                    let before: u64 = app.behind[j].transcript.messages.len() + app.behind[j].transcript.tools.len()
+                    let before: u64 = app.behind[j].transcript.rev
                     let (next, _ix) = gx_slot_poll(move slot, mut app.behind[j].transcript)
                     if was_open && next.open_ix == NO_INDEX {
                         gx_rpc_notify_finished(mut app, sid)
@@ -368,7 +396,7 @@ priv fn gx_slots_poll(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> (Vec<GxR
                     if next.open_ix != NO_INDEX {
                         streaming = true
                     }
-                    if app.behind[j].transcript.messages.len() + app.behind[j].transcript.tools.len() != before {
+                    if app.behind[j].transcript.rev != before {
                         changed = true
                     }
                     out.push_linear(move next)
@@ -517,7 +545,7 @@ priv fn gx_rpc_active_dir(app: GxRpcApp, opts: GxOptions) -> str {
 
 /// Launch args for an RPC child, replacing any inherited --session with
 /// resume (empty means a fresh session).
-priv fn gx_rpc_session_args(opts: GxOptions, resume: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+priv fn gx_rpc_session_args(opts: GxOptions, resume: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let base: Vec<str> = gx_rpc_launch_args(opts)
     let out: Vec<str> = Vec.new<str>()
     let skip_next: bool = false
@@ -638,6 +666,34 @@ priv fn gx_rpc_selected_text(app: GxRpcApp) -> str {
     out
 }
 
+/// Loads the recent tail of the resumed session file into `t`. Pi's RPC mode
+/// does not replay history events, so the Blood UI reads the session JSONL
+/// itself; only the last few MB are read so huge sessions stay bounded.
+priv fn gx_load_history(mut t: GxTranscript, resume: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } {
+    if resume.len == 0u64 {
+        return
+    }
+    let home: str = std.sys.Env.var("HOME") ?? ""
+    if home.len == 0u64 {
+        return
+    }
+    let path: str = gx_session_path_in(home, resume)
+    if path.len == 0u64 {
+        return
+    }
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/tail")
+    cmd.args.push("-c")
+    cmd.args.push("4194304")
+    cmd.args.push(path)
+    let out: std.sys.Output = try {
+        std.sys.Process.run(cmd)?
+    } catch {
+        std.sys.IoError { .. } => return,
+        std.sys.Nonzero { .. } => return,
+    }
+    gx_load_history_text(mut t, out.stdout)
+}
+
 /// Replaces one pane's RPC channel with a fresh child (or resumed session),
 /// clears its UI state on success, and updates its pane title.
 priv fn gx_rpc_switch_to(
@@ -654,7 +710,10 @@ priv fn gx_rpc_switch_to(
         app.transcript.messages.clear()
         app.transcript.tools.clear()
         app.transcript.checklist.clear()
+        app.transcript.session_id = ""
+        app.transcript.rev += 1u64
         app.composer.clear()
+        gx_load_history(mut app.transcript, spec.resume)
         let _ = gx_layout_set_pane_context(mut app.layout, focused, spec.title, spec.resume, spec.cwd)
         app.status = spec.status.clone()
         if app.shell.panes.len() == 0u64 {
@@ -697,7 +756,8 @@ priv fn gx_pump_rpc(mut rpc: GxRpc, mut t: GxTranscript, ix: u64) -> u64
             .None => {},
         }
     }
-    open_ix
+    let trimmed_ix: u64 = gx_transcript_trim(mut t, open_ix)
+    trimmed_ix
 }
 
 /// Opens a window driven by the RPC channel instead of a PTY.
@@ -760,6 +820,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     // Read the motion switch before the settings move into the app.
     let animations: bool = settings.animations
     let shell: GxShell = gx_sidebar_for(opts)
+    shell.win_h = win_h
     if !headless {
         let sweet_id: ui.ImageId = gx_sweet_logo_upload(mut sh)
         shell.sweet_icon = if sweet_id.is_none() { .None } else { .Some(sweet_id) }
@@ -829,6 +890,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         search_cursor: 0u64,
         drawer: GxDrawer {},
     }
+    gx_load_history(mut app.transcript, startup_resume)
     // A tree remembered from last launch comes back with a channel for every
     // leaf past the first; if any child cannot be spawned the window falls back
     // to a single pane and the channels opened for the attempt are closed.
@@ -859,9 +921,19 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         let id: u64 = ids[i]
                         if id != restored.focused {
                             app.behind.push(GxBehindPane { id: id })
+                            let j: u64 = app.behind.len() - 1u64
+                            let nix: u64 = gx_layout_node_index(restored, id)
+                            let lr: str = if nix != GX_PANE_NO_NODE { restored.nodes[nix].session_id.clone() } else { "" }
+                            gx_load_history(mut app.behind[j].transcript, lr)
                         }
                     }
+                    let fnix: u64 = gx_layout_node_index(restored, restored.focused)
+                    let fr: str = if fnix != GX_PANE_NO_NODE { restored.nodes[fnix].session_id.clone() } else { "" }
                     app.layout = restored
+                    if fr.len > 0u64 {
+                        app.transcript = GxTranscript {}
+                        gx_load_history(mut app.transcript, fr)
+                    }
                 } else {
                     for i in 0..ids.len() {
                         let id: u64 = ids[i]
@@ -1226,9 +1298,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             dirty = true
                         }
                         .Group { index } => {
-                            if index < app.shell.groups.len() {
-                                app.shell.groups[index].collapsed = !app.shell.groups[index].collapsed
-                            }
+                            gx_shell_toggle_group(mut app.shell, index)
                             dirty = true
                         }
                         .GroupPlus { index } => {
@@ -1381,6 +1451,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     app.canvas_h = h_pt - GX_CANVAS_INSET_Y
                     app.view_w = w_pt
                     app.view_h = h_pt
+                    app.shell.win_h = h_pt
                     if !headless {
                         app.app_state = gx_state_with_size(app.app_state.clone(), w_pt.to_u64(), h_pt.to_u64())
                     }

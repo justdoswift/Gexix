@@ -285,8 +285,10 @@ priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: st
     GxSideRow { selected: id == selected_id, id: id, title: title, resume: resume, dir: dir, agent: agent }
 }
 
-/// One project group: its heading and its session rows.
-priv fn gx_read_project(c: std.json.Cursor, selected_id: str) -> GxSideGroup
+/// One project group: its heading and its session rows. Collapsed groups skip
+/// their sessions unless `force_rows` is set, which keeps startup parsing and
+/// memory down when many projects are folded.
+priv fn gx_read_project(c: std.json.Cursor, selected_id: str, force_rows: bool) -> GxSideGroup
     fails { std.json.Bad }
 {
     let dir: str = c.opt_str("dir")? ?? ""
@@ -294,6 +296,9 @@ priv fn gx_read_project(c: std.json.Cursor, selected_id: str) -> GxSideGroup
     let heading: str = if label.len > 0u64 { label } else { gx_base_name(dir) }
     let collapsed: bool = c.opt_bool("collapsed")? ?? false
     let group: GxSideGroup = GxSideGroup { title: heading.clone(), dir: dir.clone(), collapsed: collapsed }
+    if collapsed && !force_rows {
+        return group
+    }
     // Missing sessions iterate as an empty array, so the loop needs no match.
     let list: std.json.Cursor = c.opt_field("sessions")? ?? std.json.Cursor.new("[]")
     let going: bool = true
@@ -319,11 +324,35 @@ pub fn gx_read_workspace(text: str) -> GxShell fails { std.json.Bad } {
         let next: Option<std.json.Cursor> = list.next_elem()?
         match next {
             .Some(p) => {
-                let group: GxSideGroup = gx_read_project(p, selected)?
+                let group: GxSideGroup = gx_read_project(p, selected, false)?
                 shell.groups.push(group)
             }
             .None => going = false,
         }
     }
     shell
+}
+
+/// Parses one project's session rows even when it is collapsed, for expanding
+/// that group on demand. Returns .None when the workspace has no such project.
+pub fn gx_read_workspace_group(text: str, want: u64) -> Option<Vec<GxSideRow>> fails { std.json.Bad } {
+    let cur: std.json.Cursor = std.json.Cursor.new(text)
+    let selected: str = cur.opt_str("selectedSession")? ?? ""
+    let list: std.json.Cursor = cur.opt_field("projects")? ?? std.json.Cursor.new("[]")
+    let gi: u64 = 0u64
+    let going: bool = true
+    while going {
+        let next: Option<std.json.Cursor> = list.next_elem()?
+        match next {
+            .Some(p) => {
+                if gi == want {
+                    let group: GxSideGroup = gx_read_project(p, selected, true)?
+                    return .Some(group.rows)
+                }
+                gi += 1u64
+            }
+            .None => going = false,
+        }
+    }
+    .None
 }

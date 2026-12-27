@@ -38,7 +38,8 @@ test "message_end replaces the preview with the complete content" {
     let ix2: u64 = gx_feed(mut t, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"complete answer\"}]}}", ix) ?? NO_INDEX
     assert ix2 == NO_INDEX
     let m: GxMessage = t.messages[0u64]
-    assert m.text == "complete answer"
+    assert gx_message_body(m) == "complete answer"
+    assert m.text == ""
     assert !m.streaming
 }
 
@@ -46,7 +47,7 @@ test "string content and block content both read" {
     let t: GxTranscript = GxTranscript {}
     let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
     let _ = gx_feed(mut t, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":\"plain string\"}}", ix) ?? NO_INDEX
-    assert t.messages[0u64].text == "plain string"
+    assert gx_message_body(t.messages[0u64]) == "plain string"
 }
 
 test "an errored turn is marked with its reason" {
@@ -158,5 +159,63 @@ test "an empty checklist clears the plan" {
     assert t.checklist.len() == 1u64
     let _ = gx_feed(mut t, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"k1\",\"toolName\":\"checklist\",\"result\":{\"content\":[],\"details\":{\"todos\":[]}},\"isError\":false}", NO_INDEX) ?? NO_INDEX
     assert t.checklist.len() == 0u64
+}
+
+test "tool results are capped in memory" {
+    let t: GxTranscript = GxTranscript {}
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"c1\",\"toolName\":\"bash\",\"args\":{\"command\":\"ls\"}}", NO_INDEX) ?? NO_INDEX
+    let big: str = ""
+    for _ in 0..3000 {
+        big.push("x")
+    }
+    let line: str = "{\"type\":\"tool_execution_end\",\"toolCallId\":\"c1\",\"toolName\":\"bash\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"${big}\"}]},\"isError\":false}"
+    let _ = gx_feed(mut t, line, NO_INDEX) ?? NO_INDEX
+    assert t.tools[0u64].result.len <= GX_TOOL_RESULT_MAX_CHARS + 4u64
+}
+
+test "transcript trim drops oldest messages and shifts tool anchors" {
+    let t: GxTranscript = GxTranscript {}
+    for i in 0..(GX_TRANSCRIPT_MAX_MESSAGES + 30u64) {
+        t.push_user("m${std.text.show<u64>(i)}")
+    }
+    let _ = gx_feed(mut t, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"c1\",\"toolName\":\"bash\",\"args\":{\"command\":\"ls\"}}", NO_INDEX) ?? NO_INDEX
+    let ix: u64 = gx_transcript_trim(mut t, NO_INDEX)
+    assert ix == NO_INDEX
+    assert t.messages.len() == GX_TRANSCRIPT_MAX_MESSAGES
+    assert t.messages[0u64].text == "m30"
+    assert t.tools[0u64].after == GX_TRANSCRIPT_MAX_MESSAGES
+}
+
+test "history messages reduce into the transcript" {
+    let t: GxTranscript = GxTranscript {}
+    let text: str = "{\"type\":\"session\",\"id\":\"s\"}\n{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hello\"},{\"type\":\"toolCall\",\"id\":\"c1\",\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}],\"stopReason\":\"toolUse\"}}\n{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"c1\",\"toolName\":\"bash\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"isError\":false}}\n"
+    gx_load_history_text(mut t, text)
+    assert t.messages.len() == 2u64
+    assert t.messages[0u64].text == "hi"
+    assert gx_message_body(t.messages[1u64]) == "hello"
+    assert t.tools.len() == 1u64
+    assert t.tools[0u64].name == "bash"
+    assert t.tools[0u64].args == "ls"
+    assert t.tools[0u64].finished
+    assert t.tools[0u64].result == "ok"
+}
+
+test "history loader skips a partial first line" {
+    let t: GxTranscript = GxTranscript {}
+    let text: str = "{\"type\":\"message\",\"mess\n{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n"
+    gx_load_history_text(mut t, text)
+    assert t.messages.len() == 1u64
+    assert t.messages[0u64].text == "hi"
+}
+
+test "streaming markdown blocks refresh in steps" {
+    let t: GxTranscript = GxTranscript {}
+    let ix: u64 = gx_feed(mut t, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\"}}", NO_INDEX) ?? NO_INDEX
+    let mut_ix: u64 = ix
+    for _ in 0..40 {
+        mut_ix = gx_feed(mut t, "{\"type\":\"message_update\",\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"word \"}}", mut_ix) ?? NO_INDEX
+    }
+    assert t.messages[0u64].blocks.len() > 0u64
+    assert t.messages[0u64].blocks_len > 0u64
 }
 

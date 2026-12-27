@@ -140,6 +140,8 @@ pub struct GxShell {
     pub win_h: f32 = 0.0,
     /// Current scroll offset of the sidebar list in points.
     pub sidebar_scroll: f32 = 0.0
+    /// Workspace file the sidebar was loaded from, for on-demand group expansion.
+    pub workspace_path: str = ""
     /// Uploaded Sweet mark for Sweet agent rows (None in headless/offscreen tests).
     pub sweet_icon: Option<ui.ImageId> = .None
     /// Transient toast text and its expiry timestamp in nanoseconds.
@@ -325,15 +327,19 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
         cursor += GX_SIDE_GROUP_H
         if !shell.groups[gi].collapsed {
             let rows_len: u64 = shell.groups[gi].rows.len()
-            for ri in 0..rows_len {
-                if list_y >= cursor + GX_SIDE_ROW_MARGIN_Y && list_y < cursor + GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
+            let rows_h: f32 = rows_len.to_f32() * GX_SIDE_ROW_PITCH
+            if list_y >= cursor && list_y < cursor + rows_h {
+                let rel: f32 = list_y - cursor
+                let ri: u64 = (rel / GX_SIDE_ROW_PITCH).to_u64()
+                let in_row: f32 = rel - ri.to_f32() * GX_SIDE_ROW_PITCH
+                if in_row >= GX_SIDE_ROW_MARGIN_Y && in_row < GX_SIDE_ROW_MARGIN_Y + GX_SIDE_ROW_H {
                     if x >= content_left && x < content_right {
                         return .Session { group: gi, row: ri }
                     }
-                    return .None
                 }
-                cursor += GX_SIDE_ROW_PITCH
+                return .None
             }
+            cursor += rows_h
         }
         cursor += GX_SIDE_GROUP_SPACING
     }
@@ -647,6 +653,10 @@ priv fn gx_draw_side_group<Msg>(
     hover_hit: GxSideHit,
     press_hit: GxSideHit,
     sweet_icon: Option<ui.ImageId>,
+    cursor_y: f32,
+    scroll_y: f32,
+    viewport_h: f32,
+    virt: bool,
     mut v: ui.View<Msg>,
 ) {
     let head: ui.StyleId = v.style(ui.Style {
@@ -678,7 +688,12 @@ priv fn gx_draw_side_group<Msg>(
         scale: if head_pressed { 0.985 } else { 1.0 },
     })
     let key: str = "side_group_${gi}"
+    let rows_h: f32 = if group.collapsed { 0.0 } else { group.rows.len().to_f32() * GX_SIDE_ROW_PITCH }
+    let head_visible: bool = !virt || (cursor_y + GX_SIDE_GROUP_H > scroll_y && cursor_y < scroll_y + viewport_h)
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        if !head_visible {
+            v.spacer("side_group_head_skip_${gi}", .Fill, .Fixed { pt: GX_SIDE_GROUP_H })
+        } else {
         let head_box: str = "side_group_head_box_${gi}"
         let head_row: str = "side_group_head_${gi}"
         v.col(head_box, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_GROUP_H }, justify: .Center }) { mut v =>
@@ -707,17 +722,47 @@ priv fn gx_draw_side_group<Msg>(
                 }
             }
         }
+        }
         if !group.collapsed {
-            for ri in 0..group.rows.len() {
-                let row_hover: bool = match hover_hit {
-                    .Session { group: g_sel, row: r_sel } => g_sel == gi && r_sel == ri,
-                    _ => false,
+            let rows_top: f32 = cursor_y + GX_SIDE_GROUP_H
+            let rows_bottom: f32 = rows_top + rows_h
+            if !virt || (rows_bottom > scroll_y && rows_top < scroll_y + viewport_h) {
+                let first: u64 = if virt && scroll_y > rows_top {
+                    let idx: u64 = ((scroll_y - rows_top) / GX_SIDE_ROW_PITCH).to_u64()
+                    if idx > group.rows.len() { group.rows.len() } else { idx }
+                } else {
+                    0u64
                 }
-                let row_pressed: bool = match press_hit {
-                    .Session { group: g_p, row: r_p } => g_p == gi && r_p == ri,
-                    _ => false,
+                let last: u64 = if virt {
+                    let rel: f32 = (scroll_y + viewport_h) - rows_top
+                    if rel <= 0.0 {
+                        0u64
+                    } else {
+                        let idx: u64 = (rel / GX_SIDE_ROW_PITCH).to_u64() + 1u64
+                        if idx > group.rows.len() { group.rows.len() } else { idx }
+                    }
+                } else {
+                    group.rows.len()
                 }
-                gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, row_hover, row_pressed, sweet_icon, mut v)
+                if first > 0u64 {
+                    v.spacer("side_rows_skip_top_${gi}", .Fill, .Fixed { pt: first.to_f32() * GX_SIDE_ROW_PITCH })
+                }
+                for ri in first..last {
+                    let row_hover: bool = match hover_hit {
+                        .Session { group: g_sel, row: r_sel } => g_sel == gi && r_sel == ri,
+                        _ => false,
+                    }
+                    let row_pressed: bool = match press_hit {
+                        .Session { group: g_p, row: r_p } => g_p == gi && r_p == ri,
+                        _ => false,
+                    }
+                    gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, row_hover, row_pressed, sweet_icon, mut v)
+                }
+                if last < group.rows.len() {
+                    v.spacer("side_rows_skip_bottom_${gi}", .Fill, .Fixed { pt: (group.rows.len() - last).to_f32() * GX_SIDE_ROW_PITCH })
+                }
+            } else {
+                v.spacer("side_rows_skip_${gi}", .Fill, .Fixed { pt: rows_h })
             }
         }
         let gap_key: str = "side_group_gap_${gi}"
@@ -826,8 +871,23 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
         }
         v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.col("sidebar_list", ui.Box { style: list_pad, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+                let menu_h: f32 = if shell.menu_open { gx_sidebar_menu_height(gx_sidebar_menu_items(shell).len()) } else { 0.0 }
+                let list_top: f32 = GX_SIDE_HEADER_H + menu_h + GX_SIDE_LIST_TOP
+                let list_bottom: f32 = if shell.win_h > 0.0 { shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H - 1.0 } else { 0.0 }
+                let viewport: f32 = if shell.win_h > 0.0 && list_bottom > list_top { list_bottom - list_top } else { 0.0 }
+                let virt: bool = viewport > 0.0
+                let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) && shell.sidebar_scroll > 0.0 { shell.sidebar_scroll } else { 0.0 }
+                let cursor: f32 = 0.0
                 for gi in 0..shell.groups.len() {
-                    gx_draw_side_group(gi, shell.groups[gi], c, hover_hit, press_hit, shell.sweet_icon, mut v)
+                    let g: GxSideGroup = shell.groups[gi]
+                    let rows_h: f32 = if g.collapsed { 0.0 } else { g.rows.len().to_f32() * GX_SIDE_ROW_PITCH }
+                    let total_h: f32 = GX_SIDE_GROUP_H + rows_h + GX_SIDE_GROUP_SPACING
+                    if virt && (cursor + total_h <= scroll || cursor >= scroll + viewport) {
+                        v.spacer("side_group_skip_${gi}", .Fill, .Fixed { pt: total_h })
+                    } else {
+                        gx_draw_side_group(gi, g, c, hover_hit, press_hit, shell.sweet_icon, cursor, scroll, viewport, virt, mut v)
+                    }
+                    cursor += total_h
                 }
             }
         }
@@ -1721,10 +1781,36 @@ pub fn gx_titlebar_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, st
     .None
 }
 
-/// Looks for a Sweet/Pi session file whose name carries `id` under the sessions root.
-priv fn gx_session_search_dir(dir: str, id: str, depth: u64) -> bool needs { std.sys.Fs } {
+/// Session id encoded in a Sweet session file name: the part after the last
+/// underscore before `.jsonl` (e.g. `2026-..._01a2adfe.jsonl` -> `01a2adfe`).
+pub fn gx_session_id_from_name(name: str) -> str {
+    if !name.ends_with(".jsonl") {
+        return ""
+    }
+    let stem: str = name[0u64..name.len - 6u64].clone()
+    let cut: i64 = -1i64
+    for i in 0..stem.len {
+        if stem.byte(i) == 95u8 {
+            cut = i.to_i64()
+        }
+    }
+    if cut < 0i64 {
+        return ""
+    }
+    stem[cut.to_u64() + 1u64..stem.len].clone()
+}
+
+/// Cache file for the session id -> path index under Gexix's own data dir.
+pub fn gx_session_index_path_in(home: str) -> str {
+    if home.len == 0u64 {
+        return ""
+    }
+    "${home}/Library/Application Support/Gexix/session-index.txt"
+}
+
+priv fn gx_session_scan_dir(dir: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
     if depth > 3u64 {
-        return false
+        return
     }
     let entries: Vec<std.sys.DirEntry> = try {
         std.sys.Fs.list(dir)?
@@ -1734,20 +1820,128 @@ priv fn gx_session_search_dir(dir: str, id: str, depth: u64) -> bool needs { std
     for i in 0..entries.len() {
         let e: std.sys.DirEntry = entries[i]
         if e.kind is std.sys.FileKind.Dir {
-            if gx_session_search_dir("${dir}/${e.name}", id, depth + 1u64) {
-                return true
-            }
+            gx_session_scan_dir("${dir}/${e.name}", depth + 1u64, mut out)
         } else if e.kind is std.sys.FileKind.File {
-            if e.name.contains(id) && e.name.contains(".jsonl") {
-                return true
+            if e.name.ends_with(".jsonl") {
+                let id: str = gx_session_id_from_name(e.name)
+                if id.len > 0u64 {
+                    out.push("${id}\t${dir}/${e.name}")
+                }
             }
         }
     }
-    false
+}
+
+priv fn gx_session_index_write(cache_path: str, lines: Vec<str>) needs { std.sys.Fs, std.os.Libc } {
+    if cache_path.len == 0u64 {
+        return
+    }
+    let parent: str = gx_parent_dir(cache_path)
+    if parent.len > 0u64 {
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(parent)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = made
+    }
+    let text: str = std.text.join(lines, "\n")
+    let wrote: Result<(), std.sys.IoError> = try {
+        std.sys.write_text(cache_path, text)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    let _ = wrote
+}
+
+/// Path of the session file for `id` under `home`, or "" when none exists.
+/// Uses the cached id -> path index and rescans once on a miss.
+pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.Libc } {
+    if id.len == 0u64 || home.len == 0u64 {
+        return ""
+    }
+    let cache_path: str = gx_session_index_path_in(home)
+    if cache_path.len > 0u64 {
+        let cached: str = try {
+            std.sys.Fs.read_text(cache_path)?
+        } catch {
+            std.sys.IoError { kind, .. } => {
+                match kind {
+                    std.sys.IoKind.NotFound => {},
+                    _ => gx_log("gexix: cannot read ${cache_path}\n"),
+                }
+                ""
+            },
+            std.Malformed { .. } => {
+                gx_log("gexix: ${cache_path} is not UTF-8\n")
+                ""
+            },
+        }
+        if cached.len > 0u64 {
+            for line in cached.split("\n") {
+                let tab: i64 = -1i64
+                for i in 0..line.len {
+                    if line.byte(i) == 9u8 {
+                        tab = i.to_i64()
+                        break
+                    }
+                }
+                if tab > 0i64 {
+                    let line_id: str = line[0u64..tab.to_u64()].clone()
+                    if line_id.contains(id) {
+                        let path: str = line[tab.to_u64() + 1u64..line.len].clone()
+                        let ok: bool = try {
+                            std.sys.Fs.exists(path)?
+                        } catch {
+                            std.sys.IoError { .. } => false,
+                        }
+                        if ok {
+                            return path
+                        }
+                        break
+                    }
+                }
+            }
+        }
+    }
+    let lines: Vec<str> = Vec.new<str>()
+    gx_session_scan_dir("${home}/.pi/agent/sessions", 0u64, mut lines)
+    let found: str = ""
+    for i in 0..lines.len() {
+        let line: str = lines[i]
+        let tab: i64 = -1i64
+        for k in 0..line.len {
+            if line.byte(k) == 9u8 {
+                tab = k.to_i64()
+                break
+            }
+        }
+        if tab > 0i64 {
+            let line_id: str = line[0u64..tab.to_u64()].clone()
+            if line_id.contains(id) && found.len == 0u64 {
+                found = line[tab.to_u64() + 1u64..line.len].clone()
+            }
+        }
+    }
+    gx_session_index_write(cache_path, lines)
+    found
+}
+
+/// Whether Sweet can resume `id` under `home`.
+pub fn gx_session_exists_in(home: str, id: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if id.len == 0u64 {
+        return false
+    }
+    if home.len == 0u64 {
+        return true
+    }
+    gx_session_path_in(home, id).len > 0u64
 }
 
 /// Whether Sweet can successfully resume `id` from ~/.pi/agent/sessions.
-pub fn gx_sweet_session_exists(id: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+pub fn gx_sweet_session_exists(id: str) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
     if id.len == 0u64 {
         return false
     }
@@ -1755,7 +1949,7 @@ pub fn gx_sweet_session_exists(id: str) -> bool needs { std.sys.Fs, std.sys.Env 
     if home.len == 0u64 {
         return true
     }
-    gx_session_search_dir("${home}/.pi/agent/sessions", id, 0u64)
+    gx_session_exists_in(home, id)
 }
 
 /// Reads a small file, returning `.None` when it is absent, unreadable or not text.

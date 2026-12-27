@@ -72,6 +72,20 @@ test "project headings and session rows resolve before scrolling" {
     assert gx_sidebar_hit(100.0, 2000.0, win_h, shell) is GxSideHit.None
 }
 
+test "a long session list resolves a far row without walking every row" {
+    let shell: GxShell = GxShell {}
+    let g: GxSideGroup = GxSideGroup { title: "big" }
+    for i in 0..500u64 {
+        g.rows.push(GxSideRow { id: "s-${std.text.show<u64>(i)}", title: "row ${std.text.show<u64>(i)}" })
+    }
+    shell.groups.push(g)
+    let win_h: f32 = 700.0
+    let list_top: f32 = GX_SIDE_HEADER_H + GX_SIDE_LIST_TOP
+    let row_y: f32 = list_top + GX_SIDE_GROUP_H + GX_SIDE_ROW_MARGIN_Y + 10.0
+    let scroll: f32 = GX_SIDE_ROW_PITCH * 400.0
+    assert gx_sidebar_hit_scrolled(100.0, row_y, win_h, shell, scroll) is GxSideHit.Session { group: 0u64, row: 400u64 }
+}
+
 test "a collapsed group hides its rows and keeps its heading" {
     let shell: GxShell = gx_demo_shell()
     let win_h: f32 = 700.0

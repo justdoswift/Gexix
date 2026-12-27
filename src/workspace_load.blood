@@ -62,6 +62,49 @@ pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.En
         gx_default_workspace_path()
     }
     let shell: GxShell = gx_load_shell(path)
+    shell.workspace_path = path.clone()
     gx_merge_custom_projects(mut shell)
     shell
+}
+
+/// Toggles group `index`; expanding a collapsed group loads its rows on demand.
+pub fn gx_shell_toggle_group(mut shell: GxShell, index: u64) needs { std.sys.Fs, std.os.Libc, std.sys.Env } {
+    if index >= shell.groups.len() {
+        return
+    }
+    let now_collapsed: bool = !shell.groups[index].collapsed
+    shell.groups[index].collapsed = now_collapsed
+    if !now_collapsed && shell.groups[index].rows.len() == 0u64 {
+        let path: str = if shell.workspace_path.len > 0u64 { shell.workspace_path.clone() } else { gx_default_workspace_path() }
+        if path.len == 0u64 {
+            return
+        }
+        let text: str = try {
+            std.sys.Fs.read_text(path)?
+        } catch {
+            std.sys.IoError { kind, .. } => {
+                match kind {
+                    std.sys.IoKind.NotFound => {},
+                    _ => gx_log("gexix: cannot read ${path}\n"),
+                }
+                ""
+            },
+            std.Malformed { .. } => {
+                gx_log("gexix: ${path} is not UTF-8\n")
+                ""
+            },
+        }
+        if text.len == 0u64 {
+            return
+        }
+        let rows: Option<Vec<GxSideRow>> = try {
+            gx_read_workspace_group(text, index)?
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+        match rows {
+            .Some(r) => { shell.groups[index].rows = r }
+            .None => {},
+        }
+    }
 }

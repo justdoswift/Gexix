@@ -30,6 +30,28 @@ test "projects become groups, keeping collapsed ones collapsed" {
         assert shell.groups[1u64].title == "Gexix"
         assert shell.groups[1u64].collapsed
         assert shell.groups[2u64].title == "empty"
+        // Collapsed groups skip parsing their session rows at startup.
+        assert shell.groups[1u64].rows.len() == 0u64
+    }
+}
+
+test "collapsed group rows load on demand when expanded" {
+    provide { std.sys.SystemFs } {
+        let text: str = try {
+            std.sys.Fs.read_text("testdata/workspace.json")?
+        } catch {
+            std.sys.IoError { .. } => "{}",
+            std.Malformed { .. } => "{}",
+        }
+        let rows: Option<Vec<GxSideRow>> = try {
+            gx_read_workspace_group(text, 1u64)?
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+        match rows {
+            .Some(r) => assert r.len() > 0u64,
+            .None => assert false,
+        }
     }
 }
 

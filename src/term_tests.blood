@@ -194,3 +194,95 @@ test "pointer events shift by an explicit pane content origin" {
     let same: ui.engine.HostEvent = gx_pane_local_event_at(key, 100.0, 50.0)
     assert same.a == 97i32
 }
+
+test "session existence uses a cached index and rescans on miss" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.os.Libc } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-session-index") ?? {
+            assert false
+            return
+        }
+        let home: str = dir.path()
+        let sdir: str = "${home}/.pi/agent/sessions/--tmp--"
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(sdir)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move made {
+            .Ok(_) => {},
+            .Err(_) => {
+                assert false
+                return
+            }
+        }
+        let wrote: Result<(), std.sys.IoError> = try {
+            std.sys.write_text("${sdir}/2026-01-01T00-00-00-000Z_abc123.jsonl", "{}")?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move wrote {
+            .Ok(_) => {},
+            .Err(_) => {
+                assert false
+                return
+            }
+        }
+        assert gx_session_id_from_name("2026-01-01T00-00-00-000Z_abc123.jsonl") == "abc123"
+        assert gx_session_exists_in(home, "abc123")
+        assert !gx_session_exists_in(home, "missing")
+        let cache: str = gx_session_index_path_in(home)
+        let cached_ok: bool = try {
+            std.sys.Fs.exists(cache)?
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        assert cached_ok
+        // A session created after the cache was built is found by the rescan.
+        let wrote2: Result<(), std.sys.IoError> = try {
+            std.sys.write_text("${sdir}/2026-01-02T00-00-00-000Z_def456.jsonl", "{}")?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = wrote2
+        assert gx_session_exists_in(home, "def456")
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}
+
+test "terminal TUI is the default channel and --rpc opts into the RPC UI" {
+    let words: Vec<str> = Vec.new<str>()
+    words.push("--sweet")
+    words.push("sweet-bolt")
+    let (opts, _shot) = parse_args(words)
+    assert !opts.rpc
+    assert !opts.terminal
+    let words2: Vec<str> = Vec.new<str>()
+    words2.push("--rpc")
+    let (opts2, _shot2) = parse_args(words2)
+    assert opts2.rpc
+}
+
+test "parse_args accepts --terminal and --rpc" {
+    let words: Vec<str> = Vec.new<str>()
+    words.push("--terminal")
+    words.push("--sweet")
+    words.push("/bin/zsh")
+    let (opts, shot) = parse_args(words)
+    assert opts.terminal
+    assert opts.program == "/bin/zsh"
+    assert shot is .None
+    let words2: Vec<str> = Vec.new<str>()
+    words2.push("--rpc")
+    let (opts2, _shot2) = parse_args(words2)
+    assert opts2.rpc
+    assert !opts2.terminal
+}

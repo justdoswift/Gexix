@@ -420,14 +420,12 @@ pub fn gx_transcript_trim(mut t: GxTranscript, open_ix: u64) -> u64 {
             kept.push(t.messages[i].clone())
         }
         t.messages = kept
-        for k in 0..t.tools.len() {
-            let tool: GxToolCall = t.tools[k].clone()
+        for tool in mut t.tools {
             if tool.after > drop {
                 tool.after -= drop
             } else {
                 tool.after = 0u64
             }
-            t.tools[k] = tool
         }
         if mut_ix != NO_INDEX {
             if mut_ix >= drop {
@@ -446,6 +444,131 @@ pub fn gx_transcript_trim(mut t: GxTranscript, open_ix: u64) -> u64 {
         t.tools = kept_t
     }
     mut_ix
+}
+
+/// Reduces one saved Pi session message (from a session JSONL file) into `t`.
+/// Used when the RPC channel resumes a session: Pi does not replay history
+/// events, so Gexix loads the recent tail of the session file itself.
+pub fn gx_apply_history_message(mut t: GxTranscript, msg: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let role: str = msg.opt_str("role")? ?? ""
+    if role == "user" {
+        let cc: std.json.Cursor = msg.opt_field("content")? ?? std.json.Cursor.new("\"\"")
+        let text: str = gx_content_text(mut cc)?
+        if text.len > 0u64 {
+            t.push_user(text)
+            return true
+        }
+        return false
+    }
+    if role == "assistant" {
+        let cc: std.json.Cursor = msg.opt_field("content")? ?? std.json.Cursor.new("\"\"")
+        let k: std.json.Kind = cc.kind()?
+        let text: str = ""
+        let thinking: str = ""
+        if k is std.json.Kind.Str {
+            text = cc.as_str()?
+        } else if k is std.json.Kind.Array {
+            let going: bool = true
+            while going {
+                let next: Option<std.json.Cursor> = cc.next_elem()?
+                match next {
+                    .Some(block) => {
+                        let ty: str = block.opt_str("type")? ?? ""
+                        if ty == "text" {
+                            text.push(block.opt_str("text")? ?? "")
+                        } else if ty == "thinking" {
+                            thinking.push(block.opt_str("thinking")? ?? "")
+                        } else if ty == "toolCall" {
+                            let call_id: str = block.opt_str("id")? ?? ""
+                            let name: str = block.opt_str("name")? ?? ""
+                            let args_cur: Option<std.json.Cursor> = block.opt_field("arguments")?
+                            let summary: str = match args_cur {
+                                .Some(a) => gx_tool_summary(a)?,
+                                .None => "",
+                            }
+                            t.tools.push(GxToolCall {
+                                id: call_id.clone(),
+                                name: name.clone(),
+                                args: move summary,
+                                started: true,
+                                finished: false,
+                                after: t.messages.len(),
+                            })
+                        }
+                    }
+                    .None => going = false,
+                }
+            }
+        }
+        let stop: str = msg.opt_str("stopReason")? ?? ""
+        let failed: bool = stop == "error"
+        let err_text: str = if failed { msg.opt_str("errorMessage")? ?? "" } else { "" }
+        if text.len > 0u64 || thinking.len > 0u64 || failed {
+            let blocks: Vec<GxMdBlock> = if failed { Vec.new<GxMdBlock>() } else { gx_md_blocks(text) }
+            let blocks_len: u64 = text.len
+            let kept_text: str = if blocks.len() > 0u64 { "" } else { text.clone() }
+            t.messages.push(GxMessage {
+                role: .Assistant,
+                text: move kept_text,
+                thinking: move thinking,
+                streaming: false,
+                failed: failed,
+                error_text: move err_text,
+                blocks: move blocks,
+                blocks_len: blocks_len,
+            })
+        }
+        t.rev += 1u64
+        return true
+    }
+    if role == "toolResult" {
+        let call_id: str = msg.opt_str("toolCallId")? ?? ""
+        let is_err: bool = msg.opt_bool("isError")? ?? false
+        let cc: std.json.Cursor = msg.opt_field("content")? ?? std.json.Cursor.new("\"\"")
+        let result_text: str = gx_content_text(mut cc)?
+        let found: bool = false
+        let i: u64 = t.tools.len()
+        while i > 0u64 && !found {
+            i -= 1u64
+            let tool: GxToolCall = t.tools[i].clone()
+            if tool.id == call_id {
+                tool.result = gx_clip_chars(result_text, GX_TOOL_RESULT_MAX_CHARS)
+                tool.is_error = is_err
+                tool.finished = true
+                t.tools[i] = tool
+                found = true
+            }
+        }
+        t.rev += 1u64
+        return true
+    }
+    false
+}
+
+/// Reduces the tail of a Pi session JSONL file into `t`. Lines that are not
+/// messages (session header, model changes, a partial first line) are skipped.
+pub fn gx_load_history_text(mut t: GxTranscript, text: str) {
+    for line in text.split("\n") {
+        if line.len == 0u64 {
+            continue
+        }
+        let parsed: Option<bool> = try {
+            let ev: std.json.Cursor = std.json.Cursor.new(line)
+            let ty: str = ev.opt_str("type")? ?? ""
+            if ty == "message" {
+                match ev.opt_field("message")? {
+                    .Some(m) => .Some(gx_apply_history_message(mut t, m)?),
+                    .None => .Some(false),
+                }
+            } else {
+                .Some(false)
+            }
+        } catch {
+            std.json.Bad { .. } => .None,
+        }
+        let _ = parsed
+    }
+    let _ = gx_transcript_trim(mut t, NO_INDEX)
 }
 
 /// Text of a `content` value that is a string or a block array.
