@@ -2343,6 +2343,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             dirty = false
             scene.invalidate()
             let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw_rpc)
+            if !headless {
+                let _ = sh.set_ime_cursor(gx_ime_cursor_bottom(app.view_w, app.view_h, app.shell.sidebar_shown, metrics.cell_h))
+            }
             if !(kind is ui.engine.FrameKind.Idle) {
                 if headless {
                     let _ = sh.present_offscreen(mut scene, kind, false)

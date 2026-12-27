@@ -362,6 +362,19 @@ pub fn gx_apply_fonts(mut pane: ui.terminal.PaneState, fonts: GxFonts) {
     pane.bold_italic_face = fonts.bold_italic
 }
 
+/// Active IME cursor placed at the bottom input area of the window. macOS only
+/// starts the input method after the host receives an active ImeCursor.
+pub fn gx_ime_cursor_bottom(view_w: f32, view_h: f32, sidebar_shown: bool, cell_h: f32) -> ui.ImeCursor {
+    let side: f32 = if sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+    let x: f32 = side + GX_GUTTER + 16.0
+    let h: f32 = if cell_h > 4.0 { cell_h } else { 18.0 }
+    let y: f32 = view_h - GX_GUTTER_BOTTOM - 38.0
+    if view_w <= 0.0 || view_h <= 0.0 || x < 0.0 || y < 0.0 {
+        return ui.ImeCursor.inactive()
+    }
+    ui.ImeCursor.at(ui.Rect.new(x, y, 1.5, h), 0u32, 0u32)
+}
+
 /// Reads the IME text for one host event. Only preedit and commit events carry text;
 /// the window host stages it in a scratch buffer and hands back the byte count.
 priv fn gx_ime_text(sh: ui.Window, kind: u32, mut scratch: buf<u8>) -> str needs { ui.WindowHost } {
@@ -2863,6 +2876,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             }
             scene.invalidate()
             let kind: ui.engine.FrameKind = scene.step_host_with(app, mut sh, gx_draw)
+            let _ = sh.set_ime_cursor(gx_ime_cursor_bottom(app.view_w, app.view_h, app.shell.sidebar_shown, metrics.cell_h))
             if !(kind is ui.engine.FrameKind.Idle) {
                 let _ = sh.present(mut scene, kind, true)
             }
