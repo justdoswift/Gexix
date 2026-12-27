@@ -3,7 +3,7 @@ namespace gexix
 
 test "sidebar and chip metrics match Gexi's design" {
     assert GX_SIDEBAR_W == 240.0
-    assert GX_TITLEBAR_H == 36.0
+    assert GX_TITLEBAR_H == 34.0
     assert GX_CHIP_H == 22.0
     assert GX_CHIP_RADIUS == 6.0
     assert GX_CHIP_PAD_X == 7.0
@@ -41,7 +41,7 @@ test "title name chip is the drag handle hit area" {
     // Far right of the header and below the chip are not the drag handle.
     assert !gx_title_name_hit(300.0, 21.0, 10.0, 0.0, 400.0, .Comfortable, title)
     assert !gx_title_name_hit(40.0, 40.0, 10.0, 0.0, 400.0, .Comfortable, title)
-    assert !gx_title_name_hit(40.0, 30.0, 10.0, 0.0, 400.0, .Compact, title)
+    assert !gx_title_name_hit(40.0, 37.0, 10.0, 0.0, 400.0, .Compact, title)
 }
 
 test "long titles are cut to one line with an ellipsis" {
@@ -55,8 +55,9 @@ test "long titles are cut to one line with an ellipsis" {
 test "title name hover maps the point to its pane leaf" {
     let l: GxLayout = gx_layout_single("left")
     let _ = gx_layout_split(mut l, .Row)
-    assert gx_title_name_at(l, 300.0, 50.0, 1512.0, 864.0, true, .Comfortable) == 1u64
-    assert gx_title_name_at(l, 950.0, 50.0, 1512.0, 864.0, true, .Comfortable) == 2u64
+    let y: f32 = GX_GUTTER_TOP + GX_TITLEBAR_CENTER_Y
+    assert gx_title_name_at(l, 300.0, y, 1512.0, 864.0, true, .Comfortable) == 1u64
+    assert gx_title_name_at(l, 950.0, y, 1512.0, 864.0, true, .Comfortable) == 2u64
     assert gx_title_name_at(l, 300.0, 200.0, 1512.0, 864.0, true, .Comfortable) == 0u64
-    assert gx_title_name_at(l, 300.0, 50.0, 1512.0, 864.0, false, .Comfortable) == 0u64
+    assert gx_title_name_at(l, 300.0, y, 1512.0, 864.0, false, .Comfortable) == 0u64
 }

@@ -196,22 +196,73 @@ pub fn gx_draw_notice(text: str, colors: GxColors, view_w: f32, view_h: f32, mut
     }
 }
 
+@derive(Copy)
+priv enum GxTipPlace {
+    Centered,
+    Right,
+}
+
 pub fn gx_draw_tooltip(text: str, ax: f32, ay: f32, aw: f32, ah: f32, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
+    gx_draw_tooltip_place(text, ax, ay, aw, ah, .Centered, colors, view_w, view_h, mut v)
+}
+
+pub fn gx_draw_tooltip_right(text: str, ax: f32, ay: f32, aw: f32, ah: f32, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
+    gx_draw_tooltip_place(text, ax, ay, aw, ah, .Right, colors, view_w, view_h, mut v)
+}
+
+priv fn gx_draw_tooltip_place(text: str, ax: f32, ay: f32, aw: f32, ah: f32, place: GxTipPlace, colors: GxColors, view_w: f32, view_h: f32, mut v: ui.View<u8>) {
     if text.len == 0u64 {
         return
     }
     let tip_w: f32 = gx_title_label_w(text) + 20.0
     let w: f32 = if tip_w > 280.0 { 280.0 } else { tip_w }
     let tip_h: f32 = 24.0
-    let gap: f32 = 6.0
-    let cx: f32 = ax + aw * 0.5
-    let raw_x: f32 = cx - w * 0.5
-    let max_x: f32 = view_w - w - 4.0
-    let ox: f32 = if raw_x < 4.0 { 4.0 } else if raw_x > max_x { if max_x > 4.0 { max_x } else { 4.0 } } else { raw_x }
-    let above_y: f32 = ay - gap - tip_h
-    let below_y: f32 = ay + ah + gap
-    let raw_y: f32 = if above_y >= 4.0 { above_y } else if below_y + tip_h <= view_h - 4.0 { below_y } else if view_h >= tip_h + 8.0 { view_h - tip_h - 4.0 } else { 4.0 }
-    let oy: f32 = if raw_y < 4.0 { 4.0 } else { raw_y }
+    let ox: f32 = 4.0
+    let oy: f32 = 4.0
+    if place is .Right {
+        let gap_r: f32 = 8.0
+        let raw_rx: f32 = ax + aw + gap_r
+        let max_x: f32 = view_w - w - 4.0
+        if raw_rx > max_x {
+            let left_x: f32 = ax - gap_r - w
+            if left_x >= 4.0 {
+                ox = left_x
+            } else if max_x > 4.0 {
+                ox = max_x
+            }
+        } else if raw_rx > 4.0 {
+            ox = raw_rx
+        }
+        let cy: f32 = ay + ah * 0.5 - tip_h * 0.5
+        let max_y: f32 = view_h - tip_h - 4.0
+        if cy < 4.0 {
+            oy = 4.0
+        } else if cy > max_y {
+            if max_y > 4.0 {
+                oy = max_y
+            }
+        } else {
+            oy = cy
+        }
+    } else {
+        let gap: f32 = 6.0
+        let cx: f32 = ax + aw * 0.5
+        let raw_x: f32 = cx - w * 0.5
+        let max_x: f32 = view_w - w - 4.0
+        if raw_x < 4.0 {
+            ox = 4.0
+        } else if raw_x > max_x {
+            if max_x > 4.0 {
+                ox = max_x
+            }
+        } else {
+            ox = raw_x
+        }
+        let above_y: f32 = ay - gap - tip_h
+        let below_y: f32 = ay + ah + gap
+        let raw_y: f32 = if above_y >= 4.0 { above_y } else if below_y + tip_h <= view_h - 4.0 { below_y } else if view_h >= tip_h + 8.0 { view_h - tip_h - 4.0 } else { 4.0 }
+        oy = if raw_y < 4.0 { 4.0 } else { raw_y }
+    }
     let st: ui.StyleId = v.style(ui.Style {
         bg: .Some(if colors.liquid { gx_glass_notice_tint(colors) } else { colors.surface }),
         glass: if colors.liquid { ui.Glass.Pill } else { ui.Glass.Flat },

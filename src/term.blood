@@ -582,7 +582,11 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
             let side_tip: str = gx_sidebar_tip(app.shell)
             if side_tip.len > 0u64 {
                 match gx_sidebar_tip_rect(app.shell) {
-                    .Some(r) => gx_draw_tooltip(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v),
+                    .Some(r) => if gx_sidebar_tip_right(app.shell) {
+                        gx_draw_tooltip_right(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v)
+                    } else {
+                        gx_draw_tooltip(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v)
+                    },
                     .None => {},
                 }
             } else if app.title_hover != 0u64 {
@@ -1306,7 +1310,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let state_path: str = gx_state_path()
     let saved_state: GxAppState = gx_load_state(state_path)
     let saved_layout: GxSavedLayout = gx_load_layout(gx_layout_path())
-    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Standard { start_hidden: true })
+    let sh: ui.Window = ui.Window.open(est_w, est_h, opts.title, gx_tokens_theme(light), ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true })
     if !sh.is_open() {
         return 2u8
     }
@@ -2385,7 +2389,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         app.drag_x = tx_pt
                         app.drag_y = ty_pt
                         app.drag_dx = tx_pt - (side_w + GX_GUTTER + r.x + 12.0)
-                        app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + 6.0 + (gx_titlebar_h(app.shell.pane_style) - 6.0) * 0.5 - GX_TITLE_CHIP_H * 0.5)
+                        app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + GX_TITLEBAR_CENTER_Y - GX_TITLE_CHIP_H * 0.5)
                         app.drag_target = 0u64
                         app.drag_zone = .Center
                         app.drag_hint = ""

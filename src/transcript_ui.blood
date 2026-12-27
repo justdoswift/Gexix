@@ -741,7 +741,11 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
             let side_tip: str = gx_sidebar_tip(app.shell)
             if side_tip.len > 0u64 {
                 match gx_sidebar_tip_rect(app.shell) {
-                    .Some(r) => gx_draw_tooltip(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v),
+                    .Some(r) => if gx_sidebar_tip_right(app.shell) {
+                        gx_draw_tooltip_right(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v)
+                    } else {
+                        gx_draw_tooltip(side_tip, r.x, r.y, r.w, r.h, app.colors, app.view_w, app.view_h, mut v)
+                    },
                     .None => {},
                 }
             } else if app.title_hover != 0u64 {

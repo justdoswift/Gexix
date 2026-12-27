@@ -5,14 +5,23 @@ namespace gexix
 /// Sidebar width in points. Gexi fixes it at 240 and never lets the canvas shrink it.
 pub const GX_SIDEBAR_W: f32 = 240.0
 /// Pane title bar height in points (Compact is 30).
-pub const GX_TITLEBAR_H: f32 = 36.0
+pub const GX_TITLEBAR_H: f32 = 34.0
+/// Shared window-level center of traffic lights and sidebar header icons.
+pub const GX_CHROME_CENTER_Y: f32 = 25.0
+/// Title-bar row center inside a pane card (GUTTER_TOP + this = chrome center).
+pub const GX_TITLEBAR_CENTER_Y: f32 = 17.0
 
-/// Pane title bar height for a saved pane style: Compact is 30, Comfortable 36.
+/// Pane title bar height for a saved pane style: Compact is 30, Comfortable 34.
 pub fn gx_titlebar_h(style: GxPaneStyle) -> f32 {
     match style {
         .Compact => 30.0,
         .Comfortable => GX_TITLEBAR_H,
     }
+}
+
+/// Top padding that keeps the title bar's 22pt chips centered on GX_TITLEBAR_CENTER_Y.
+pub fn gx_titlebar_top_pad(style: GxPaneStyle) -> f32 {
+    GX_TITLEBAR_CENTER_Y * 2.0 - gx_titlebar_h(style)
 }
 /// Title-bar chip height, radius and horizontal padding in points.
 pub const GX_CHIP_H: f32 = 22.0
@@ -20,11 +29,9 @@ pub const GX_CHIP_RADIUS: f32 = 6.0
 pub const GX_CHIP_PAD_X: f32 = 7.0
 /// Gap between the sidebar and the canvas, and around pane cards.
 pub const GX_GUTTER: f32 = 6.0
-/// Gexi insets the pane card more from the top, right and bottom window edges.
-/// Top inset from the window edge to the pane cards. Kept below the ~28pt
-/// native macOS titlebar drag strip so a drag anywhere in a pane's title bar
-/// moves the pane instead of being stolen by the window server.
-pub const GX_GUTTER_TOP: f32 = 30.0
+/// Pane cards run to the window's top edge so their headers share the
+/// traffic-light line (Rex alignment); only right and bottom stay inset.
+pub const GX_GUTTER_TOP: f32 = 8.0
 pub const GX_GUTTER_RIGHT: f32 = 12.0
 pub const GX_GUTTER_BOTTOM: f32 = 12.0
 pub const GX_CANVAS_INSET_X: f32 = GX_GUTTER + GX_GUTTER_RIGHT
@@ -210,7 +217,7 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
     let content_right: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_R
     // Header: sidebar toggle, usage gauge, search and new-session icons start
     // just right of the traffic lights, matching Gexi's sidebar header.
-    let btn_top: f32 = (GX_SIDE_HEADER_H - GX_SIDE_BTN_H) * 0.5
+    let btn_top: f32 = GX_CHROME_CENTER_Y - GX_SIDE_BTN_H * 0.5
     if y >= btn_top && y < btn_top + GX_SIDE_BTN_H {
         let x0: f32 = GX_SIDE_TOGGLE_LEFT
         if x >= x0 && x < x0 + GX_SIDE_BTN_W {
@@ -649,7 +656,13 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
             align: .Center,
             justify: .SpaceBetween,
             gap: 0.0,
-            pad: ui.Insets { left: GX_SIDE_TOGGLE_LEFT, top: 0.0, right: GX_SIDE_BTN_RIGHT, bottom: 0.0, specified: true },
+            pad: ui.Insets {
+                left: GX_SIDE_TOGGLE_LEFT,
+                top: GX_CHROME_CENTER_Y - GX_SIDE_BTN_H * 0.5,
+                right: GX_SIDE_BTN_RIGHT,
+                bottom: GX_SIDE_HEADER_H - (GX_CHROME_CENTER_Y + GX_SIDE_BTN_H * 0.5),
+                specified: true,
+            },
         }) { mut v =>
             gx_draw_side_icon(0u32, "sidebar.left", c, c.muted, gx_side_hovered(hover_hit, 0u32), gx_side_pressed(press_hit, 0u32), mut v)
             v.row("sidebar_header_actions", ui.Box { w: .Hug, gap: GX_SIDE_BTN_GAP, align: .Center }) { mut v =>
@@ -907,7 +920,7 @@ pub fn gx_title_name_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, 
     if x < card_x || x >= card_x + card_w || y < card_y || y >= card_y + tb_h {
         return false
     }
-    let row_center: f32 = card_y + 6.0 + (tb_h - 6.0) * 0.5
+    let row_center: f32 = card_y + GX_TITLEBAR_CENTER_Y
     if y < row_center - GX_TITLE_CHIP_H * 0.5 || y >= row_center + GX_TITLE_CHIP_H * 0.5 {
         return false
     }
@@ -1034,7 +1047,7 @@ priv fn gx_draw_title_button<Msg>(key: str, icon_key: str, symbol: str, sw: f32,
 priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str, c: GxColors, style: GxPaneStyle, hovered_name: bool, dragging: bool, btn_hover: u8, mut v: ui.View<Msg>) {
     let suf: str = if key_mark == 0u32 { "" } else { "_${key_mark}" }
     let bar: ui.StyleId = v.style(ui.Style {
-        pad: ui.Insets { left: 12.0, top: 6.0, right: 10.0, bottom: 0.0, specified: true },
+        pad: ui.Insets { left: 12.0, top: gx_titlebar_top_pad(style), right: 10.0, bottom: 0.0, specified: true },
     })
     let name: ui.StyleId = v.style(ui.Style {
         color: .Some(c.text),
@@ -1314,7 +1327,7 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
     let hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
     let content_left: f32 = GX_SIDE_PAD_L
     let content_w: f32 = GX_SIDEBAR_W - GX_SIDE_PAD_L - GX_SIDE_PAD_R
-    let btn_top: f32 = (GX_SIDE_HEADER_H - GX_SIDE_BTN_H) * 0.5
+    let btn_top: f32 = GX_CHROME_CENTER_Y - GX_SIDE_BTN_H * 0.5
     match hit {
         .ToggleSidebar => .Some(ui.Rect { x: GX_SIDE_TOGGLE_LEFT, y: btn_top, w: GX_SIDE_BTN_W, h: GX_SIDE_BTN_H }),
         .NewSession => {
@@ -1414,13 +1427,26 @@ pub fn gx_title_tip_rect(l: GxLayout, target_id: u64, view_w: f32, view_h: f32, 
             if tb_h <= 0.0 || r.w <= 0.0 {
                 return .None
             }
-            let row_center: f32 = r.y + 6.0 + (tb_h - 6.0) * 0.5
+            let row_center: f32 = r.y + GX_TITLEBAR_CENTER_Y
             let title: str = gx_layout_pane_title(l, target_id)
             let shown: str = gx_truncate_title(title, GX_TITLEBAR_MAX_CHARS)
             let chip_w: f32 = 34.0 + gx_title_label_w(shown)
             .Some(ui.Rect { x: r.x + 12.0, y: row_center - GX_TITLE_CHIP_H * 0.5, w: chip_w, h: GX_TITLE_CHIP_H })
         }
         .None => .None,
+    }
+}
+
+/// True when the sidebar tooltip belongs to a list row or menu entry, which
+/// shows to the right of the sidebar instead of covering neighbouring rows.
+pub fn gx_sidebar_tip_right(shell: GxShell) -> bool {
+    if !shell.sidebar_shown || shell.hover_x < 0.0 || shell.hover_y < 0.0 {
+        return false
+    }
+    let hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
+    match hit {
+        .Menu { .. } | .Group { .. } | .Session { .. } => true,
+        _ => false,
     }
 }
 
@@ -1472,7 +1498,7 @@ pub fn gx_titlebar_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, st
     if x < card_x || x >= card_x + card_w || y < card_y || y >= card_y + tb_h {
         return .None
     }
-    let row_center: f32 = card_y + 6.0 + (tb_h - 6.0) * 0.5
+    let row_center: f32 = card_y + GX_TITLEBAR_CENTER_Y
     if y < row_center - 11.0 || y >= row_center + 11.0 {
         return .None
     }

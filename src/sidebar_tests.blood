@@ -4,7 +4,7 @@ namespace gexix
 test "header icons map to sidebar toggle, gauge, search and new session" {
     let shell: GxShell = gx_demo_shell()
     let win_h: f32 = 700.0
-    let btn_y: f32 = GX_SIDE_HEADER_H * 0.5
+    let btn_y: f32 = GX_CHROME_CENTER_Y
     let toggle_x: f32 = GX_SIDE_TOGGLE_LEFT + GX_SIDE_BTN_W * 0.5
     let plus_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
     let plus_x: f32 = plus_left + GX_SIDE_BTN_W * 0.5
@@ -24,7 +24,7 @@ test "titlebar geometry maps chips and action buttons" {
     let card_x: f32 = GX_SIDEBAR_W + GX_GUTTER
     let card_w: f32 = 1512.0 - GX_SIDEBAR_W - GX_CANVAS_INSET_X
     let card_y: f32 = GX_GUTTER_TOP
-    let y: f32 = card_y + 21.0
+    let y: f32 = card_y + GX_TITLEBAR_CENTER_Y
     let right: f32 = card_x + card_w - 10.0
     assert gx_titlebar_hit(right - 11.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.Close
     assert gx_titlebar_hit(right - 35.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.SplitCol

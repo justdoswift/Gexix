@@ -694,7 +694,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let mode: ui.SurfaceMode = if headless {
         ui.SurfaceMode.Headless {}
     } else {
-        ui.SurfaceMode.Standard { start_hidden: true }
+        ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true }
     }
     // Load the saved settings first: both the appearance and point size drive the window.
     let settings: GxSettings = gx_load_settings(gx_settings_path())
@@ -1779,7 +1779,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         app.drag_x = tx_pt
                         app.drag_y = ty_pt
                         app.drag_dx = tx_pt - (side_w + GX_GUTTER + r.x + 12.0)
-                        app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + 6.0 + (gx_titlebar_h(app.shell.pane_style) - 6.0) * 0.5 - GX_TITLE_CHIP_H * 0.5)
+                        app.drag_dy = ty_pt - (GX_GUTTER_TOP + r.y + GX_TITLEBAR_CENTER_Y - GX_TITLE_CHIP_H * 0.5)
                         app.drag_target = 0u64
                         app.drag_zone = .Center
                         app.drag_hint = ""
