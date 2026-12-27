@@ -1,4 +1,4 @@
-/// Minimal Bolt (Pi-Bolt) runtime facts, mirroring Gexi's sweetBolt* checks.
+/// Minimal Blood (sweet-blood / pi-blood) runtime facts, mirroring Gexi's runtime checks.
 namespace gexix
 
 pub struct GxBoltInfo {
@@ -9,31 +9,31 @@ pub struct GxBoltInfo {
     pub base: str = ""
 }
 
-/// Canonical Bolt root: SWEET_BOLT_HOME when set, else ~/.local/share/sweet-bolt.
+/// Canonical Bolt root: SWEET_BLOOD_HOME when set, else ~/.local/share/sweet-blood.
 pub fn gx_bolt_base_dir(home: str, env_home: str) -> str {
     let v: str = env_home.trim()
     if v.len() > 0u64 {
         return v.clone()
     }
     if home.len() > 0u64 {
-        return "${home}/.local/share/sweet-bolt"
+        return "${home}/.local/share/sweet-blood"
     }
     ""
 }
 
-/// Pi-Bolt executable: SWEET_BOLT_PI override, else <base>/pi-bolt/pi.
+/// pi-blood executable: SWEET_BLOOD_PI override, else <base>/pi-blood/pi-blood.
 pub fn gx_bolt_executable(base: str, env_pi: str) -> str {
     let p: str = env_pi.trim()
     if p.len() > 0u64 {
         return p.clone()
     }
     if base.len() == 0u64 {
-        return "pi-bolt"
+        return "pi-blood"
     }
-    "${base}/pi-bolt/pi"
+    "${base}/pi-blood/pi-blood"
 }
 
-/// Reads the version from pi-bolt.txt: "Pi-Bolt 1.7.3 (Pi 1.11.0), ...".
+/// Reads the version from pi-blood.txt: "pi-blood 0.1.5-alpha (sweet-blood core)".
 pub fn gx_bolt_version_from_text(text: str) -> str {
     let lines: Vec<str> = text.split("\n")
     if lines.len() == 0u64 {
@@ -47,7 +47,7 @@ pub fn gx_bolt_version_from_text(text: str) -> str {
             clean.push(v.clone())
         }
     }
-    if clean.len() >= 2u64 && clean[0u64] == "Pi-Bolt" {
+    if clean.len() >= 2u64 && (clean[0u64] == "pi-blood" || clean[0u64] == "Pi-Bolt") {
         return clean[1u64].clone()
     }
     ""
@@ -56,7 +56,7 @@ pub fn gx_bolt_version_from_text(text: str) -> str {
 /// Detects the installed Bolt runtime without spawning any process.
 pub fn gx_bolt_info() -> GxBoltInfo needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
     let home: str = std.sys.Env.var("HOME") ?? ""
-    let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
+    let env_home: str = std.sys.Env.var("SWEET_BLOOD_HOME") ?? ""
     let base: str = gx_bolt_base_dir(home, env_home)
     let exe: str = gx_bolt_pi_path()
     let installed: bool = try {
@@ -64,16 +64,10 @@ pub fn gx_bolt_info() -> GxBoltInfo needs { std.sys.Env, std.sys.Fs, std.os.Libc
     } catch {
         std.sys.IoError { .. } => false,
     }
-    let harness: bool = if base.len() > 0u64 {
-        try {
-            std.sys.Fs.exists("${base}/harness/extensions")?
-        } catch {
-            std.sys.IoError { .. } => false,
-        }
-    } else { false }
+    let harness: bool = installed
     let version: str = if base.len() > 0u64 {
         let text: str = try {
-            std.sys.Fs.read_text("${base}/pi-bolt/pi-bolt.txt")?
+            std.sys.Fs.read_text("${base}/pi-blood/pi-blood.txt")?
         } catch {
             std.sys.IoError { kind, .. } => {
                 match kind {
@@ -215,7 +209,7 @@ pub fn gx_bolt_prebuilt_path(base: str, original_pi: str) -> str needs { std.sys
         .Some(s) => s,
         .None => return "",
     }
-    let version_path: str = "${gx_bolt_dirname(original_pi)}/pi-bolt.txt"
+    let version_path: str = "${gx_bolt_dirname(original_pi)}/pi-blood.txt"
     let vtext: str = try {
         std.sys.Fs.read_text(version_path)?
     } catch {
@@ -249,21 +243,13 @@ pub fn gx_bolt_prebuilt_path(base: str, original_pi: str) -> str needs { std.sys
     }
 }
 
-/// Executable Pi-Bolt path: SWEET_BOLT_PI, valid prebuilt cache, else original.
-pub fn gx_bolt_pi_path() -> str needs { std.sys.Env, std.sys.Fs } {
-    let env_pi: str = std.sys.Env.var("SWEET_BOLT_PI") ?? ""
+/// Executable pi-blood path: SWEET_BLOOD_PI or <base>/pi-blood/pi-blood.
+pub fn gx_bolt_pi_path() -> str needs { std.sys.Env } {
+    let env_pi: str = std.sys.Env.var("SWEET_BLOOD_PI") ?? ""
     let home: str = std.sys.Env.var("HOME") ?? ""
-    let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
+    let env_home: str = std.sys.Env.var("SWEET_BLOOD_HOME") ?? ""
     let base: str = gx_bolt_base_dir(home, env_home)
-    let orig: str = gx_bolt_executable(base, env_pi)
-    if base.len() == 0u64 || env_pi.trim().len() > 0u64 {
-        return orig
-    }
-    let pre: str = gx_bolt_prebuilt_path(base, orig)
-    if pre.len() > 0u64 {
-        return pre
-    }
-    orig
+    gx_bolt_executable(base, env_pi)
 }
 
 /// Installed Sweet CLI path, same order as Gexi's sweetExecutable().
@@ -295,15 +281,15 @@ pub fn gx_bolt_sweet_executable(home: str) -> str needs { std.sys.Env, std.sys.F
     "sweet"
 }
 
-/// Refreshes the canonical sweet-bolt harness by running Sweet's real CLI once.
+/// Refreshes the canonical sweet-blood harness by running Sweet's real CLI once.
 pub fn gx_bolt_sync_harness() needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let home: str = std.sys.Env.var("HOME") ?? ""
-    let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
+    let env_home: str = std.sys.Env.var("SWEET_BLOOD_HOME") ?? ""
     let base: str = gx_bolt_base_dir(home, env_home)
     if base.len() == 0u64 {
         return
     }
-    if !gx_bolt_is_exec("${base}/pi-bolt/pi") {
+    if !gx_bolt_is_exec("${base}/pi-blood/pi-blood") {
         return
     }
     let bin: str = gx_bolt_sweet_executable(home)
@@ -341,21 +327,21 @@ pub fn gx_bolt_sync_harness() needs { std.sys.Env, std.sys.Fs, std.sys.Process }
 
 /// Starts Sweet's `--prebuild-bolt` in the background when the cache is missing/stale.
 pub fn gx_bolt_maybe_start_prebuild() needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    let no_pre: str = std.sys.Env.var("SWEET_BOLT_NO_PRECOMPILE") ?? ""
+    let no_pre: str = std.sys.Env.var("SWEET_BLOOD_NO_PRECOMPILE") ?? ""
     if no_pre.trim() == "1" {
         return
     }
-    let env_pi: str = std.sys.Env.var("SWEET_BOLT_PI") ?? ""
+    let env_pi: str = std.sys.Env.var("SWEET_BLOOD_PI") ?? ""
     if env_pi.trim().len() > 0u64 {
         return
     }
     let home: str = std.sys.Env.var("HOME") ?? ""
-    let env_home: str = std.sys.Env.var("SWEET_BOLT_HOME") ?? ""
+    let env_home: str = std.sys.Env.var("SWEET_BLOOD_HOME") ?? ""
     let base: str = gx_bolt_base_dir(home, env_home)
     if base.len() == 0u64 {
         return
     }
-    let orig: str = "${base}/pi-bolt/pi"
+    let orig: str = "${base}/pi-blood/pi-blood"
     if !gx_bolt_is_exec(orig) {
         return
     }
@@ -363,7 +349,7 @@ pub fn gx_bolt_maybe_start_prebuild() needs { std.sys.Env, std.sys.Fs, std.sys.P
         return
     }
     let vtext: str = try {
-        std.sys.Fs.read_text("${base}/pi-bolt/pi-bolt.txt")?
+        std.sys.Fs.read_text("${base}/pi-blood/pi-blood.txt")?
     } catch {
         std.sys.IoError { .. } => return,
         std.Malformed { .. } => return,
@@ -394,7 +380,7 @@ pub fn gx_bolt_maybe_start_prebuild() needs { std.sys.Env, std.sys.Fs, std.sys.P
     }
     let cmd: std.sys.Command = std.sys.command("/bin/sh")
     cmd.args.push("-c")
-    cmd.args.push("SWEET_BOLT_HOME=\"$1\" \"$2\" --prebuild-bolt >/dev/null 2>&1 &")
+    cmd.args.push("SWEET_BLOOD_HOME=\"$1\" \"$2\" --prebuild-bolt >/dev/null 2>&1 &")
     cmd.args.push("sh")
     cmd.args.push(base.clone())
     cmd.args.push(bin)

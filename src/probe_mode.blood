@@ -1,4 +1,4 @@
-/// `--rpc-probe`: proves the RPC link end to end against a real sweet-go child.
+/// `--rpc-probe`: proves the RPC link end to end against a real sweet-blood / pi-blood child.
 namespace gexix
 
 /// Spawns `program` in `cwd`, asks for `get_state`, prints the decoded fields.
@@ -17,7 +17,7 @@ pub fn run_probe(program: str, cwd: str) -> u8
     let rpc: GxRpc = match move opened {
         .Ok(r) => r,
         .Err(_) => {
-            gx_log("gexix: rpc-probe could not spawn sweet-go\n")
+            gx_log("gexix: rpc-probe could not spawn sweet-blood / pi-blood\n")
             return 1u8
         }
     }
@@ -37,7 +37,7 @@ pub fn run_probe(program: str, cwd: str) -> u8
         }
     }
     let lines: Vec<str> = Vec.new<str>()
-    // Pi-Bolt emits extension UI requests (setWidget, ...) before the response,
+    // pi-blood emits extension UI requests (setWidget, ...) before the response,
     // and each poll returns only what is ready now, so keep polling until the
     // get_state response shows up or the budget runs out.
     let line: str = ""

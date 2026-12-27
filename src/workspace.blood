@@ -191,7 +191,7 @@ pub fn gx_agent_from_command(command: str) -> str {
     if command.len() == 0u64 {
         return ""
     }
-    if gx_agent_has_word(command, "sweet-bolt") { return "sweet-bolt" }
+    if gx_agent_has_word(command, "sweet-blood") { return "sweet-blood" }
     if gx_agent_has_word(command, "sweet-pig") { return "sweet-pig" }
     if gx_agent_has_word(command, "sweet-go") { return "sweet-go" }
     if gx_agent_has_word(command, "sweet") { return "sweet" }
@@ -209,7 +209,7 @@ pub fn gx_agent_from_command(command: str) -> str {
 }
 
 fn gx_agent_known(kind: str) -> bool {
-    kind == "sweet" || kind == "sweet-pig" || kind == "sweet-go" || kind == "sweet-bolt" || kind == "claude" || kind == "codex" || kind == "omp" || kind == "devin" || kind == "grok" || kind == "droid" || kind == "perch" || kind == "pi" || kind == "amp" || kind == "dim"
+    kind == "sweet" || kind == "sweet-pig" || kind == "sweet-go" || kind == "sweet-blood" || kind == "claude" || kind == "codex" || kind == "omp" || kind == "devin" || kind == "grok" || kind == "droid" || kind == "perch" || kind == "pi" || kind == "amp" || kind == "dim"
 }
 
 priv fn gx_first_pane_agent(c: std.json.Cursor, depth: u64) -> str fails { std.json.Bad } {

@@ -60,7 +60,7 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
         .Some(d) => "${d}/extensions",
         .None => match std.sys.Env.var("HOME") {
             .Some(h) => {
-                let bolt: str = "${h}/.local/share/sweet-bolt/harness/extensions"
+                let bolt: str = "${h}/.local/share/sweet-blood/harness/extensions"
                 let plain: str = "${h}/Library/Application Support/sweet/harness/extensions"
                 let bolt_ok: bool = try {
                     std.sys.Fs.exists(bolt)?
@@ -94,11 +94,11 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     out
 }
 
-/// The program the RPC channel runs: Pi-Bolt for the default `sweet-bolt`
-/// (SWEET_BOLT_PI / valid prebuilt cache / original), `SWEET_PI` for `sweet`,
+/// The program the RPC channel runs: pi-blood for the default `sweet-blood`
+/// (SWEET_BLOOD_PI / valid prebuilt cache / original), `SWEET_PI` for `sweet`,
 /// or an explicit program unchanged.
-pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env, std.sys.Fs } {
-    if program == "sweet-bolt" {
+pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env } {
+    if program == "sweet-blood" {
         return gx_bolt_pi_path()
     }
     if program == "sweet" {
@@ -525,9 +525,11 @@ priv fn gx_rpc_launch_args(opts: GxOptions) -> Vec<str> needs { std.sys.Env, std
     let out: Vec<str> = Vec.new<str>()
     out.push("--mode")
     out.push("rpc")
-    let harness: Vec<str> = gx_rpc_harness_args()
-    for i in 0..harness.len() {
-        out.push(harness[i].clone())
+    if opts.program != "sweet-blood" {
+        let harness: Vec<str> = gx_rpc_harness_args()
+        for i in 0..harness.len() {
+            out.push(harness[i].clone())
+        }
     }
     for a in opts.args {
         out.push(a.clone())
@@ -779,7 +781,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     } else {
         ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true }
     }
-    if opts.program == "sweet-bolt" {
+    if opts.program == "sweet-blood" {
         gx_bolt_sync_harness()
         gx_bolt_maybe_start_prebuild()
     }

@@ -15,7 +15,7 @@ priv fn gx_test_proc(pid: u64, ppid: u64, mem: u64, ps_cpu: f32, cpu_sec: f64, a
 }
 
 test "ps output parses pids pgid rss cpu cputime args and skips the ps sampler" {
-    let raw: str = " 100 1 100 2048 1.5 0:01.50 /Applications/Gexix.app/Contents/MacOS/Gexix\n 101 100 101 8192 0.0 1:02.25 sweet-bolt --session abc\n 102 100 100 1024 9.9 0:00.10 /bin/ps -axo pid=,ppid=,pgid=,rss=,%cpu=,cputime=,args=\n"
+    let raw: str = " 100 1 100 2048 1.5 0:01.50 /Applications/Gexix.app/Contents/MacOS/Gexix\n 101 100 101 8192 0.0 1:02.25 sweet-blood --session abc\n 102 100 100 1024 9.9 0:00.10 /bin/ps -axo pid=,ppid=,pgid=,rss=,%cpu=,cputime=,args=\n"
     let procs: Vec<GxResProc> = gx_parse_ps_output(raw)
     assert procs.len() == 2u64
     assert procs[0u64].pid == 100u64
@@ -26,7 +26,7 @@ test "ps output parses pids pgid rss cpu cputime args and skips the ps sampler" 
     assert procs[0u64].cpu_sec > 1.49 && procs[0u64].cpu_sec < 1.51
     assert procs[1u64].pid == 101u64
     assert procs[1u64].cpu_sec > 62.24 && procs[1u64].cpu_sec < 62.26
-    assert procs[1u64].args.contains("sweet-bolt")
+    assert procs[1u64].args.contains("sweet-blood")
 }
 
 test "ps parser accepts tabs, trims padding and preserves internal args spaces" {
@@ -40,7 +40,7 @@ test "ps parser accepts tabs, trims padding and preserves internal args spaces" 
     assert procs[0u64].args == "/Applications/Gexix.app/Contents/MacOS/Gexix --flag value"
     assert gx_res_base_name(procs[0u64].args) == "Gexix"
     assert gx_res_base_name("   ") == ""
-    assert gx_res_base_name("sweet-bolt --session abc") == "sweet-bolt"
+    assert gx_res_base_name("sweet-blood --session abc") == "sweet-blood"
 }
 
 test "cpu time parser handles seconds, minutes, hours and days" {
@@ -55,7 +55,7 @@ test "tree accounting claims terminal and Sweet trees before Gexix itself" {
     let procs: Vec<GxResProc> = [
         gx_test_proc(100u64, 1u64, 20u64 * mb, 1.0, 10.0, "/Applications/Gexix.app/Contents/MacOS/Gexix"),
         gx_test_proc(101u64, 100u64, 10u64 * mb, 0.2, 1.0, "/bin/zsh -l"),
-        gx_test_proc(102u64, 101u64, 30u64 * mb, 2.0, 2.0, "sweet-bolt --session abc"),
+        gx_test_proc(102u64, 101u64, 30u64 * mb, 2.0, 2.0, "sweet-blood --session abc"),
         gx_test_proc(103u64, 100u64, 40u64 * mb, 0.5, 0.5, "sweet-go --mode rpc"),
         gx_test_proc(104u64, 103u64, 5u64 * mb, 0.1, 0.1, "pi"),
     ]
@@ -66,7 +66,7 @@ test "tree accounting claims terminal and Sweet trees before Gexix itself" {
     assert meter.panes.len() == 1u64
     assert meter.panes[0u64].procs == 2u64
     assert meter.panes[0u64].mem_bytes == 40u64 * mb
-    assert meter.panes[0u64].agent == "sweet-bolt"
+    assert meter.panes[0u64].agent == "sweet-blood"
     assert meter.sweet_panes.len() == 1u64
     assert meter.sweet_panes[0u64].procs == 2u64
     assert meter.sweet_panes[0u64].mem_bytes == 45u64 * mb
@@ -80,7 +80,7 @@ test "cpu follows the delta between samples and falls back to ps percent" {
     let procs: Vec<GxResProc> = [
         gx_test_proc(100u64, 1u64, 20u64 * 1024u64 * 1024u64, 9.0, 1.0, "/Applications/Gexix.app/Contents/MacOS/Gexix"),
         gx_test_proc(101u64, 100u64, 10u64 * 1024u64 * 1024u64, 0.5, 2.0, "/bin/zsh -l"),
-        gx_test_proc(102u64, 101u64, 30u64 * 1024u64 * 1024u64, 12.5, 2.0, "sweet-bolt"),
+        gx_test_proc(102u64, 101u64, 30u64 * 1024u64 * 1024u64, 12.5, 2.0, "sweet-blood"),
     ]
     let prev: Vec<(u64, f64)> = [(100u64, 0.5), (101u64, 1.0), (102u64, 2.0)]
     let meter: GxResMeter = gx_res_build_meter(mut procs, prev, 1_000_000_000u64, 100u64)

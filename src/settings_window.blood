@@ -701,13 +701,13 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
     let note: str = ""
     match app.tab {
         .Agent => {
-            section = gx_text(lang, "Bolt", "Bolt")
-            rows.push(GxInfoRow { label: gx_text(lang, "Runtime", "运行时"), value: "Pi-Bolt · sweet-bolt" })
+            section = gx_text(lang, "Blood", "Blood")
+            rows.push(GxInfoRow { label: gx_text(lang, "Runtime", "运行时"), value: "Blood · sweet-blood" })
             rows.push(GxInfoRow { label: gx_text(lang, "Status", "状态"), value: if app.bolt_installed { gx_text(lang, "Installed", "已安装") } else { gx_text(lang, "Not found", "未检测到") } })
             rows.push(GxInfoRow { label: gx_text(lang, "Version", "版本"), value: if app.bolt_version.len() > 0u64 { app.bolt_version.clone() } else { "—" } })
             rows.push(GxInfoRow { label: gx_text(lang, "Executable", "可执行文件"), value: if app.bolt_path.len() > 0u64 { app.bolt_path.clone() } else { "—" } })
             rows.push(GxInfoRow { label: gx_text(lang, "Harness", "Harness"), value: if app.bolt_harness { gx_text(lang, "Ready", "已就绪") } else { gx_text(lang, "Not found", "未检测到") } })
-            note = gx_text(lang, "Only the Bolt runtime is supported. Gexix drives it through a terminal PTY.", "仅支持 Bolt 运行时，Gexix 通过终端 PTY 驱动。")
+            note = gx_text(lang, "Only the Blood runtime (sweet-blood) is supported. Gexix drives it through a terminal PTY.", "仅支持 Blood 运行时（sweet-blood），Gexix 通过终端 PTY 驱动。")
         }
         .Notifications => {}
         .Permissions => {

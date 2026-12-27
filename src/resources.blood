@@ -373,8 +373,8 @@ priv fn gx_res_agent_of(args: str, kernel: str) -> str {
         }
         return "sweet"
     }
-    if args.contains("sweet-bolt") {
-        return "sweet-bolt"
+    if args.contains("sweet-blood") {
+        return "sweet-blood"
     }
     if args.contains("sweet-go") {
         return "sweet-go"

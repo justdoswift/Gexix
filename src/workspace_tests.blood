@@ -83,23 +83,23 @@ test "an empty workspace reads as no groups" {
 }
 
 test "the Sweet session id is read from the saved pane command" {
-    assert gx_resume_from_command("/bin/zsh -lc '/x/sweet-bolt' --session '01a2adfe-1c92-71ca-876b-6477e995db2e'") == "01a2adfe-1c92-71ca-876b-6477e995db2e"
-    assert gx_resume_from_command("sweet-bolt --session=01a2afb7") == "01a2afb7"
-    assert gx_resume_from_command("sweet-bolt --session \"abc\"") == "abc"
-    assert gx_resume_from_command("sweet-bolt --continue") == ""
+    assert gx_resume_from_command("/bin/zsh -lc '/x/sweet-blood' --session '01a2adfe-1c92-71ca-876b-6477e995db2e'") == "01a2adfe-1c92-71ca-876b-6477e995db2e"
+    assert gx_resume_from_command("sweet-blood --session=01a2afb7") == "01a2afb7"
+    assert gx_resume_from_command("sweet-blood --session \"abc\"") == "abc"
+    assert gx_resume_from_command("sweet-blood --continue") == ""
     assert gx_resume_from_command("") == ""
     // --session-dir is a different flag and must not be read as a session id.
-    assert gx_resume_from_command("sweet-bolt --session-dir /tmp/s") == ""
+    assert gx_resume_from_command("sweet-blood --session-dir /tmp/s") == ""
 }
 
 test "a session row carries the Sweet session its pane command resumes" {
-    let json: str = "{\"selectedSession\":\"s-1\",\"projects\":[{\"id\":\"p\",\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"pn\",\"label\":\"t\",\"command\":[\"/bin/zsh\",\"-lc\",\"'/x/sweet-bolt' --session '01a2adfe'\"]}}}]}]}"
+    let json: str = "{\"selectedSession\":\"s-1\",\"projects\":[{\"id\":\"p\",\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"pn\",\"label\":\"t\",\"command\":[\"/bin/zsh\",\"-lc\",\"'/x/sweet-blood' --session '01a2adfe'\"]}}}]}]}"
     let shell: GxShell = gx_read_workspace(json) ?? GxShell {}
     assert shell.groups.len() == 1u64
     assert shell.groups[0u64].rows[0u64].resume == "01a2adfe"
     assert gx_selected_resume(shell) == "01a2adfe"
     // A row whose command names no session resumes nothing.
-    let plain: str = "{\"projects\":[{\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-2\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"pn2\",\"command\":[\"/bin/zsh\",\"-lc\",\"sweet-bolt --continue\"]}}}]}]}"
+    let plain: str = "{\"projects\":[{\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-2\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"pn2\",\"command\":[\"/bin/zsh\",\"-lc\",\"sweet-blood --continue\"]}}}]}]}"
     let shell2: GxShell = gx_read_workspace(plain) ?? GxShell {}
     assert shell2.groups[0u64].rows[0u64].resume == ""
     assert gx_selected_resume(shell2) == ""
@@ -131,23 +131,23 @@ test "selected directory follows the selected row and is empty without selection
 
 
 test "sidebar rows infer agent kind from saved pane fields and command" {
-    assert gx_agent_from_command("/bin/zsh -lc '/Users/x/.local/share/sweet-bolt/bin/sweet-bolt' --session abc") == "sweet-bolt"
+    assert gx_agent_from_command("/bin/zsh -lc '/Users/x/.local/share/sweet-blood/bin/sweet-blood' --session abc") == "sweet-blood"
     assert gx_agent_from_command("sweet-pig --session abc") == "sweet-pig"
     assert gx_agent_from_command("sweet-go --continue") == "sweet-go"
     assert gx_agent_from_command("/usr/local/bin/sweet --session x") == "sweet"
     assert gx_agent_from_command("claude --continue") == "claude"
     assert gx_agent_from_command("/bin/zsh -lc 'codex'") == "codex"
-    assert gx_agent_from_command("/bin/zsh -lc 'sweet-bolt --session'") != "sweet"
+    assert gx_agent_from_command("/bin/zsh -lc 'sweet-blood --session'") != "sweet"
     assert gx_agent_from_command("/bin/zsh -lc 'zsh'") == ""
     assert gx_agent_from_command("") == ""
-    let json: str = "{\"projects\":[{\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p1\",\"label\":\"a\",\"agentKind\":\"sweet-bolt\"}}},{\"id\":\"s-2\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p2\",\"label\":\"b\",\"command\":[\"/bin/zsh\",\"-lc\",\"'/x/sweet-pig' --session 'abc'\"]}}},{\"id\":\"s-3\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p3\",\"label\":\"c\",\"sweetApp\":true}}},{\"id\":\"s-4\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p4\",\"label\":\"d\",\"command\":[\"/bin/zsh\"]}}}]}]}"
+    let json: str = "{\"projects\":[{\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p1\",\"label\":\"a\",\"agentKind\":\"sweet-blood\"}}},{\"id\":\"s-2\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p2\",\"label\":\"b\",\"command\":[\"/bin/zsh\",\"-lc\",\"'/x/sweet-pig' --session 'abc'\"]}}},{\"id\":\"s-3\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p3\",\"label\":\"c\",\"sweetApp\":true}}},{\"id\":\"s-4\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p4\",\"label\":\"d\",\"command\":[\"/bin/zsh\"]}}}]}]}"
     let shell: GxShell = gx_read_workspace(json) ?? GxShell {}
-    assert shell.groups[0u64].rows[0u64].agent == "sweet-bolt"
+    assert shell.groups[0u64].rows[0u64].agent == "sweet-blood"
     assert shell.groups[0u64].rows[1u64].agent == "sweet-pig"
     assert shell.groups[0u64].rows[2u64].agent == "sweet"
     assert shell.groups[0u64].rows[3u64].agent == ""
-    assert gx_side_agent_is_sweet("sweet-bolt")
+    assert gx_side_agent_is_sweet("sweet-blood")
     assert !gx_side_agent_is_sweet("")
-    assert gx_side_agent_symbol("sweet-bolt") == "sparkles"
+    assert gx_side_agent_symbol("sweet-blood") == "sparkles"
     assert gx_side_agent_symbol("") == "terminal"
 }
