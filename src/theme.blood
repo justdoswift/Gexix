@@ -65,21 +65,129 @@ pub fn gx_theme_palette(light: bool) -> GxThemePalette {
 }
 
 /// The Liquid Glass knobs for the window backdrop: the theme's paper as a tint
-/// (55% in light, 95% in dark, as Gexi does) over the system's glass.
+/// (43% in light, 95% in dark, as Gexi does) over the system's glass. The tint is
+/// the warm paper colour, not the darker sidebar shade: the sidebar itself is
+/// transparent so this one tinted sheet runs under both sides of the window.
 priv fn gx_glass_knobs(light: bool, enabled: bool) -> ui.GlassKnobs {
     if !enabled {
         return ui.GlassKnobs.off()
     }
-    let tint_rgb: u32 = if light { 0xd2c9b9u32 } else { 0x111113u32 }
-    let tint_alpha: f32 = if light { 0.427 } else { 0.949 }
+    let tint_rgb: u32 = if light { 0xd8ccb8u32 } else { 0x111113u32 }
+    let tint_alpha: f32 = if light { 0.62 } else { 0.949 }
     ui.GlassKnobs {
         glass_opacity: 1.0,
         frost_opacity: 0.0,
         tint_alpha: tint_alpha,
-        corner_radius: 0.0,
+        corner_radius: 16.0,
         tint_rgb: tint_rgb,
         style: ui.GlassStyle.Regular,
         appearance: if light { ui.GlassAppearance.Light } else { ui.GlassAppearance.Dark },
+    }
+}
+
+/// The paper tint a pane card wears on the glass chrome (55% as Gexi's
+/// paneGlass does), so the window's own material stays visible under the card.
+/// Opaque paper body: native window glass is left bare at the root/sidebar, so
+/// glass surfaces over it are filled opaque to avoid sRGB-window over-brightening;
+/// their Liquid Glass look comes from the lit rim, sheen, glow and corner wash.
+pub fn gx_glass_paper_tint(c: GxColors) -> ui.Color {
+    if c.light {
+        return c.bg
+    }
+    c.surface
+}
+
+/// The warm-white body small floating surfaces (selected rows, chips, menus) wear.
+pub fn gx_glass_notice_tint(c: GxColors) -> ui.Color {
+    if c.light {
+        return ui.Color.from_rgb(0xfff8e8u32, 1.0)
+    }
+    c.surface
+}
+
+/// A header chip's paper body: a shade quieter than a selected row.
+pub fn gx_glass_chip_tint(c: GxColors) -> ui.Color {
+    if c.light {
+        return ui.Color.from_rgb(0xf9f3e6u32, 1.0)
+    }
+    c.surface
+}
+
+/// The quiet warm linen veil over the window material. The colour is
+/// gamma-compensated: WindowServer composite of a translucent Metal layer is
+/// spatial in sRGB, so encoding a linear-premultiplied tint would wash out;
+/// pre-darkening the linear channels makes the 55% veil land on the sidebar's
+/// tan (#d2c9b9) while leaving ~45% of the native glass and desktop visible.
+pub fn gx_glass_root_veil(c: GxColors) -> ui.Color {
+    if c.light {
+        return ui.Color.from_rgb(0xa6a097u32, 0.50)
+    }
+    ui.Color.from_rgb(0x151516u32, 0.45)
+}
+
+/// The ink the glass shader lights along a surface's rim.
+pub fn gx_glass_rim_ink(c: GxColors, focused: bool) -> ui.Color {
+    if c.light {
+        return ui.Color.from_rgb(0xffffffffu32, if focused { 0.92 } else { 0.78 })
+    }
+    ui.Color.from_rgb(0xffffffffu32, if focused { 0.30 } else { 0.22 })
+}
+
+/// Per-quad Liquid Glass optics: rim line, glow spread, Fresnel sheen,
+/// corner catch-light and wash. Focused surfaces catch a little more light.
+pub fn gx_glass_rim(c: GxColors, focused: bool) -> ui.GlassRim {
+    if c.light {
+        return ui.GlassRim {
+            width: 1.0,
+            glow_spread: if focused { 22.0 } else { 16.0 },
+            glow: if focused { 0.14 } else { 0.10 },
+            prism: 0.0,
+            sheen: if focused { 0.90 } else { 0.70 },
+            corner: 0.65,
+            wash: if focused { 0.035 } else { 0.025 },
+        }
+    }
+    ui.GlassRim {
+        width: 1.0,
+        glow_spread: if focused { 16.0 } else { 12.0 },
+        glow: if focused { 0.09 } else { 0.055 },
+        prism: 0.0,
+        sheen: if focused { 0.55 } else { 0.36 },
+        corner: 0.5,
+        wash: if focused { 0.025 } else { 0.015 },
+    }
+}
+
+/// The shared pane-card glass: translucent paper, lit rim, no cast shadow
+/// (system glass lights its own edge instead of casting one).
+pub fn gx_glass_pane_style(c: GxColors, focused: bool) -> ui.Style {
+    ui.Style {
+        radius: 16.0,
+        squircle: true,
+        bg: .Some(gx_glass_paper_tint(c)),
+        border_w: 1.0,
+        border: .Some(gx_glass_rim_ink(c, focused)),
+        glass: ui.Glass.Surface,
+        glass_rim: .Some(gx_glass_rim(c, focused)),
+        shadow_blur: if c.light { 18.0 } else { 24.0 },
+        shadow_dy: 2.0,
+        shadow_alpha: if c.light { 0.07 } else { 0.22 },
+        clip_children: true,
+    }
+}
+
+/// A frosted scrim over an inactive pane's body: the overlay backdrop frost
+/// blurs what is under it, and the faint paper wash keeps the pane quiet
+/// without hiding its shape.
+pub fn gx_glass_blur_style(c: GxColors, t: f32) -> ui.Style {
+    ui.Style {
+        overlay: true,
+        blocks_input: false,
+        bg: .Some(if c.light { ui.Color { a: 0.07, ..c.bg } } else { ui.Color { a: 0.10, ..c.surface } }),
+        frost: 0.48,
+        radii: .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: 16.0, bl: 16.0 }),
+        squircle: true,
+        opacity: t,
     }
 }
 

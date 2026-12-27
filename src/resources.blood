@@ -366,14 +366,17 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
     let a: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
     let rect: GxSearchRect = gx_resource_panel_rect(view_w, view_h)
     let panel_top: f32 = rect.y - (1.0 - a) * 6.0
+    let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
     let panel_st: ui.StyleId = v.style(ui.Style {
-        bg: .Some(colors.surface),
+        bg: .Some(panel_bg),
         border_w: 1.0,
-        border: .Some(colors.border),
+        border: .Some(if colors.liquid { gx_glass_rim_ink(colors, true) } else { colors.border }),
+        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, true)) } else { .None },
         radius: 16.0,
-        shadow_blur: 20.0,
-        shadow_dy: 6.0,
-        shadow_alpha: 0.14,
+        shadow_blur: 22.0,
+        shadow_dy: 7.0,
+        shadow_alpha: 0.15,
         clip_children: true,
         opacity: a,
         scale: 0.97 + 0.03 * a,

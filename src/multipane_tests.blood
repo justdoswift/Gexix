@@ -155,9 +155,9 @@ test "three nested cards render side by side and stacked with their own state" {
     let right_top: Option<ui.Rect> = scene.rect_of(bottom_right_col.child("pane_card_2"))
     let right_bottom: Option<ui.Rect> = scene.rect_of(bottom_right_col.child("pane_card_3"))
     // Each card draws the transcript of its own pane state.
-    let left_body: Option<ui.Rect> = scene.rect_of(row.child("pane_card_1").child("transcript_b6000"))
-    let top_body: Option<ui.Rect> = scene.rect_of(bottom_right_col.child("pane_card_2").child("transcript_b7000"))
-    let bottom_body: Option<ui.Rect> = scene.rect_of(bottom_right_col.child("pane_card_3").child("transcript"))
+    let left_body: Option<ui.Rect> = scene.rect_of(row.child("pane_card_1").child("pane_body_1").child("transcript_b6000"))
+    let top_body: Option<ui.Rect> = scene.rect_of(bottom_right_col.child("pane_card_2").child("pane_body_2").child("transcript_b7000"))
+    let bottom_body: Option<ui.Rect> = scene.rect_of(bottom_right_col.child("pane_card_3").child("pane_body_3").child("transcript"))
     scene.close()
     match top_right {
         .Some(a) => match right_top {

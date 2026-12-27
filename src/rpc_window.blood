@@ -574,6 +574,7 @@ priv fn gx_rpc_msg_id(app: GxRpcApp, i: u64) -> ui.Id {
             id = id.child(keys[k].clone())
         }
         id = id.child("pane_card_${app.layout.focused}")
+        id = id.child("pane_body_${app.layout.focused}")
     } else {
         id = id.child("pane_card")
     }
@@ -995,11 +996,21 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 } else {
                     GxSideHit.None
                 }
+                let pane_now: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_rpc_pane_at(app, cursor_x, cursor_y) }
+                let btn_now: u8 = if app.drag_pane != 0u64 { 0u8 } else { gx_rpc_title_btn_at(app, pane_now, cursor_x, cursor_y) }
                 let title_changed: bool = over_id != app.title_hover
                 let side_changed: bool = side_now != hover_side
-                if title_changed || side_changed || app.drag_pane != 0u64 {
+                let pane_changed: bool = pane_now != app.hover_pane
+                let btn_changed: bool = btn_now != app.hover_title_btn
+                if title_changed || side_changed || pane_changed || btn_changed || app.drag_pane != 0u64 {
                     if title_changed {
                         app.title_hover = over_id
+                    }
+                    if pane_changed {
+                        app.hover_pane = pane_now
+                    }
+                    if btn_changed {
+                        app.hover_title_btn = btn_now
                     }
                     hover_side = side_now
                     app.shell.hover_x = cursor_x

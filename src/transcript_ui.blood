@@ -69,6 +69,10 @@ pub struct GxRpcApp {
     pub drag_hint: str = "",
     /// Leaf id whose title-name chip is hovered (0 = none).
     pub title_hover: u64 = 0u64,
+    /// Pane under the pointer (0 none): unfocused panes not hovered blur.
+    pub hover_pane: u64 = 0u64,
+    /// Titlebar action under the pointer (0 none, 1 split row, 2 split col, 3 close).
+    pub hover_title_btn: u8 = 0u8,
 }
 
 /// The label a message block starts with, in the interface language `lang`.
@@ -396,7 +400,8 @@ pub fn gx_behind_streaming(app: GxRpcApp) -> bool {
 priv fn gx_draw_shell_tree(app: GxRpcApp, mut v: ui.View<u8>) {
     let shell: GxShell = app.shell
     let c: GxColors = app.colors
-    let root_st: ui.StyleId = v.style(ui.Style { bg: .Some(c.bg) })
+    let root_bg: Option<ui.Color> = if c.liquid { .Some(gx_glass_root_veil(c)) } else { .Some(c.bg) }
+    let root_st: ui.StyleId = v.style(ui.Style { bg: root_bg })
     let pad: ui.StyleId = v.style(ui.Style { pad: ui.Insets { left: GX_GUTTER, top: GX_GUTTER_TOP, right: GX_GUTTER_RIGHT, bottom: GX_GUTTER_BOTTOM, specified: true } })
     v.col("gexix_root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
@@ -458,6 +463,51 @@ priv fn gx_draw_pane_node(
     }
 }
 
+/// Pane leaf under a window point in points (focused leaf for a single or
+/// zoomed canvas; 0 outside).
+pub fn gx_rpc_pane_at(app: GxRpcApp, px: f32, py: f32) -> u64 {
+    let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+    let canvas_w: f32 = if app.canvas_w > 0.0 { app.canvas_w } else { app.view_w - side_w - GX_CANVAS_INSET_X }
+    let canvas_h: f32 = if app.canvas_h > 0.0 { app.canvas_h } else { app.view_h - GX_CANVAS_INSET_Y }
+    let lx: f32 = px - side_w - GX_GUTTER
+    let ly: f32 = py - GX_GUTTER_TOP
+    if gx_layout_count(app.layout) < 2u64 || app.layout.zoomed {
+        if lx >= 0.0 && lx < canvas_w && ly >= 0.0 && ly < canvas_h {
+            return app.layout.focused
+        }
+        return 0u64
+    }
+    let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w, canvas_h)
+    for i in 0..rects.len() {
+        let r: GxPaneRect = rects[i]
+        if lx >= r.x && lx < r.x + r.w && ly >= r.y && ly < r.y + r.h {
+            return r.id
+        }
+    }
+    0u64
+}
+
+/// Which title-bar action is under a point for pane `id`.
+pub fn gx_rpc_title_btn_at(app: GxRpcApp, id: u64, px: f32, py: f32) -> u8 {
+    if id == 0u64 { return 0u8 }
+    let side_w: f32 = if app.shell.sidebar_shown { GX_SIDEBAR_W } else { 0.0 }
+    let canvas_w: f32 = if app.canvas_w > 0.0 { app.canvas_w } else { app.view_w - side_w - GX_CANVAS_INSET_X }
+    let canvas_h: f32 = if app.canvas_h > 0.0 { app.canvas_h } else { app.view_h - GX_CANVAS_INSET_Y }
+    if gx_layout_count(app.layout) < 2u64 || app.layout.zoomed {
+        if id != app.layout.focused { return 0u8 }
+        return gx_title_btn_code(gx_titlebar_hit(px, py, side_w + GX_GUTTER, GX_GUTTER_TOP, canvas_w, app.shell.pane_style))
+    }
+    let rects: Vec<GxPaneRect> = gx_layout_rects(app.layout, canvas_w, canvas_h)
+    for i in 0..rects.len() {
+        if rects[i].id == id {
+            let cx: f32 = side_w + GX_GUTTER + rects[i].x
+            let cy: f32 = GX_GUTTER_TOP + rects[i].y
+            return gx_title_btn_code(gx_titlebar_hit(px, py, cx, cy, rects[i].w, app.shell.pane_style))
+        }
+    }
+    0u8
+}
+
 /// Draws one pane card: a focused or plain border, the title bar, then the
 /// transcript of the pane it belongs to.
 priv fn gx_draw_pane_leaf(
@@ -470,29 +520,41 @@ priv fn gx_draw_pane_leaf(
 ) {
     let c: GxColors = app.colors
     let focused: bool = id == app.layout.focused
-    let card_bg: ui.Color = if c.liquid { ui.Color { a: 0.55, ..c.surface } } else { c.surface }
-    let card: ui.StyleId = v.style(ui.Style {
-        radius: 10.0,
-        bg: .Some(card_bg),
-        border_w: 1.0,
-        border: .Some(if focused { c.muted } else { c.border }),
-        glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
-        clip_children: true,
+    let card: ui.StyleId = v.style(if c.liquid {
+        gx_glass_pane_style(c, focused)
+    } else {
+        ui.Style {
+            radius: 10.0,
+            bg: .Some(c.surface),
+            border_w: 1.0,
+            border: .Some(if focused { c.muted } else { c.border }),
+            glass: ui.Glass.Flat,
+            clip_children: true,
+        }
     })
     let node_ix: u64 = gx_layout_node_index(app.layout, id)
     let hovered_name: bool = app.drag_pane == 0u64 && app.title_hover == id
     let being_dragged: bool = app.drag_pane == id
     v.col("pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
         let pane_path: view str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd } else { "" }
-        gx_draw_titlebar(id.to_u32(), title, pane_path, "", c, app.shell.pane_style, hovered_name, being_dragged, mut v)
+        let btn_hover: u8 = if app.hover_pane == id { app.hover_title_btn } else { 0u8 }
+        gx_draw_titlebar(id.to_u32(), title, pane_path, "", c, app.shell.pane_style, hovered_name, being_dragged, btn_hover, mut v)
+        let blurred: bool = !focused && app.hover_pane != id && app.drag_pane != id
         let scale: f32 = gx_font_scale(app.settings.font_size)
-        if focused {
-            gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, app.sel_anchor, app.sel_focus, app.find_query, mut v)
-        } else {
-            let j: u64 = gx_behind_index(app, id)
-            if j < app.behind.len() {
-                let base: u64 = 5000u64 + id * 1000u64
-                gx_render_transcript(app.colors, app.shell, app.behind[j].transcript, app.behind[j].composer, app.behind[j].status, base, scale, -1i64, -1i64, "", mut v)
+        v.stack("pane_body_${id}", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            let blur_t: f32 = if c.liquid { v.spring("rpc_pane_blur_${id}", if blurred { 1.0 } else { 0.0 }, ui.motion.SETTLE) } else { 0.0 }
+            if focused {
+                gx_render_transcript(app.colors, app.shell, app.transcript, app.composer, app.status, 0u64, scale, app.sel_anchor, app.sel_focus, app.find_query, mut v)
+            } else {
+                let j: u64 = gx_behind_index(app, id)
+                if j < app.behind.len() {
+                    let base: u64 = 5000u64 + id * 1000u64
+                    gx_render_transcript(app.colors, app.shell, app.behind[j].transcript, app.behind[j].composer, app.behind[j].status, base, scale, -1i64, -1i64, "", mut v)
+                }
+            }
+            if c.liquid {
+                let blur_st: ui.StyleId = v.style(gx_glass_blur_style(c, blur_t))
+                v.rect("pane_blur_${id}", ui.Box { style: blur_st, w: .Fill, h: .Fill })
             }
         }
     }
@@ -584,14 +646,15 @@ pub fn gx_search_palette(
     let rect: GxSearchRect = gx_search_panel(view_w, view_h, count)
     let rows_shown: u64 = gx_search_rows(count)
     let first: u64 = gx_search_window(cursor, count, GX_SEARCH_VISIBLE)
-    let panel_bg: ui.Color = if colors.liquid { ui.Color { a: 0.55, ..colors.surface } } else { colors.surface }
+    let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
     let panel_st: ui.StyleId = v.style(ui.Style {
         overlay: true
         blocks_input: true
         bg: .Some(panel_bg)
         border_w: 1.0
-        border: .Some(colors.border)
+        border: .Some(if colors.liquid { gx_glass_rim_ink(colors, true) } else { colors.border })
         glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat }
+        glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, true)) } else { .None }
         frost: if colors.liquid { 0.6 } else { 0.0 }
         radius: 12.0
         pad: ui.Insets.all(GX_SEARCH_PAD)
@@ -695,17 +758,18 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
 }
 
 priv fn gx_draw_rpc_main(app: GxRpcApp, mut v: ui.View<u8>) {
+    let shell_btn: u8 = if app.hover_pane == app.layout.focused { app.hover_title_btn } else { 0u8 }
     if app.show_stats {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), app.shell.pane_style, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, shell_btn, { mut v: ui.View<u8> => gx_stats_page(app.stats, app.colors, gx_lang_for(app.settings.locale), app.shell.pane_style, mut v) }, mut v)
         return
     }
     if app.show_settings {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, app.shell.pane_style, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, shell_btn, { mut v: ui.View<u8> => gx_settings_page(app.settings, app.colors, app.shell.pane_style, mut v) }, mut v)
         return
     }
     let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
     if !split {
-        gx_draw_shell<u8>(app.shell, app.colors, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)
+        gx_draw_shell<u8>(app.shell, app.colors, shell_btn, { mut v: ui.View<u8> => gx_transcript_body(app, mut v) }, mut v)
         return
     }
     gx_draw_shell_tree(app, mut v)

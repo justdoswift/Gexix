@@ -105,13 +105,14 @@ pub fn gx_draw_context_menu(m: GxContextMenu, colors: GxColors, view_w: f32, vie
     let a: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
     let (ox, oy) = gx_context_origin(m, view_w, view_h)
     let h: f32 = gx_context_height(m)
-    let panel_bg: ui.Color = if colors.liquid { ui.Color { a: 0.94, ..colors.surface } } else { colors.surface }
+    let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
     let panel: ui.StyleId = v.style(ui.Style {
         radius: 8.0,
         bg: .Some(panel_bg),
         border_w: 1.0,
-        border: .Some(colors.border),
+        border: .Some(if colors.liquid { gx_glass_rim_ink(colors, true) } else { colors.border }),
         glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, true)) } else { .None },
         pad: ui.Insets.all(GX_CTX_PAD),
         shadow_blur: 18.0,
         shadow_dy: 5.0,

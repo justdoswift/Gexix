@@ -317,12 +317,16 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
     let a: f32 = if t < 0.0 { 0.0 } else if t > 1.0 { 1.0 } else { t }
     let rect: GxSearchRect = gx_drawer_rect(view_w, view_h)
     let slide_x: f32 = rect.x + (1.0 - a) * rect.w
-    let panel_bg: ui.Color = colors.surface
+    let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(panel_bg),
         border_w: 1.0,
-        border: .Some(colors.border),
-        glass: ui.Glass.Flat,
+        border: .Some(if colors.liquid { gx_glass_rim_ink(colors, false) } else { colors.border }),
+        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
+        glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, false)) } else { .None },
+        shadow_blur: if colors.liquid { 20.0 } else { 0.0 },
+        shadow_dy: if colors.liquid { 2.0 } else { 0.0 },
+        shadow_alpha: if colors.liquid { 0.10 } else { 0.0 },
         clip_children: true,
     })
     let title_st: ui.StyleId = v.style(ui.Style {
