@@ -202,7 +202,7 @@ test "session existence uses a cached index and rescans on miss" {
             return
         }
         let home: str = dir.path()
-        let sdir: str = "${home}/.pi/agent/sessions/--tmp--"
+        let sdir: str = "${home}/Library/Application Support/Gexix/sessions/--tmp--"
         let made: Result<(), std.sys.IoError> = try {
             std.sys.Fs.make_dir_all(sdir)?
             .Ok(())

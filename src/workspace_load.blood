@@ -1,10 +1,10 @@
 /// Loads the sidebar from a workspace.json path, falling back to the demo shell.
 namespace gexix
 
-/// Gexi's own layout file under the user's Application Support folder.
+/// Gexix's own layout file under the user's Application Support folder.
 pub fn gx_default_workspace_path() -> str needs { std.sys.Env } {
     match std.sys.Env.var("HOME") {
-        .Some(home) => "${home}/Library/Application Support/Gexi/workspace.json",
+        .Some(home) => "${home}/Library/Application Support/Gexix/workspace.json",
         .None => "",
     }
 }
@@ -54,15 +54,77 @@ pub fn gx_load_shell(path: str) -> GxShell needs { std.sys.Fs, std.os.Libc } {
     }
 }
 
-/// The sidebar for a run: an explicit `--workspace`, else Gexi's own layout file.
-pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
-    let path: str = if opts.workspace.len() > 0u64 {
-        opts.workspace.clone()
-    } else {
-        gx_default_workspace_path()
+priv fn gx_collect_sessions(dir: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    if depth > 4u64 { return }
+    let entries: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>(),
     }
-    let shell: GxShell = gx_load_shell(path)
-    shell.workspace_path = path.clone()
+    for i in 0..entries.len() {
+        let e: std.sys.DirEntry = entries[i]
+        if e.kind is std.sys.FileKind.Dir {
+            gx_collect_sessions("${dir}/${e.name}", depth + 1u64, mut out)
+        } else if e.kind is std.sys.FileKind.File && e.name.ends_with(".jsonl") {
+            out.push("${dir}/${e.name}")
+        }
+    }
+}
+
+priv fn gx_read_session_header(path: str) -> (str, str) needs { std.sys.Fs } {
+    let text: str = std.sys.Fs.read_text(path) ?? ""
+    if text.is_empty() { return ("", "") }
+    let lines: Vec<str> = text.split("\n")
+    if lines.len() == 0u64 { return ("", "") }
+    let v = std.json.Value.parse(lines[0u64]) ?? return ("", "")
+    let id: str = if v.get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+    let cwd: str = if v.get_view("cwd") is .Some(x) { x.as_str() ?? "" } else { "" }
+    (id.clone(), cwd.clone())
+}
+
+/// Sidebar built from Gexix's own session files, never Gexi's workspace.
+pub fn gx_sidebar_from_sessions() -> GxShell needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let shell: GxShell = GxShell {}
+    let root: str = gx_sessions_root()
+    if root.len() == 0u64 { return shell }
+    let files: Vec<str> = Vec.new<str>()
+    gx_collect_sessions(root, 0u64, mut files)
+    files.sort_by({ (a: str, b: str) -> Ordering => b.cmp(a) })
+    for i in 0..files.len() {
+        let path: str = files[i].clone()
+        let id: str = gx_session_id_from_name(gx_base_name(path))
+        if id.len() == 0u64 { continue }
+        let (hid, cwd) = gx_read_session_header(path)
+        let sid: str = if hid.len() > 0u64 { hid } else { id.clone() }
+        let group_at: i64 = -1i64
+        for gi in 0..shell.groups.len() {
+            if shell.groups[gi].dir == cwd {
+                group_at = gi.to_i64()
+                break
+            }
+        }
+        if group_at < 0i64 {
+            let gtitle: str = if cwd.len() > 0u64 { gx_base_name(cwd) } else { "Gexix" }
+            shell.groups.push(GxSideGroup { title: gtitle, dir: cwd.clone(), rows: Vec.new<GxSideRow>(), collapsed: false })
+            group_at = (shell.groups.len() - 1u64).to_i64()
+        }
+        let short: str = if sid.len() > 8u64 { sid[0u64..8u64].clone() } else { sid.clone() }
+        let title: str = "会话 $short"
+        let row: GxSideRow = GxSideRow { id: sid.clone(), title: title, resume: sid, dir: cwd, agent: "sweet-blood" }
+        shell.groups[group_at.to_u64()].rows.push(row)
+    }
+    shell
+}
+
+/// The sidebar for a run: an explicit `--workspace`, else Gexix's own sessions.
+pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
+    let shell: GxShell = if opts.workspace.len() > 0u64 {
+        let loaded: GxShell = gx_load_shell(opts.workspace)
+        loaded.workspace_path = opts.workspace.clone()
+        loaded
+    } else {
+        gx_sidebar_from_sessions()
+    }
     gx_merge_custom_projects(mut shell)
     shell
 }

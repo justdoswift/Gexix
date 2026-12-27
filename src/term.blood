@@ -534,6 +534,10 @@ priv fn gx_spawn_session(
     let home: str = std.sys.Env.var("HOME") ?? ""
     let cur_path: str = std.sys.Env.var("PATH") ?? ""
     env.push(("PATH", gx_child_path(home, cur_path)))
+    let sessions: str = gx_sessions_root_in(home)
+    if sessions.len() > 0u64 {
+        env.push(("PI_BLOOD_SESSION_DIR", sessions))
+    }
     let resolved: str = gx_resolve_program(program)
     try {
         .Ok(ui.terminal.LocalSession.spawn_with_env(resolved, args, cwd, size, env.view_of(), .None)?)

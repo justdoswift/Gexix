@@ -56,6 +56,21 @@ pub fn gx_state_path() -> str needs { std.sys.Env } {
     }
 }
 
+/// Gexix's own session directory: separate from Gexi's ~/.pi/agent/sessions.
+pub fn gx_sessions_root_in(home: str) -> str {
+    if home.len() == 0u64 {
+        return ""
+    }
+    "${home}/Library/Application Support/Gexix/sessions"
+}
+
+pub fn gx_sessions_root() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => gx_sessions_root_in(home),
+        .None => "",
+    }
+}
+
 /// Reads state from `path`; a missing, unreadable or malformed file yields the
 /// defaults so it never blocks the window.
 pub fn gx_load_state(path: str) -> GxAppState needs { std.sys.Fs, std.os.Libc } {

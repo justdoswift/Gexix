@@ -1887,13 +1887,14 @@ priv fn gx_session_index_write(cache_path: str, lines: Vec<str>) needs { std.sys
     let _ = wrote
 }
 
-/// Path of the session file for `id` under `home`, or "" when none exists.
+/// Path of the session file for `id` under Gexix's own sessions dir, or "" when none exists.
 /// Uses the cached id -> path index and rescans once on a miss.
 pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.Libc } {
     if id.len() == 0u64 || home.len() == 0u64 {
         return ""
     }
     let cache_path: str = gx_session_index_path_in(home)
+    let root: str = gx_sessions_root_in(home)
     if cache_path.len() > 0u64 {
         let cached: str = try {
             std.sys.Fs.read_text(cache_path)?
@@ -1928,7 +1929,7 @@ pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.
                         } catch {
                             std.sys.IoError { .. } => false,
                         }
-                        if ok {
+                        if ok && root.len() > 0u64 && path.starts_with(root) {
                             return path
                         }
                         break
@@ -1938,7 +1939,7 @@ pub fn gx_session_path_in(home: str, id: str) -> str needs { std.sys.Fs, std.os.
         }
     }
     let lines: Vec<str> = Vec.new<str>()
-    gx_session_scan_dir("${home}/.pi/agent/sessions", 0u64, mut lines)
+    gx_session_scan_dir(root, 0u64, mut lines)
     let found: str = ""
     for i in 0..lines.len() {
         let line: str = lines[i]
@@ -1971,7 +1972,7 @@ pub fn gx_session_exists_in(home: str, id: str) -> bool needs { std.sys.Fs, std.
     gx_session_path_in(home, id).len() > 0u64
 }
 
-/// Whether Sweet can successfully resume `id` from ~/.pi/agent/sessions.
+/// Whether Sweet can successfully resume `id` from Gexix's own sessions dir.
 pub fn gx_sweet_session_exists(id: str) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
     if id.len() == 0u64 {
         return false
