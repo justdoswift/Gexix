@@ -2,6 +2,14 @@
 /// Shaped after sweet-go's JSONL events, reduced into a flat list the UI draws.
 namespace gexix
 
+/// Tool results are shown clipped to 600 chars; keep a bounded copy in memory.
+pub const GX_TOOL_RESULT_MAX_CHARS: u64 = 2000u64
+/// Oldest messages/tools are dropped once a transcript grows past these caps.
+pub const GX_TRANSCRIPT_MAX_MESSAGES: u64 = 200u64
+pub const GX_TRANSCRIPT_MAX_TOOLS: u64 = 200u64
+/// Re-parse streaming markdown only after this many new bytes.
+pub const GX_MD_STREAM_STEP: u64 = 128u64
+
 /// What a message in the transcript is.
 @derive(Eq, Copy)
 pub enum GxRole {
@@ -47,7 +55,9 @@ pub struct GxMessage {
     pub failed: bool = false,
     pub error_text: str = "",
     /// Parsed markdown blocks cached once the assistant turn is finalized.
-    pub blocks: Vec<GxMdBlock> = Vec.new<GxMdBlock>()
+    pub blocks: Vec<GxMdBlock> = Vec.new<GxMdBlock>(),
+    /// Text length at which `blocks` was last parsed while streaming.
+    pub blocks_len: u64 = 0u64
 }
 
 /// The whole transcript plus the tools that ran alongside it.
@@ -57,11 +67,15 @@ pub struct GxTranscript {
     pub checklist: Vec<GxCheckItem> = Vec.new<GxCheckItem>(),
     /// Backend session id reported by a get_state response ("" until then).
     pub session_id: str = "",
+    /// Incremented on every applied event, so callers can detect changes even
+    /// when trimming keeps the message count constant.
+    pub rev: u64 = 0u64,
 }
 
 /// Appends a user turn.
 pub fn GxTranscript.push_user(mut t: GxTranscript, move text: str) {
     t.messages.push(GxMessage { role: .User, text: move text })
+    t.rev += 1u64
 }
 
 /// Starts an assistant turn and returns its index.
@@ -115,6 +129,12 @@ priv fn gx_apply_delta(mut t: GxTranscript, kind: str, delta: str, mut open_ix: 
     let ix: u64 = if open_ix == NO_INDEX { t.begin_assistant() } else { open_ix }
     if is_text {
         t.messages[ix].text.push(delta)
+        let len_now: u64 = t.messages[ix].text.len
+        if len_now >= t.messages[ix].blocks_len + GX_MD_STREAM_STEP {
+            let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix].text)
+            t.messages[ix].blocks = cached
+            t.messages[ix].blocks_len = len_now
+        }
     } else {
         t.messages[ix].thinking.push(delta)
     }
@@ -270,6 +290,11 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                         } else {
                             let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix_now].text)
                             t.messages[ix_now].blocks = cached
+                            t.messages[ix_now].blocks_len = t.messages[ix_now].text.len
+                            // Blocks carry the rendered text; drop the markdown source.
+                            if t.messages[ix_now].blocks.len() > 0u64 {
+                                t.messages[ix_now].text = ""
+                            }
                         }
                         t.messages[ix_now].streaming = false
                     }
@@ -328,7 +353,7 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                 i -= 1u64
                 let tool: GxToolCall = t.tools[i].clone()
                 if !tool.finished && tool.id == call_id {
-                    tool.result = result_text.clone()
+                    tool.result = gx_clip_chars(result_text, GX_TOOL_RESULT_MAX_CHARS)
                     tool.is_error = is_err
                     tool.duration_ms = dur
                     tool.finished = true
@@ -369,11 +394,58 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
             if t.messages[ix].blocks.len() == 0u64 && t.messages[ix].text.len > 0u64 {
                 let cached: Vec<GxMdBlock> = gx_md_blocks(t.messages[ix].text)
                 t.messages[ix].blocks = cached
+                t.messages[ix].blocks_len = t.messages[ix].text.len
+            }
+            if t.messages[ix].blocks.len() > 0u64 {
+                t.messages[ix].text = ""
             }
             ix = NO_INDEX
         }
     }
+    if kind.len > 0u64 {
+        t.rev += 1u64
+    }
     ix
+}
+
+/// Drops the oldest messages and tools once the transcript exceeds its caps,
+/// shifting tool anchors and the open-turn index to match. Trims in batches so
+/// a long session does not rebuild the vectors on every event.
+pub fn gx_transcript_trim(mut t: GxTranscript, open_ix: u64) -> u64 {
+    let mut_ix: u64 = open_ix
+    if t.messages.len() > GX_TRANSCRIPT_MAX_MESSAGES + 20u64 {
+        let drop: u64 = t.messages.len() - GX_TRANSCRIPT_MAX_MESSAGES
+        let kept: Vec<GxMessage> = Vec.new<GxMessage>()
+        for i in drop..t.messages.len() {
+            kept.push(t.messages[i].clone())
+        }
+        t.messages = kept
+        for k in 0..t.tools.len() {
+            let tool: GxToolCall = t.tools[k].clone()
+            if tool.after > drop {
+                tool.after -= drop
+            } else {
+                tool.after = 0u64
+            }
+            t.tools[k] = tool
+        }
+        if mut_ix != NO_INDEX {
+            if mut_ix >= drop {
+                mut_ix -= drop
+            } else {
+                mut_ix = NO_INDEX
+            }
+        }
+    }
+    if t.tools.len() > GX_TRANSCRIPT_MAX_TOOLS + 20u64 {
+        let drop_t: u64 = t.tools.len() - GX_TRANSCRIPT_MAX_TOOLS
+        let kept_t: Vec<GxToolCall> = Vec.new<GxToolCall>()
+        for i in drop_t..t.tools.len() {
+            kept_t.push(t.tools[i].clone())
+        }
+        t.tools = kept_t
+    }
+    mut_ix
 }
 
 /// Text of a `content` value that is a string or a block array.
