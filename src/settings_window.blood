@@ -491,6 +491,9 @@ pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHo
     h.open = true
     h.dirty = true
     h.win.set_visible(true)
+    h.scene.invalidate()
+    h.frame()
+    h.win.set_visible(true)
 }
 
 priv fn gx_settings_window_on_ignore(mut a: GxSettingsApp, move msg: u8, move cmds: ui.Cmds<u8>) -> ui.Cmds<u8> {

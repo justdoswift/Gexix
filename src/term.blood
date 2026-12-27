@@ -1365,6 +1365,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
     let shell: GxShell = gx_sidebar_for(opts)
+    let sweet_id: ui.ImageId = gx_sweet_logo_upload(mut sh)
+    shell.sweet_icon = if sweet_id.is_none() { .None } else { .Some(sweet_id) }
     if saved_state.selected_session.len > 0u64 {
         let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
     }
@@ -1516,6 +1518,11 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         scene.input_with(mut app, ui.Input.Tick { now_ns: now_ns }, gx_draw, gx_term_on_ignore)
+        let scroll_now: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+        if scroll_now != app.shell.sidebar_scroll {
+            app.shell.sidebar_scroll = scroll_now
+            scene.invalidate()
+        }
         gx_term_apply_glass(mut app)
         settings_host.poll(gx_settings_path(), mut ev_buf, event_cap, now_ns)
         settings_host.frame()
@@ -1639,6 +1646,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 cursor_y = ev.b.to_f32() / 16.0
                 let over_id: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_title_name_at(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) }
                 let in_side: bool = app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W
+                if in_side {
+                    app.shell.sidebar_scroll = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                }
                 let side_now: GxSideHit = if in_side {
                     gx_sidebar_hit_scrolled(cursor_x, cursor_y, app.view_h, app.shell, app.shell.sidebar_scroll)
                 } else {
@@ -2381,9 +2391,9 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     open = false
                     break
                 }
-                if title_hit is GxTitleHit.Path || title_hit is GxTitleHit.Branch {
+                if title_hit is GxTitleHit.Branch {
                     app.drawer.open = true
-                    app.drawer.tab = if title_hit is GxTitleHit.Branch { GxDrawerTab.Changes } else { GxDrawerTab.Files }
+                    app.drawer.tab = GxDrawerTab.Changes
                     let dir_t: str = if app.cwd.len > 0u64 { app.cwd.clone() } else { "." }
                     gx_drawer_refresh(mut app.drawer, dir_t, app.shell.lang)
                     scene.invalidate()

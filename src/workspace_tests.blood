@@ -106,3 +106,26 @@ test "selected directory follows the selected row and is empty without selection
     assert picked0 == "s-1"
     assert gx_selected_dir(shell) == "/tmp/a/sub"
 }
+
+
+test "sidebar rows infer agent kind from saved pane fields and command" {
+    assert gx_agent_from_command("/bin/zsh -lc '/Users/x/.local/share/sweet-bolt/bin/sweet-bolt' --session abc") == "sweet-bolt"
+    assert gx_agent_from_command("sweet-pig --session abc") == "sweet-pig"
+    assert gx_agent_from_command("sweet-go --continue") == "sweet-go"
+    assert gx_agent_from_command("/usr/local/bin/sweet --session x") == "sweet"
+    assert gx_agent_from_command("claude --continue") == "claude"
+    assert gx_agent_from_command("/bin/zsh -lc 'codex'") == "codex"
+    assert gx_agent_from_command("/bin/zsh -lc 'sweet-bolt --session'") != "sweet"
+    assert gx_agent_from_command("/bin/zsh -lc 'zsh'") == ""
+    assert gx_agent_from_command("") == ""
+    let json: str = "{\"projects\":[{\"dir\":\"/tmp/g\",\"sessions\":[{\"id\":\"s-1\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p1\",\"label\":\"a\",\"agentKind\":\"sweet-bolt\"}}},{\"id\":\"s-2\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p2\",\"label\":\"b\",\"command\":[\"/bin/zsh\",\"-lc\",\"'/x/sweet-pig' --session 'abc'\"]}}},{\"id\":\"s-3\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p3\",\"label\":\"c\",\"sweetApp\":true}}},{\"id\":\"s-4\",\"root\":{\"type\":\"leaf\",\"pane\":{\"id\":\"p4\",\"label\":\"d\",\"command\":[\"/bin/zsh\"]}}}]}]}"
+    let shell: GxShell = gx_read_workspace(json) ?? GxShell {}
+    assert shell.groups[0u64].rows[0u64].agent == "sweet-bolt"
+    assert shell.groups[0u64].rows[1u64].agent == "sweet-pig"
+    assert shell.groups[0u64].rows[2u64].agent == "sweet"
+    assert shell.groups[0u64].rows[3u64].agent == ""
+    assert gx_side_agent_is_sweet("sweet-bolt")
+    assert !gx_side_agent_is_sweet("")
+    assert gx_side_agent_symbol("sweet-bolt") == "sparkles"
+    assert gx_side_agent_symbol("") == "terminal"
+}

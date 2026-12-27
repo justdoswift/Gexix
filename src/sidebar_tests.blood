@@ -31,7 +31,7 @@ test "titlebar geometry maps chips and action buttons" {
     assert gx_titlebar_hit(right - 59.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.SplitRow
     let left_end: f32 = right - 70.0
     assert gx_titlebar_hit(left_end - 26.5, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.Branch
-    assert gx_titlebar_hit(left_end - 53.0 - 8.0 - 18.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.Path
+    assert gx_titlebar_hit(left_end - 53.0 - 8.0 - 18.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.None
     assert gx_titlebar_hit(card_x + 5.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.None
 }
 

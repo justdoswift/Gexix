@@ -96,6 +96,9 @@ pub struct GxSideRow {
     /// Working directory the session's PTY starts in: its first pane's
     /// workingDirectory, else its project's dir.
     pub dir: str = ""
+    /// Agent kind from the saved pane (sweet-bolt, sweet-pig, sweet, claude,
+    /// codex, ...); empty for a plain terminal session.
+    pub agent: str = ""
 }
 
 /// One project grouping in the sidebar.
@@ -134,6 +137,8 @@ pub struct GxShell {
     pub win_h: f32 = 0.0,
     /// Current scroll offset of the sidebar list in points.
     pub sidebar_scroll: f32 = 0.0
+    /// Uploaded Sweet mark for Sweet agent rows (None in headless/offscreen tests).
+    pub sweet_icon: Option<ui.ImageId> = .None
     /// Transient toast text and its expiry timestamp in nanoseconds.
     pub notice: str = ""
     pub notice_until_ns: u64 = 0u64
@@ -499,7 +504,23 @@ priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, c: GxColors, color: ui.Co
     }
 }
 
-/// Draws one session row: a 32 pt capsule with a terminal glyph and the title.
+/// Whether a sidebar row's saved agent is one of Sweet's runtimes.
+pub fn gx_side_agent_is_sweet(agent: str) -> bool {
+    agent == "sweet" || agent == "sweet-pig" || agent == "sweet-go" || agent == "sweet-bolt"
+}
+
+/// SF Symbol fallback for non-Sweet agent rows (and headless Sweet rows).
+pub fn gx_side_agent_symbol(agent: str) -> str {
+    if agent.len == 0u64 {
+        return "terminal"
+    }
+    if gx_side_agent_is_sweet(agent) {
+        return "sparkles"
+    }
+    "sparkles"
+}
+
+/// Draws one session row: a 32 pt capsule with an agent/Sweet mark or terminal glyph and the title.
 /// The selected row is a white capsule with a hairline ring and a soft lift.
 priv fn gx_draw_side_row<Msg>(
     mark: u32,
@@ -507,6 +528,7 @@ priv fn gx_draw_side_row<Msg>(
     c: GxColors,
     hovered: bool,
     pressed: bool,
+    sweet_icon: Option<ui.ImageId>,
     mut v: ui.View<Msg>,
 ) {
     let selected: bool = row.selected
@@ -554,13 +576,29 @@ priv fn gx_draw_side_row<Msg>(
         }) { mut v =>
             let mark_key: str = "side_row_mark_${mark}"
             let glyph_key: str = "side_row_glyph_${mark}"
+            let is_agent: bool = row.agent.len > 0u64
+            let is_sweet: bool = gx_side_agent_is_sweet(row.agent)
             let mark_st: ui.StyleId = v.style(ui.Style {
-                bg: if selected { .Some(c.text) } else { .None },
+                bg: if selected && !is_agent { .Some(c.text) } else { .None },
                 radius: 4.0,
             })
             v.row(mark_key, ui.Box { style: mark_st, w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
-                let gc: ui.Color = if selected { c.bg } else { c.muted }
-                v.system_symbol(glyph_key, "terminal", 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: gc })
+                let gc: ui.Color = if selected && !is_agent { c.bg } else if selected || hovered || pressed { c.text } else { c.muted }
+                let sweet_img: Option<ui.ImageId> = if is_sweet {
+                    match sweet_icon {
+                        .Some(id) => if id.is_none() { .None } else { .Some(id) },
+                        .None => .None,
+                    }
+                } else {
+                    .None
+                }
+                match sweet_img {
+                    .Some(id) => { v.image(glyph_key, ui.Size { w: 16.0, h: 16.0 }, id) }
+                    .None => {
+                        let symbol: str = if is_agent { gx_side_agent_symbol(row.agent) } else { "terminal" }
+                        v.system_symbol(glyph_key, symbol, 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: gc })
+                    }
+                }
             }
             // A fixed single-line height (below the wrap threshold) keeps the title
             // on one line; the engine then ellipsizes whatever does not fit.
@@ -596,6 +634,7 @@ priv fn gx_draw_side_group<Msg>(
     c: GxColors,
     hover_hit: GxSideHit,
     press_hit: GxSideHit,
+    sweet_icon: Option<ui.ImageId>,
     mut v: ui.View<Msg>,
 ) {
     let head: ui.StyleId = v.style(ui.Style {
@@ -666,7 +705,7 @@ priv fn gx_draw_side_group<Msg>(
                     .Session { group: g_p, row: r_p } => g_p == gi && r_p == ri,
                     _ => false,
                 }
-                gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, row_hover, row_pressed, mut v)
+                gx_draw_side_row(gi.to_u32() * 100u32 + ri.to_u32(), group.rows[ri], c, row_hover, row_pressed, sweet_icon, mut v)
             }
         }
         let gap_key: str = "side_group_gap_${gi}"
@@ -776,7 +815,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
         v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.col("sidebar_list", ui.Box { style: list_pad, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
                 for gi in 0..shell.groups.len() {
-                    gx_draw_side_group(gi, shell.groups[gi], c, hover_hit, press_hit, mut v)
+                    gx_draw_side_group(gi, shell.groups[gi], c, hover_hit, press_hit, shell.sweet_icon, mut v)
                 }
             }
         }
@@ -1144,6 +1183,7 @@ priv fn gx_draw_title_button<Msg>(key: str, icon_key: str, symbol: str, sw: f32,
 /// Draws the pane card's title bar: the name is a draggable chip; project and
 /// branch chips follow, and the split/close actions sit at the right edge.
 priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str, c: GxColors, style: GxPaneStyle, hovered_name: bool, dragging: bool, btn_hover: u8, mut v: ui.View<Msg>) {
+    let _ = path
     let suf: str = if key_mark == 0u32 { "" } else { "_${key_mark}" }
     let bar: ui.StyleId = v.style(ui.Style {
         pad: ui.Insets { left: 12.0, top: gx_titlebar_top_pad(style), right: 10.0, bottom: 0.0, specified: true },
@@ -1182,11 +1222,6 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str,
                 v.text_box("titlebar_name${suf}", gx_truncate_title(title, GX_TITLEBAR_MAX_CHARS), .Hug, .Fixed { pt: 18.0 }, name)
             }
             v.spacer("titlebar_left_fill${suf}", .Fill, .Fixed { pt: 1.0 })
-            if path.len() > 0u64 {
-                let base: str = gx_base_name(path)
-                let label: str = if base.len > 0u64 { base } else { path.clone() }
-                gx_draw_chip(1u32, key_mark, label, c, mut v)
-            }
             if branch.len() > 0u64 {
                 gx_draw_chip(2u32, key_mark, branch, c, mut v)
             }
@@ -1617,7 +1652,6 @@ pub enum GxTitleHit {
     SplitRow,
     SplitCol,
     Close,
-    Path,
     Branch,
 }
 
@@ -1642,9 +1676,6 @@ pub fn gx_titlebar_hit(x: f32, y: f32, card_x: f32, card_y: f32, card_w: f32, st
     let left_end: f32 = split_r_left
     let branch_left: f32 = left_end - 53.0
     if x >= branch_left && x < left_end { return .Branch }
-    let path_right: f32 = branch_left - 8.0
-    let path_left: f32 = path_right - 36.0
-    if x >= path_left && x < path_right { return .Path }
     .None
 }
 

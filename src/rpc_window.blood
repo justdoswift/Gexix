@@ -734,6 +734,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     // Read the motion switch before the settings move into the app.
     let animations: bool = settings.animations
     let shell: GxShell = gx_sidebar_for(opts)
+    if !headless {
+        let sweet_id: ui.ImageId = gx_sweet_logo_upload(mut sh)
+        shell.sweet_icon = if sweet_id.is_none() { .None } else { .Some(sweet_id) }
+    }
     if saved_state.selected_session.len > 0u64 {
         let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
     }
@@ -882,6 +886,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         scene.input_with(mut app, ui.Input.Tick { now_ns: now_ns }, gx_draw_rpc, gx_rpc_on_ignore)
+        let scroll_now: f32 = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+        if scroll_now != app.shell.sidebar_scroll {
+            app.shell.sidebar_scroll = scroll_now
+            scene.invalidate()
+        }
         if !headless {
             settings_host.poll(gx_settings_path(), mut ev_buf, event_cap, now_ns)
             settings_host.frame()
@@ -990,6 +999,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 cursor_y = ev.b.to_f32() / 16.0
                 let over_id: u64 = if app.drag_pane != 0u64 { 0u64 } else { gx_title_name_at(app.layout, cursor_x, cursor_y, app.view_w, app.view_h, app.shell.sidebar_shown, app.shell.pane_style) }
                 let in_side: bool = app.shell.sidebar_shown && cursor_x >= 0.0 && cursor_x < GX_SIDEBAR_W
+                if in_side {
+                    app.shell.sidebar_scroll = scene.scroll_of(ui.key("sidebar").child("sidebar_scroll"))
+                }
                 let side_now: GxSideHit = if in_side {
                     gx_sidebar_hit_scrolled(cursor_x, cursor_y, app.view_h, app.shell, app.shell.sidebar_scroll)
                 } else {
@@ -1691,9 +1703,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     open = false
                     break
                 }
-                if title_hit is GxTitleHit.Path || title_hit is GxTitleHit.Branch {
+                if title_hit is GxTitleHit.Branch {
                     app.drawer.open = true
-                    app.drawer.tab = if title_hit is GxTitleHit.Branch { GxDrawerTab.Changes } else { GxDrawerTab.Files }
+                    app.drawer.tab = GxDrawerTab.Changes
                     gx_drawer_refresh(mut app.drawer, gx_rpc_active_dir(app, opts), app.shell.lang)
                     dirty = true
                     continue

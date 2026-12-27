@@ -162,6 +162,95 @@ pub fn gx_resume_from_command(command: str) -> str {
     ""
 }
 
+priv fn gx_agent_word_char(b: u8) -> bool {
+    (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8 || b == 46u8
+}
+
+priv fn gx_agent_has_word(command: str, word: str) -> bool {
+    let wl: u64 = word.len
+    if wl == 0u64 || command.len < wl {
+        return false
+    }
+    let i: u64 = 0u64
+    while i + wl <= command.len {
+        if command[i..i + wl] == word {
+            let before_ok: bool = i == 0u64 || !gx_agent_word_char(command.byte(i - 1u64))
+            let after_idx: u64 = i + wl
+            let after_ok: bool = after_idx >= command.len || (!gx_agent_word_char(command.byte(after_idx)) && command.byte(after_idx) != 45u8)
+            if before_ok && after_ok {
+                return true
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Agent kind named by a saved pane command; empty for a plain shell/terminal.
+pub fn gx_agent_from_command(command: str) -> str {
+    if command.len == 0u64 {
+        return ""
+    }
+    if gx_agent_has_word(command, "sweet-bolt") { return "sweet-bolt" }
+    if gx_agent_has_word(command, "sweet-pig") { return "sweet-pig" }
+    if gx_agent_has_word(command, "sweet-go") { return "sweet-go" }
+    if gx_agent_has_word(command, "sweet") { return "sweet" }
+    if gx_agent_has_word(command, "claude") { return "claude" }
+    if gx_agent_has_word(command, "codex") { return "codex" }
+    if gx_agent_has_word(command, "omp") { return "omp" }
+    if gx_agent_has_word(command, "devin") { return "devin" }
+    if gx_agent_has_word(command, "grok") { return "grok" }
+    if gx_agent_has_word(command, "droid") { return "droid" }
+    if gx_agent_has_word(command, "perch") { return "perch" }
+    if gx_agent_has_word(command, "pi") { return "pi" }
+    if gx_agent_has_word(command, "amp") { return "amp" }
+    if gx_agent_has_word(command, "dim") { return "dim" }
+    ""
+}
+
+fn gx_agent_known(kind: str) -> bool {
+    kind == "sweet" || kind == "sweet-pig" || kind == "sweet-go" || kind == "sweet-bolt" || kind == "claude" || kind == "codex" || kind == "omp" || kind == "devin" || kind == "grok" || kind == "droid" || kind == "perch" || kind == "pi" || kind == "amp" || kind == "dim"
+}
+
+priv fn gx_first_pane_agent(c: std.json.Cursor, depth: u64) -> str fails { std.json.Bad } {
+    if depth > 32u64 {
+        return ""
+    }
+    let kind: Option<str> = c.opt_str("type")?
+    let is_split: bool = match kind {
+        .Some(k) => k == "split",
+        .None => false,
+    }
+    if is_split {
+        let first: Option<std.json.Cursor> = c.opt_field("first")?
+        match first {
+            .Some(child) => return gx_first_pane_agent(child, depth + 1u64)?,
+            .None => return "",
+        }
+    }
+    let pane: Option<std.json.Cursor> = c.opt_field("pane")?
+    match pane {
+        .Some(p) => {
+            let sweet_app: bool = p.opt_bool("sweetApp")? ?? false
+            if sweet_app {
+                return "sweet"
+            }
+            let ak: str = p.opt_str("agentKind")? ?? ""
+            let trimmed: str = ak.trim()
+            if trimmed.len > 0u64 && gx_agent_known(trimmed) {
+                return trimmed.clone()
+            }
+            let cmd: str = gx_first_pane_command(c, depth)?
+            let detected: str = gx_agent_from_command(cmd)
+            if detected.len > 0u64 {
+                return detected
+            }
+            ""
+        }
+        .None => "",
+    }
+}
+
 /// One session row: its id, the title the sidebar shows, and the Sweet session
 /// its saved pane command resumes (empty when it names none).
 priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: str, project_dir: str) -> GxSideRow fails { std.json.Bad } {
@@ -169,6 +258,7 @@ priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: st
     let label: str = c.opt_str("label")? ?? ""
     let title: str = label.clone()
     let resume: str = ""
+    let agent: str = ""
     let dir: str = project_dir.clone()
     let root: Option<std.json.Cursor> = c.opt_field("root")?
     match root {
@@ -181,6 +271,7 @@ priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: st
             }
             let command: str = gx_first_pane_command(r, 0u64)?
             resume = gx_resume_from_command(command)
+            agent = gx_first_pane_agent(r, 0u64)?
             let pane_dir: str = gx_first_pane_dir(r, 0u64)?
             if pane_dir.len > 0u64 {
                 dir = pane_dir
@@ -191,7 +282,7 @@ priv fn gx_read_session(c: std.json.Cursor, fallback_title: str, selected_id: st
     if title.len == 0u64 {
         title = fallback_title.clone()
     }
-    GxSideRow { selected: id == selected_id, id: id, title: title, resume: resume, dir: dir }
+    GxSideRow { selected: id == selected_id, id: id, title: title, resume: resume, dir: dir, agent: agent }
 }
 
 /// One project group: its heading and its session rows.
