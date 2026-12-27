@@ -576,7 +576,7 @@ priv fn gx_rpc_msg_id(app: GxRpcApp, i: u64) -> ui.Id {
         id = id.child("pane_card_${app.layout.focused}")
         id = id.child("pane_body_${app.layout.focused}")
     } else {
-        id = id.child("pane_card")
+        id = id.child("pane_shadow_wide").child("pane_shadow_tight").child("pane_card")
     }
     id.child("transcript").child("transcript_scroll").child("msg_${i}")
 }

@@ -774,7 +774,11 @@ priv fn gx_draw_term_leaf(app: GxApp, id: u64, title: str, w_sz: ui.Sizing, h_sz
     let node_ix: u64 = gx_layout_node_index(app.layout, id)
     let hovered_name: bool = app.drag_pane == 0u64 && app.title_hover == id
     let being_dragged: bool = app.drag_pane == id
-    v.col("term_pane_card_${id}", ui.Box { style: card, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
+    let sh_wide: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, focused, 1u32) } else { ui.Style {} })
+    let sh_tight: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, focused, 0u32) } else { ui.Style {} })
+    v.col("term_pane_shw_${id}", ui.Box { style: sh_wide, w: w_sz, h: h_sz, gap: 0.0 }) { mut v =>
+    v.col("term_pane_sht_${id}", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+    v.col("term_pane_card_${id}", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         let pane_path: view str = if node_ix != GX_PANE_NO_NODE { app.layout.nodes[node_ix].cwd } else { "" }
         let btn_hover: u8 = if app.hover_pane == id { app.hover_title_btn } else { 0u8 }
         gx_draw_titlebar(id.to_u32(), title, pane_path, "", c, app.shell.pane_style, hovered_name, being_dragged, btn_hover, mut v)
@@ -794,6 +798,8 @@ priv fn gx_draw_term_leaf(app: GxApp, id: u64, title: str, w_sz: ui.Sizing, h_sz
                 v.rect("term_pane_blur_${id}", ui.Box { style: blur_st, w: .Fill, h: .Fill })
             }
         }
+        }
+    }
     }
 }
 

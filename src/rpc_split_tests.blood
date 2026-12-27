@@ -119,7 +119,7 @@ test "a zoomed split shows only the focused card" {
     scene.invalidate()
     let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
     let split_card: Option<ui.Rect> = gx_split_card_rect(scene, .Row, "pane_card_2")
-    let single_card: Option<ui.Rect> = scene.rect_of(gx_split_key("pane_card"))
+    let single_card: Option<ui.Rect> = scene.rect_of(gx_split_key("pane_shadow_wide").child("pane_shadow_tight").child("pane_card"))
     scene.close()
     // Zoom falls back to the single-card shell: no second card is drawn.
     match split_card {
@@ -139,7 +139,7 @@ test "a single-pane app draws the unchanged single-card shell" {
     let shell: ui.FakeShell = ui.FakeShell {}
     scene.invalidate()
     let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
-    let single_card: Option<ui.Rect> = scene.rect_of(gx_split_key("pane_card"))
+    let single_card: Option<ui.Rect> = scene.rect_of(gx_split_key("pane_shadow_wide").child("pane_shadow_tight").child("pane_card"))
     let second: Option<ui.Rect> = gx_split_card_rect(scene, .Row, "pane_card_2")
     scene.close()
     match single_card {

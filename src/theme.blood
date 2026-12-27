@@ -169,6 +169,15 @@ pub fn gx_glass_pane_style(c: GxColors, focused: bool) -> ui.Style {
     }
 }
 
+/// Multi-layer grey falloff behind a glass surface. Blood skips shadow_* on
+/// glass quads, so the shadow must live on Flat wrappers around the card.
+pub fn gx_glass_shadow_style(c: GxColors, focused: bool, layer: u32) -> ui.Style {
+    if layer == 0u32 {
+        return ui.Style { radius: 16.0, squircle: true, glass: ui.Glass.Flat, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: if c.light { 0.09 } else { 0.28 } }
+    }
+    ui.Style { radius: 16.0, squircle: true, glass: ui.Glass.Flat, shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: if c.light { if focused { 0.15 } else { 0.11 } } else { if focused { 0.38 } else { 0.30 } } }
+}
+
 /// A frosted scrim over an inactive pane's body: the overlay backdrop frost
 /// blurs what is under it, and the faint paper wash keeps the pane quiet
 /// without hiding its shape.

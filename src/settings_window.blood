@@ -813,25 +813,21 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
     let title_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) })
     let tab_sel_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
     let tab_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
-    let tab_bg: ui.StyleId = v.style(ui.Style {
+    let tab_sel: ui.StyleId = v.style(ui.Style {
         bg: .Some(sel_bg),
         radius: 16.0,
-        glass: if liquid { ui.Glass.Pill } else { ui.Glass.Flat },
-        glass_rim: if liquid { .Some(gx_glass_rim(base_c, false)) } else { .None },
-        shadow_blur: 14.0,
-        shadow_dy: 4.0,
-        shadow_alpha: if light { 0.11 } else { 0.38 },
-        pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
+        border_w: 1.0,
+        border: .Some(ui.Color { a: if light { 0.16 } else { 0.10 }, ..text }),
+        glass: ui.Glass.Flat,
     })
-    let tab_plain: ui.StyleId = v.style(ui.Style { radius: 16.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true } })
+    let tab_plain: ui.StyleId = v.style(ui.Style { radius: 16.0 })
+    let tab_sh_wide: ui.StyleId = v.style(ui.Style { radius: 16.0, glass: ui.Glass.Flat, shadow_blur: 14.0, shadow_dy: 6.0, shadow_alpha: if light { 0.16 } else { 0.42 } })
+    let tab_sh_tight: ui.StyleId = v.style(ui.Style { radius: 16.0, glass: ui.Glass.Flat, shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: if light { 0.11 } else { 0.26 } })
+    let tab_sh_none: ui.StyleId = v.style(ui.Style { radius: 16.0, glass: ui.Glass.Flat })
     let config_st: ui.StyleId = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     let hover_hit: GxSettingsPageHit = gx_settings_window_hit(app.hover_x, app.hover_y, app.view_w, app.view_h, app.tab)
     let shov: GxSwHover = gx_sw_hover_from(hover_hit)
-    let tab_hover_bg: ui.StyleId = v.style(ui.Style {
-        bg: .Some(sw_t.tab_hover_bg),
-        radius: 16.0,
-        pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
-    })
+    let tab_hover_bg: ui.StyleId = v.style(ui.Style { bg: .Some(sw_t.tab_hover_bg), radius: 16.0 })
     let config_bg: ui.StyleId = v.style(ui.Style {
         bg: if shov.open_config { .Some(sw_t.tab_hover_bg) } else { .None },
         radius: 8.0,
@@ -846,10 +842,19 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
                         let ti: GxSettingsTab = gx_settings_tab_at(i)
                         let selected: bool = ti == app.tab
                         let tab_hov: bool = !selected && shov.tab == i.to_i64()
-                        let tab_style: ui.StyleId = if selected { tab_bg } else if tab_hov { tab_hover_bg } else { tab_plain }
-                        v.row("sw_tab_${i}", ui.Box { style: tab_style, w: .Fill, h: .Fixed { pt: GX_SET_TAB_H }, align: .Center, gap: 8.0 }) { mut v =>
-                            v.system_symbol("sw_tab_icon_${i}", gx_settings_tab_icon(ti), 15.0, 13.0, ui.FACE_REGULAR, ui.IconTint.Color { color: if selected || tab_hov { text } else { muted } })
-                            v.text("sw_tab_label_${i}", gx_settings_tab_label(ti, lang), if selected || tab_hov { tab_sel_st } else { tab_st })
+                        let tab_style: ui.StyleId = if selected { tab_sel } else if tab_hov { tab_hover_bg } else { tab_plain }
+                        let sh_wide: ui.StyleId = if selected { tab_sh_wide } else { tab_sh_none }
+                        let sh_tight: ui.StyleId = if selected { tab_sh_tight } else { tab_sh_none }
+                        let inner_st: ui.StyleId = v.style(ui.Style { radius: 15.0, border_w: if selected && light { 1.0 } else { 0.0 }, border: if selected && light { .Some(ui.Color.from_rgb(0xffffffffu32, 0.65)) } else { .None }, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true } })
+                        v.col("sw_tab_shw_${i}", ui.Box { style: sh_wide, w: .Fill, h: .Fixed { pt: GX_SET_TAB_H }, gap: 0.0 }) { mut v =>
+                            v.col("sw_tab_sht_${i}", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                                v.row("sw_tab_${i}", ui.Box { style: tab_style, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                                    v.row("sw_tab_in_${i}", ui.Box { style: inner_st, w: .Fill, h: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                        v.system_symbol("sw_tab_icon_${i}", gx_settings_tab_icon(ti), 15.0, 13.0, ui.FACE_REGULAR, ui.IconTint.Color { color: if selected || tab_hov { text } else { muted } })
+                                        v.text("sw_tab_label_${i}", gx_settings_tab_label(ti, lang), if selected || tab_hov { tab_sel_st } else { tab_st })
+                                    }
+                                }
+                            }
                         }
                     }
                 }

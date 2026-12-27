@@ -541,7 +541,9 @@ priv fn gx_draw_side_row<Msg>(
     }
     let box_key: str = "side_row_box_${mark}"
     let key: str = "side_row_${mark}"
+    let row_shadow: ui.StyleId = v.style(if on_glass { ui.Style { radius: 16.0, glass: ui.Glass.Flat, shadow_blur: if pressed { 4.0 } else { 10.0 }, shadow_dy: if pressed { 1.0 } else { 3.0 }, shadow_alpha: if pressed { 0.14 } else if c.light { 0.18 } else { 0.36 } } } else { ui.Style { radius: 16.0, glass: ui.Glass.Flat } })
     v.col(box_key, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_ROW_PITCH }, justify: .Center }) { mut v =>
+        v.col("side_row_shadow_${mark}", ui.Box { style: row_shadow, w: .Fill, h: .Fixed { pt: GX_SIDE_ROW_H }, gap: 0.0 }) { mut v =>
         v.row(key, ui.Box {
             style: st,
             w: .Fill,
@@ -566,6 +568,7 @@ priv fn gx_draw_side_row<Msg>(
             v.text_box(label_key, shown, .Fill, .Fixed { pt: 18.0 }, label)
             // Screen readers get the whole title, including any part the row clips.
             v.describe(0u8, shown)
+        }
         }
     }
 }
@@ -1363,17 +1366,23 @@ pub fn gx_draw_shell<Msg>(
             clip_children: true,
         }
     })
+    let sh_wide: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 1u32) } else { ui.Style {} })
+    let sh_tight: ui.StyleId = v.style(if c.liquid { gx_glass_shadow_style(c, false, 0u32) } else { ui.Style {} })
     v.col("gexix_root", ui.Box { style: root, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
         v.row("gexix_main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             if shell.sidebar_shown {
                 gx_draw_sidebar(shell, c, mut v)
             }
             v.col("canvas", ui.Box { style: pad, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                v.col("pane_card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                    if shell.panes.len() > 0u64 {
-                        gx_draw_titlebar(0u32, shell.panes[0u64].title, shell.panes[0u64].path, shell.panes[0u64].branch, c, shell.pane_style, false, false, btn_hover, mut v)
+                v.col("pane_shadow_wide", ui.Box { style: sh_wide, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                    v.col("pane_shadow_tight", ui.Box { style: sh_tight, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                        v.col("pane_card", ui.Box { style: card, w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                            if shell.panes.len() > 0u64 {
+                                gx_draw_titlebar(0u32, shell.panes[0u64].title, shell.panes[0u64].path, shell.panes[0u64].branch, c, shell.pane_style, false, false, btn_hover, mut v)
+                            }
+                            body(mut v)
+                        }
                     }
-                    body(mut v)
                 }
             }
         }
