@@ -60,7 +60,7 @@ test "Liquid Glass knobs follow appearance and switch off cleanly" {
     assert light.glass_opacity == 1.0
     assert dark.glass_opacity == 1.0
     assert light.tint_rgb == 0xfbf8f2u32
-    assert dark.tint_rgb == 0x18181bu32
+    assert dark.tint_rgb == 0x2d2d2eu32
     // Rex: 0x6d (43%) light over the theme Background, 0xf2 (95%) dark.
     assert light.tint_alpha > 0.40 && light.tint_alpha < 0.45
     assert dark.tint_alpha > 0.9
@@ -97,6 +97,6 @@ test "theme env carries the four GEXI_THEME entries" {
     for pair in dark {
         got_dark.insert(pair.0.clone(), pair.1.clone())
     }
-    assert (got_dark.get("GEXI_THEME_ACCENT") ?? "") == "#61afef"
+    assert (got_dark.get("GEXI_THEME_ACCENT") ?? "") == "#477fef"
     assert (got_dark.get("GEXI_THEME_SUCCESS") ?? "") == "#22c55e"
 }

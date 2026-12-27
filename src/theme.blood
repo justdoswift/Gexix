@@ -57,7 +57,7 @@ pub fn gx_theme_palette(light: bool) -> GxThemePalette {
         }
     }
     GxThemePalette {
-        accent: "#61afef",
+        accent: "#477fef",
         success: "#22c55e",
         warning: "#f59e0b",
         danger: "#f87171",
@@ -73,7 +73,7 @@ pub fn gx_glass_knobs_theme(c: GxColors, enabled: bool) -> ui.GlassKnobs {
 }
 
 priv fn gx_glass_knobs(light: bool, enabled: bool) -> ui.GlassKnobs {
-    gx_glass_knobs_rgb(if light { 0xfbf8f2u32 } else { 0x18181bu32 }, light, enabled)
+    gx_glass_knobs_rgb(if light { 0xfbf8f2u32 } else { 0x2d2d2eu32 }, light, enabled)
 }
 
 priv fn gx_glass_knobs_rgb(tint_rgb: u32, light: bool, enabled: bool) -> ui.GlassKnobs {
@@ -158,7 +158,8 @@ pub fn gx_glass_pane_style(c: GxColors, focused: bool) -> ui.Style {
         squircle: true,
         bg: .Some(gx_glass_paper_tint(c)),
         border_w: 1.0,
-        border: .Some(gx_glass_rim_ink(c, focused)),
+        // Rex dark panel has a visible #3a3e43 hairline; light keeps the glass rim.
+        border: .Some(if c.light { gx_glass_rim_ink(c, focused) } else { c.border }),
         glass: ui.Glass.Surface,
         glass_rim: .Some(gx_glass_rim(c, focused)),
         // Soft falloff under the card edge, as Rex glass reads against the canvas.

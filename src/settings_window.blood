@@ -85,7 +85,7 @@ priv fn gx_sw_theme(light: bool, liquid: bool, theme_name: str) -> GxSwTheme {
         off_hover: tc.hover,
         sel_bg: if light { tc.raised } else { tc.selection },
         tab_hover_bg: tc.hover,
-        side_bg: if liquid { .None } else { .Some(tc.sidebar) },
+        side_bg: .Some(tc.bg),
         form_bg: tc.surface,
     }
 }
@@ -792,7 +792,7 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
         glass: if liquid { ui.Glass.Surface } else { ui.Glass.Flat },
         glass_rim: if liquid { .Some(gx_glass_rim(base_c, true)) } else { .None },
         border_w: if liquid { 1.0 } else { 0.0 },
-        border: if liquid { .Some(gx_glass_rim_ink(base_c, true)) } else { .None },
+        border: if liquid { .Some(if light { gx_glass_rim_ink(base_c, true) } else { base_c.border }) } else { .None },
         pad: ui.Insets { left: GX_SET_FORM_PAD_X, top: GX_SET_FORM_PAD_TOP, right: GX_SET_FORM_PAD_X, bottom: GX_SET_FORM_PAD_BOTTOM, specified: true },
     })
     let title_st: ui.StyleId = v.style(ui.Style { color: .Some(text), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) })
