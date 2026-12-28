@@ -2,6 +2,7 @@
 # Builds Gexix in release mode, wraps it in Gexix.app, signs it with the local
 # Developer ID certificate, notarizes and staples it, and installs it to /Applications.
 #   scripts/package-macos.sh            build, sign, install, publish release
+#   scripts/package-macos.sh --skip-install  build, sign, publish release without local install
 #   scripts/package-macos.sh --no-install   build and sign only
 #   scripts/package-macos.sh --no-upload    build, sign, install without release upload
 set -euo pipefail
@@ -11,6 +12,7 @@ SKIP_INSTALL=0
 SKIP_UPLOAD=0
 for arg in "$@"; do
     case "$arg" in
+        --skip-install) SKIP_INSTALL=1 ;;
         --no-install) SKIP_INSTALL=1; SKIP_UPLOAD=1 ;;
         --no-upload) SKIP_UPLOAD=1 ;;
     esac

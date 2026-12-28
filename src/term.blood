@@ -2453,10 +2453,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                         .GroupPlus { index } => {
                             if index < app.shell.groups.len() {
                                 let dir_i: str = app.shell.groups[index].dir.clone()
+                                let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                                let _ = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title, "sweet-blood")
                                 app.new_session_cwd = if dir_i.len() > 0u64 { dir_i } else { app.cwd.clone() }
                                 restart_wanted = true
                                 restart_id = ""
-                                clear_selection = true
+                                clear_selection = false
                                 scene.invalidate()
                             }
                         }
@@ -2505,7 +2507,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 gx_add_custom_project(picked_dir)
                                 let title: str = gx_text(app.shell.lang, "New session", "新会话")
                                 let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
-                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone() })
+                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone(), agent: "sweet-blood" })
                                 app.shell.groups.push(GxSideGroup { title: gx_base_name(picked_dir), dir: picked_dir.clone(), rows: rows })
                                 let gi: u64 = app.shell.groups.len() - 1u64
                                 let _ = gx_shell_select(mut app.shell, gi, 0u64)

@@ -67,8 +67,8 @@ pub const GX_SIDE_INDENT: f32 = 28.0
 pub const GX_SIDE_GROUP_SPACING: f32 = 8.0
 /// Footer: a hairline over a 22 pt icon row with 8 pt under it.
 pub const GX_SIDE_FOOTER_H: f32 = 22.0
-/// Width of the text "check updates" button at the left of the footer.
-pub const GX_SIDE_UPDATE_W: f32 = 78.0
+/// Width of the icon-only check-updates button at the left of the footer.
+pub const GX_SIDE_UPDATE_W: f32 = GX_SIDE_BTN_W
 pub const GX_SIDE_FOOTER_BOTTOM: f32 = 8.0
 /// Menu panel padding and row height.
 pub const GX_SIDE_MENU_PAD: f32 = 4.0
@@ -485,8 +485,9 @@ priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, c: GxColors, color: ui.Co
     }
 }
 
-/// Draws the footer's text check-updates button with its icon.
+/// Draws the footer's icon-only check-updates button (no visible text label).
 priv fn gx_draw_side_update_button<Msg>(c: GxColors, hovered: bool, pressed: bool, lang: GxLang, mut v: ui.View<Msg>) {
+    let _ = lang
     let lit: bool = hovered || pressed
     let glass_on: bool = c.liquid && lit
     let st: ui.StyleId = v.style(ui.Style {
@@ -502,20 +503,14 @@ priv fn gx_draw_side_update_button<Msg>(c: GxColors, hovered: bool, pressed: boo
         scale: if pressed { 0.94 } else { 1.0 },
     })
     let ink: ui.Color = if lit { c.text } else { c.muted }
-    let label_st: ui.StyleId = v.style(ui.Style {
-        color: .Some(ink),
-        font: ui.Font.sized(11.0, ui.FACE_MEDIUM),
-    })
     v.row("sidebar_update_btn", ui.Box {
         style: st,
         w: .Fixed { pt: GX_SIDE_UPDATE_W },
         h: .Fixed { pt: GX_SIDE_BTN_H },
         align: .Center,
         justify: .Center,
-        gap: 4.0,
     }) { mut v =>
         v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
-        v.text("sidebar_update_label", gx_text(lang, "Updates", "检查更新"), label_st)
     }
 }
 
@@ -885,6 +880,50 @@ pub fn gx_shell_select(mut shell: GxShell, group: u64, row: u64) -> str {
     }
     gx_shell_sync_pane_title(mut shell)
     shell.groups[group].rows[row].id.clone()
+}
+
+/// Appends a fresh session row to `group`, unfolds and selects it.
+pub fn gx_shell_add_session_row(mut shell: GxShell, group: u64, dir: str, title: str, agent: str) -> u64 {
+    if group >= shell.groups.len() {
+        return 0u64
+    }
+    let row: GxSideRow = GxSideRow { selected: false, id: "", title: title.clone(), resume: "", dir: dir.clone(), agent: agent.clone() }
+    shell.groups[group].rows.push(row)
+    shell.groups[group].collapsed = false
+    let row_i: u64 = shell.groups[group].rows.len() - 1u64
+    let _ = gx_shell_select(mut shell, group, row_i)
+    row_i
+}
+
+/// Index of the group containing the selected row, or -1 when none is selected.
+pub fn gx_shell_selected_group(shell: GxShell) -> i64 {
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            if shell.groups[gi].rows[ri].selected {
+                return gi.to_i64()
+            }
+        }
+    }
+    -1i64
+}
+
+/// Writes a newly assigned Sweet session id onto the selected placeholder row.
+pub fn gx_shell_bind_selected_session(mut shell: GxShell, sid: str) -> bool {
+    if sid.len() == 0u64 {
+        return false
+    }
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            if shell.groups[gi].rows[ri].selected && shell.groups[gi].rows[ri].id.len() == 0u64 {
+                shell.groups[gi].rows[ri].id = sid.clone()
+                shell.groups[gi].rows[ri].resume = sid.clone()
+                return true
+            }
+        }
+    }
+    false
 }
 
 /// Selects the sidebar row whose session id is `id`, returning the title it

@@ -127,6 +127,26 @@ test "selecting a row moves the highlight and updates the title bar" {
     assert shell.panes[0u64].title == "New session"
 }
 
+test "new session adds and selects a row, then binds the backend id" {
+    let shell: GxShell = GxShell {}
+    let g0: GxSideGroup = GxSideGroup { title: "one", dir: "/tmp/one", collapsed: true }
+    g0.rows.push(GxSideRow { selected: true, id: "s-1", title: "first", resume: "s-1" })
+    shell.groups.push(g0)
+    let row_i: u64 = gx_shell_add_session_row(mut shell, 0u64, "/tmp/one", "New session", "sweet-blood")
+    assert row_i == 1u64
+    assert shell.groups[0u64].rows.len() == 2u64
+    assert !shell.groups[0u64].collapsed
+    assert !shell.groups[0u64].rows[0u64].selected
+    assert shell.groups[0u64].rows[1u64].selected
+    assert shell.groups[0u64].rows[1u64].title == "New session"
+    assert shell.panes[0u64].title == "New session"
+    assert gx_shell_selected_group(shell) == 0i64
+    assert gx_shell_bind_selected_session(mut shell, "s-new")
+    assert shell.groups[0u64].rows[1u64].id == "s-new"
+    assert shell.groups[0u64].rows[1u64].resume == "s-new"
+    assert !gx_shell_bind_selected_session(mut shell, "s-other")
+}
+
 test "a remembered session is reselected by id" {
     let shell: GxShell = GxShell {}
     let g0: GxSideGroup = GxSideGroup { title: "one" }

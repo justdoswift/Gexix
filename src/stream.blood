@@ -67,6 +67,8 @@ pub struct GxTranscript {
     pub checklist: Vec<GxCheckItem> = Vec.new<GxCheckItem>(),
     /// Backend session id reported by a get_state response ("" until then).
     pub session_id: str = "",
+    /// Set after a new_session response so the window asks get_state for the new id.
+    pub session_refresh: bool = false,
     /// Incremented on every applied event, so callers can detect changes even
     /// when trimming keeps the message count constant.
     pub rev: u64 = 0u64,
@@ -381,6 +383,11 @@ pub fn gx_apply_event(mut t: GxTranscript, line: str, open_ix: u64) -> u64 fails
                     }
                 }
                 .None => {},
+            }
+        } else if cmd == "new_session" {
+            let ok: bool = ev.opt_bool("success")? ?? false
+            if ok {
+                t.session_refresh = true
             }
         }
     } else if kind == "agent_end" || kind == "turn_end" {

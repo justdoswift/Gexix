@@ -255,6 +255,7 @@ priv fn gx_slot_open(id: u64, program: str, args: Vec<str>, cwd: str) -> (GxRpcS
 priv fn gx_rpc_sync_sessions(mut app: GxRpcApp) {
     if app.transcript.session_id.len() > 0u64 {
         let _ = gx_layout_set_session_id(mut app.layout, app.layout.focused, app.transcript.session_id)
+        let _ = gx_shell_bind_selected_session(mut app.shell, app.transcript.session_id)
     }
     for j in 0..app.behind.len() {
         let id: u64 = app.behind[j].id
@@ -864,6 +865,7 @@ priv fn gx_rpc_switch_to(
     app.transcript.tools.clear()
     app.transcript.checklist.clear()
     app.transcript.session_id = ""
+    app.transcript.session_refresh = false
     app.transcript.rev += 1u64
     app.composer.clear()
     gx_load_history(mut app.transcript, spec.resume)
@@ -1564,12 +1566,16 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             dirty = true
                         }
                         .GroupPlus { index } => {
-                            gx_shell_clear_selection(mut app.shell)
-                            gx_rpc_remember(mut app, "")
                             app.show_settings = false
                             let dir_i: str = if index < app.shell.groups.len() && app.shell.groups[index].dir.len() > 0u64 { app.shell.groups[index].dir.clone() } else { gx_rpc_active_dir(app, opts) }
                             let title: str = gx_text(app.shell.lang, "New session", "新会话")
                             let status: str = gx_text(app.shell.lang, "new session", "新会话")
+                            if index < app.shell.groups.len() {
+                                let _ = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title.clone(), "sweet-blood")
+                            } else {
+                                gx_shell_clear_selection(mut app.shell)
+                            }
+                            gx_rpc_remember(mut app, "")
                             let (slots_next_g, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: dir_i, title: title, status: status })
                             slots = slots_next_g
                             let _ = switched
@@ -1625,7 +1631,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let title: str = gx_text(app.shell.lang, "New session", "新会话")
                                 let status: str = gx_text(app.shell.lang, "new session", "新会话")
                                 let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
-                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone() })
+                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone(), agent: "sweet-blood" })
                                 app.shell.groups.push(GxSideGroup { title: gx_base_name(picked_dir), dir: picked_dir.clone(), rows: rows })
                                 let gi: u64 = app.shell.groups.len() - 1u64
                                 let _ = gx_shell_select(mut app.shell, gi, 0u64)
@@ -2502,6 +2508,32 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 app.transcript.tools.clear()
                                 app.transcript.checklist.clear()
                                 app.show_settings = false
+                                let dir_i: str = gx_rpc_active_dir(app, opts)
+                                let title: str = gx_text(app.shell.lang, "New session", "新会话")
+                                let group_i: i64 = gx_shell_selected_group(app.shell)
+                                if group_i < 0i64 {
+                                    for gi in 0..app.shell.groups.len() {
+                                        if app.shell.groups[gi].dir == dir_i {
+                                            group_i = gi.to_i64()
+                                            break
+                                        }
+                                    }
+                                }
+                                if group_i < 0i64 && app.shell.groups.len() > 0u64 {
+                                    group_i = 0i64
+                                }
+                                if group_i >= 0i64 {
+                                    let _ = gx_shell_add_session_row(mut app.shell, group_i.to_u64(), dir_i.clone(), title.clone(), "sweet-blood")
+                                } else {
+                                    let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
+                                    rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: dir_i.clone(), agent: "sweet-blood" })
+                                    app.shell.groups.push(GxSideGroup { title: gx_base_name(dir_i), dir: dir_i.clone(), rows: rows })
+                                    let gi: u64 = app.shell.groups.len() - 1u64
+                                    let _ = gx_shell_select(mut app.shell, gi, 0u64)
+                                }
+                                gx_rpc_remember(mut app, "")
+                                app.transcript.session_id = ""
+                                app.transcript.session_refresh = false
                                 let (slots_next, sent_ok) = gx_slots_send(move slots, app.layout.focused, gx_command_line(.NewSession), mut app)
                                 slots = slots_next
                                 if sent_ok {
@@ -2549,6 +2581,12 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         let (slots_next, polled_changed, any_open) = gx_slots_poll(move slots, mut app)
         slots = slots_next
         gx_rpc_sync_sessions(mut app)
+        if app.transcript.session_refresh {
+            app.transcript.session_refresh = false
+            let (slots_next_state, state_sent) = gx_slots_send(move slots, app.layout.focused, "{\"type\":\"get_state\",\"id\":\"state\"}", mut app)
+            slots = slots_next_state
+            let _ = state_sent
+        }
         if polled_changed {
             dirty = true
             saw_output = true
