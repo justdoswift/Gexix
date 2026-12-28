@@ -972,6 +972,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     // Read the motion switch before the settings move into the app.
     let animations: bool = settings.animations
     let shell: GxShell = gx_sidebar_for(opts)
+    shell.app_version = gx_app_version()
+    shell.bolt_version = gx_bolt_info().version
     shell.win_h = win_h
     if !headless {
         let sweet_id: ui.ImageId = gx_sweet_logo_upload(mut sh)

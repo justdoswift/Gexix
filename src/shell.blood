@@ -67,6 +67,8 @@ pub const GX_SIDE_INDENT: f32 = 28.0
 pub const GX_SIDE_GROUP_SPACING: f32 = 8.0
 /// Footer: a hairline over a 22 pt icon row with 8 pt under it.
 pub const GX_SIDE_FOOTER_H: f32 = 22.0
+/// Width of the text "check updates" button at the left of the footer.
+pub const GX_SIDE_UPDATE_W: f32 = 78.0
 pub const GX_SIDE_FOOTER_BOTTOM: f32 = 8.0
 /// Menu panel padding and row height.
 pub const GX_SIDE_MENU_PAD: f32 = 4.0
@@ -128,6 +130,10 @@ pub struct GxShell {
     pub lang: GxLang = .Zh
     /// Pane density: how tall the title bar sits.
     pub pane_style: GxPaneStyle = .Comfortable
+    /// Running Gexix bundle version, shown in the sidebar footer.
+    pub app_version: str = ""
+    /// Installed sweet-blood runtime version, shown in parentheses.
+    pub bolt_version: str = ""
     /// Last pointer position in window points (-1 = no pointer yet).
     pub hover_x: f32 = -1.0,
     pub hover_y: f32 = -1.0,
@@ -227,7 +233,7 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
         let footer_top: f32 = win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
         if y >= footer_top && y < footer_top + GX_SIDE_FOOTER_H {
             let update_left: f32 = GX_SIDE_PAD_R
-            if x >= update_left && x < update_left + GX_SIDE_BTN_W {
+            if x >= update_left && x < update_left + GX_SIDE_UPDATE_W {
                 return .CheckUpdates
             }
             let gear_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
@@ -476,6 +482,40 @@ priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, c: GxColors, color: ui.Co
         let icon_key: str = "sidebar_icon_glyph_${mark}"
         let ink: ui.Color = if lit { c.text } else { color }
         v.system_symbol(icon_key, symbol, 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+    }
+}
+
+/// Draws the footer's text check-updates button with its icon.
+priv fn gx_draw_side_update_button<Msg>(c: GxColors, hovered: bool, pressed: bool, lang: GxLang, mut v: ui.View<Msg>) {
+    let lit: bool = hovered || pressed
+    let glass_on: bool = c.liquid && lit
+    let st: ui.StyleId = v.style(ui.Style {
+        bg: if pressed { .Some(c.hover) } else if lit { .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.hover }) } else { .None },
+        radius: 11.0,
+        border_w: if glass_on { 1.0 } else { 0.0 },
+        border: if glass_on { .Some(gx_glass_rim_ink(c, false)) } else { .None },
+        glass: if glass_on { ui.Glass.Pill } else { ui.Glass.Flat },
+        glass_rim: if glass_on { .Some(gx_glass_rim(c, false)) } else { .None },
+        shadow_blur: if glass_on { 6.0 } else { 0.0 },
+        shadow_dy: if glass_on { 1.0 } else { 0.0 },
+        shadow_alpha: if glass_on { 0.07 } else { 0.0 },
+        scale: if pressed { 0.94 } else { 1.0 },
+    })
+    let ink: ui.Color = if lit { c.text } else { c.muted }
+    let label_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(ink),
+        font: ui.Font.sized(11.0, ui.FACE_MEDIUM),
+    })
+    v.row("sidebar_update_btn", ui.Box {
+        style: st,
+        w: .Fixed { pt: GX_SIDE_UPDATE_W },
+        h: .Fixed { pt: GX_SIDE_BTN_H },
+        align: .Center,
+        justify: .Center,
+        gap: 4.0,
+    }) { mut v =>
+        v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+        v.text("sidebar_update_label", gx_text(lang, "Updates", "检查更新"), label_st)
     }
 }
 
@@ -799,6 +839,10 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
         }
         // Footer: a hairline over stats on the left and settings on the right.
         v.rect("sidebar_footer_divider", ui.Box { style: divider, w: .Fill, h: .Fixed { pt: 1.0 } })
+        let version_st: ui.StyleId = v.style(ui.Style {
+            color: .Some(c.muted),
+            font: ui.Font.sized(10.0, ui.FACE_REGULAR),
+        })
         v.row("sidebar_footer", ui.Box {
             w: .Fill,
             h: .Fixed { pt: GX_SIDE_FOOTER_H },
@@ -806,7 +850,18 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
             justify: .SpaceBetween,
             pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
         }) { mut v =>
-            gx_draw_side_icon(13u32, "arrow.clockwise", c, c.muted, gx_side_hovered(hover_hit, 13u32), gx_side_pressed(press_hit, 13u32), mut v)
+            v.row("sidebar_footer_left", ui.Box {
+                w: .Hug,
+                h: .Fixed { pt: GX_SIDE_FOOTER_H },
+                align: .Center,
+                gap: 6.0,
+            }) { mut v =>
+                gx_draw_side_update_button(c, gx_side_hovered(hover_hit, 13u32), gx_side_pressed(press_hit, 13u32), shell.lang, mut v)
+                let version: str = gx_version_label(shell.app_version, shell.bolt_version)
+                if version.len() > 0u64 {
+                    v.text("sidebar_version", version, version_st)
+                }
+            }
             v.spacer("sidebar_footer_spacer", .Fill, .Fixed { pt: 1.0 })
             gx_draw_side_icon(12u32, "gearshape", c, c.muted, gx_side_hovered(hover_hit, 12u32), gx_side_pressed(press_hit, 12u32), mut v)
         }
@@ -1554,7 +1609,7 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
         }
         .CheckUpdates => {
             let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
-            .Some(ui.Rect { x: GX_SIDE_PAD_R, y: footer_top, w: GX_SIDE_BTN_W, h: GX_SIDE_FOOTER_H })
+            .Some(ui.Rect { x: GX_SIDE_PAD_R, y: footer_top, w: GX_SIDE_UPDATE_W, h: GX_SIDE_FOOTER_H })
         }
         .GroupPlus { index } => gx_sidebar_group_row_rect(shell, index),
         .GroupMenu { index } => gx_sidebar_group_row_rect(shell, index),

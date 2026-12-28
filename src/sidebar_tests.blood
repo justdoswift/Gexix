@@ -42,6 +42,7 @@ test "footer has update on the left and settings on the right" {
     let left_x: f32 = GX_SIDE_PAD_R + GX_SIDE_BTN_W * 0.5
     let gear_x: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W * 0.5
     assert gx_sidebar_hit(left_x, footer_y, win_h, shell) is GxSideHit.CheckUpdates
+    assert gx_sidebar_hit(GX_SIDE_PAD_R + GX_SIDE_UPDATE_W - 1.0, footer_y, win_h, shell) is GxSideHit.CheckUpdates
     assert gx_sidebar_hit(gear_x, footer_y, win_h, shell) is GxSideHit.Settings
     // The empty middle of the footer is a miss, and so is the list above it.
     assert gx_sidebar_hit(120.0, footer_y, win_h, shell) is GxSideHit.None

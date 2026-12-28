@@ -1470,6 +1470,8 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
 
     let shell: GxShell = gx_sidebar_for(opts)
+    shell.app_version = gx_app_version()
+    shell.bolt_version = gx_bolt_info().version
     shell.win_h = win_h
     let sweet_id: ui.ImageId = gx_sweet_logo_upload(mut sh)
     shell.sweet_icon = if sweet_id.is_none() { .None } else { .Some(sweet_id) }
@@ -3078,6 +3080,8 @@ pub fn run_shot(opts: GxOptions, font_size_pt: f32, path: str) -> u8
     }
 
     let shell: GxShell = gx_sidebar_for(opts)
+    shell.app_version = gx_app_version()
+    shell.bolt_version = gx_bolt_info().version
     shell.sidebar_shown = !settings.sidebar_collapsed
     shell.lang = gx_lang_for(settings.locale)
     let animations: bool = settings.animations

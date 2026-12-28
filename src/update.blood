@@ -29,6 +29,18 @@ priv fn gx_version_segment(parts: Vec<str>, i: u64) -> u64 {
     n
 }
 
+/// Formats the Gexix version and the sweet-blood runtime version as "app(bolt)".
+pub fn gx_version_label(app_version: str, bolt_version: str) -> str {
+    let a: str = gx_trim_version(app_version)
+    let b: str = gx_trim_version(bolt_version)
+    if a.len() == 0u64 && b.len() == 0u64 {
+        return ""
+    }
+    let shown_a: str = if a.len() > 0u64 { a } else { "—" }
+    let shown_b: str = if b.len() > 0u64 { b } else { "—" }
+    "${shown_a}(${shown_b})"
+}
+
 /// Whether `latest` is a strictly newer dotted version than `current`.
 pub fn gx_version_newer(latest: str, current: str) -> bool {
     let a: Vec<str> = gx_trim_version(latest).split(".")
