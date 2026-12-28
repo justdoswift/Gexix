@@ -2,7 +2,7 @@
 /// the matching notarized release zip, then swaps the app bundle and relaunches.
 namespace gexix
 
-pub const GX_UPDATE_VERSION_URL: str = "https://raw.githubusercontent.com/justdoswift/Gexix/main/VERSION"
+pub const GX_UPDATE_VERSION_URL: str = "https://github.com/justdoswift/Gexix/raw/refs/heads/main/VERSION"
 
 /// Trims a version string and drops a leading "v".
 pub fn gx_trim_version(raw: str) -> str {
