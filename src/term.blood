@@ -7,7 +7,7 @@ priv const gx_SHOT_SETTLE_NS: u64 = 900_000_000u64
 priv const gx_IME_BUF_CAP: u64 = 1024u64
 
 pub struct GxOptions {
-    pub program: str = "sweet-blood"
+    pub program: str = "sweet-bolt"
     pub args: Vec<str> = Vec.new<str>()
     pub cwd: str = ""
     pub title: str = "Gexix"
@@ -39,7 +39,7 @@ pub fn parse_args(words: Vec<str>) -> (GxOptions, Option<str>) {
         let w: str = words.get(i) ?? ""
         let has_next: bool = i + 1u64 < words.len()
         if w == "--sweet" && has_next {
-            opts.program = words.get(i + 1u64) ?? "sweet-blood"
+            opts.program = words.get(i + 1u64) ?? "sweet-bolt"
             i += 2u64
         } else if w == "--dir" && has_next {
             opts.cwd = words.get(i + 1u64) ?? ""
@@ -119,7 +119,7 @@ struct GxApp {
     /// Appearance used to theme the window, pane and spawned Sweet.
     light: bool = false,
     /// How to relaunch Sweet when the sidebar picks another session.
-    program: str = "sweet-blood",
+    program: str = "sweet-bolt",
     cwd: str = "",
     base_args: Vec<str> = Vec.new<str>(),
     session_id: str = "",
@@ -457,15 +457,15 @@ pub fn gx_session_args_checked(base: Vec<str>, id: str) -> Vec<str> needs { std.
     gx_session_args(base, id)
 }
 
-/// Absolute fallbacks for the default `sweet-blood` program. A GUI launch (Finder/Dock)
+/// Absolute fallbacks for the default `sweet-bolt` program. A GUI launch (Finder/Dock)
 /// inherits a minimal PATH without `~/.local/bin`, so a bare name would not resolve.
 pub fn gx_sweet_candidates(home: str) -> Vec<str> {
     let out: Vec<str> = Vec.new<str>()
     if home.len() == 0u64 {
         return out
     }
-    out.push("${home}/.local/bin/sweet-blood")
-    out.push("${home}/.local/share/sweet-blood/bin/sweet-blood")
+    out.push("${home}/.local/bin/sweet-bolt")
+    out.push("${home}/.local/share/sweet-bolt/bin/sweet-bolt")
     out
 }
 
@@ -487,9 +487,9 @@ pub fn gx_term_pane_h_for(win_h: f32, style: GxPaneStyle) -> f32 {
 }
 
 /// Resolves `program` for `home`: explicit programs pass through, while the bare
-/// default `sweet-blood` falls back to its per-user install locations when they exist.
+/// default `sweet-bolt` falls back to its per-user install locations when they exist.
 pub fn gx_resolve_program_in(program: str, home: str) -> str needs { std.sys.Fs } {
-    if program != "sweet-blood" {
+    if program != "sweet-bolt" {
         return program.clone()
     }
     let candidates: Vec<str> = gx_sweet_candidates(home)
@@ -521,6 +521,7 @@ pub fn gx_child_path(home: str, current: str) -> str needs { std.sys.Fs } {
     dirs.push("/sbin")
     if home.len() > 0u64 {
         dirs.push("${home}/.local/bin")
+        dirs.push("${home}/.local/share/sweet-bolt/bin")
         dirs.push("${home}/.local/share/sweet-blood/bin")
         let nvm: str = "${home}/.nvm/versions/node"
         let listed: Vec<std.sys.DirEntry> = try {
@@ -576,7 +577,11 @@ priv fn gx_spawn_session(
     env.push(("PATH", gx_child_path(home, cur_path)))
     let sessions: str = gx_sessions_root_in(home)
     if sessions.len() > 0u64 {
-        env.push(("PI_BLOOD_SESSION_DIR", sessions))
+        if program.contains("sweet-bolt") || program.contains("pi-bolt") {
+            env.push(("PI_CODING_AGENT_SESSION_DIR", sessions))
+        } else {
+            env.push(("PI_BLOOD_SESSION_DIR", sessions))
+        }
     }
     let safe_cwd: str = if gx_cwd_valid(cwd) { cwd.clone() } else { gx_home_cwd() }
     let resolved: str = gx_resolve_program(program)
@@ -949,7 +954,22 @@ priv fn gx_dispatch(
             }
             .TitleChanged(raw) => { let _ = sh.set_title(raw) }
             .RequestPaste => {
-                if gx_clipboard_has_image() {
+                // Text and files win over an image representation: spreadsheets
+                // and Finder put both on the pasteboard, and pasting their text
+                // must not turn into an empty image paste.
+                let clip: str = ""
+                match sh.clipboard_read() {
+                    .Some(t) => { if t.len() > 0u64 { clip = t } },
+                    .None => {}
+                }
+                if clip.len() == 0u64 {
+                    clip = gx_clipboard_paths_text()
+                }
+                if clip.len() > 0u64 {
+                    let follow: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+                    app.pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
+                    gx_dispatch(sh, mut tr, mut app, mut follow, now_ns)
+                } else if gx_clipboard_has_image() {
                     // An empty bracketed paste tells Sweet the clipboard holds
                     // an image; Sweet then reads the pasteboard itself.
                     let empty: std.bytes.Bytes = std.bytes.Bytes.with_capacity(12u64)
@@ -960,20 +980,6 @@ priv fn gx_dispatch(
                     empty.push_byte('[')
                     empty.push_str("201~")
                     gx_send(mut tr, empty.view_of())
-                } else {
-                    let clip: str = ""
-                    match sh.clipboard_read() {
-                        .Some(t) => { if t.len() > 0u64 { clip = t } },
-                        .None => {}
-                    }
-                    if clip.len() == 0u64 {
-                        clip = gx_clipboard_paths_text()
-                    }
-                    if clip.len() > 0u64 {
-                        let follow: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
-                        app.pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
-                        gx_dispatch(sh, mut tr, mut app, mut follow, now_ns)
-                    }
                 }
             }
             .OpenLink(_) | .CwdChanged(_) | .OscExt(_) | .TmuxControl(_) => {}
@@ -1200,6 +1206,24 @@ priv fn gx_term_slots_open(
     }
 }
 
+/// Whether a pane's published screen shows Sweet's turn-loading spinner:
+/// a row whose trimmed text is one of the loading glyphs `▫▪■`.
+priv fn gx_pane_working(pane: ui.terminal.PaneState) -> bool {
+    let rows: Vec<vt.RowSnapshot> = pane.snap.rows
+    for r in 0..rows.len() {
+        let row: vt.RowSnapshot = rows[r]
+        let txt: str = ""
+        for run in row.runs {
+            txt.push(run.text)
+        }
+        let t: str = txt.trim()
+        if t == "▫" || t == "▪" || t == "■" {
+            return true
+        }
+    }
+    false
+}
+
 /// Feeds bytes the session of pane `id` wrote into that pane's terminal state.
 priv fn gx_term_feed_pane(mut app: GxApp, id: u64, bytes: [u8], now_ns: u64) {
     let acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
@@ -1390,7 +1414,29 @@ priv fn gx_term_dispatch_slots(
             }
             .TitleChanged(raw) => { let _ = sh.set_title(raw) }
             .RequestPaste => {
-                if gx_clipboard_has_image() {
+                // Text and files win over an image representation: spreadsheets
+                // and Finder put both on the pasteboard, and pasting their text
+                // must not turn into an empty image paste.
+                let clip: str = ""
+                match sh.clipboard_read() {
+                    .Some(t) => { if t.len() > 0u64 { clip = t } },
+                    .None => {}
+                }
+                if clip.len() == 0u64 {
+                    clip = gx_clipboard_paths_text()
+                }
+                if clip.len() > 0u64 {
+                    let follow: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
+                    if pane_id == app.layout.focused {
+                        app.pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
+                    } else {
+                        let j: u64 = gx_term_behind_index(app, pane_id)
+                        if j < app.behind.len() {
+                            app.behind[j].pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
+                        }
+                    }
+                    slots = gx_term_dispatch_slots(sh, move slots, pane_id, mut app, mut follow, now_ns)
+                } else if gx_clipboard_has_image() {
                     // An empty bracketed paste tells Sweet the clipboard holds
                     // an image; Sweet then reads the pasteboard itself.
                     let empty: std.bytes.Bytes = std.bytes.Bytes.with_capacity(12u64)
@@ -1403,27 +1449,6 @@ priv fn gx_term_dispatch_slots(
                     let follow: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
                     follow.push(ui.terminal.PaneAction.SendBytes(move empty))
                     slots = gx_term_dispatch_slots(sh, move slots, pane_id, mut app, mut follow, now_ns)
-                } else {
-                    let clip: str = ""
-                    match sh.clipboard_read() {
-                        .Some(t) => { if t.len() > 0u64 { clip = t } },
-                        .None => {}
-                    }
-                    if clip.len() == 0u64 {
-                        clip = gx_clipboard_paths_text()
-                    }
-                    if clip.len() > 0u64 {
-                        let follow: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
-                        if pane_id == app.layout.focused {
-                            app.pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
-                        } else {
-                            let j: u64 = gx_term_behind_index(app, pane_id)
-                            if j < app.behind.len() {
-                                app.behind[j].pane.handle_input(ui.terminal.PaneInput.Paste(clip), now_ns, mut follow)
-                            }
-                        }
-                        slots = gx_term_dispatch_slots(sh, move slots, pane_id, mut app, mut follow, now_ns)
-                    }
                 }
             }
             .OpenLink(_) | .CwdChanged(_) | .OscExt(_) | .TmuxControl(_) => {}
@@ -1573,7 +1598,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     needs { pty.PtySys, std.os.Libc, ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, GxResLibc }
 {
     let settings: GxSettings = gx_load_settings(gx_settings_path())
-    if opts.program == "sweet-blood" {
+    if opts.program == "sweet-bolt" {
         gx_bolt_sync_harness()
         gx_bolt_maybe_start_prebuild()
     }
@@ -2626,7 +2651,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             if index < app.shell.groups.len() {
                                 let dir_i: str = app.shell.groups[index].dir.clone()
                                 let title: str = gx_text(app.shell.lang, "New session", "新会话")
-                                let row_i: u64 = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title, "sweet-blood")
+                                let row_i: u64 = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title, "sweet-bolt")
                                 let key: str = gx_term_new_session_key(mut app)
                                 if row_i < app.shell.groups[index].rows.len() {
                                     app.shell.groups[index].rows[row_i].id = key.clone()
@@ -2698,7 +2723,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 gx_add_custom_project(picked_dir)
                                 let title: str = gx_text(app.shell.lang, "New session", "新会话")
                                 let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
-                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone(), agent: "sweet-blood" })
+                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone(), agent: "sweet-bolt" })
                                 app.shell.groups.push(GxSideGroup { title: gx_base_name(picked_dir), dir: picked_dir.clone(), rows: rows })
                                 let gi: u64 = app.shell.groups.len() - 1u64
                                 let _ = gx_shell_select(mut app.shell, gi, 0u64)
@@ -3255,6 +3280,23 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             slots = gx_term_dispatch_slots(sh, move slots, bid, mut app, mut bacts, now_ns)
         }
 
+        // Sidebar spinner: a session whose Sweet TUI shows the turn-loading
+        // glyph (▫▪■) on a row of its own is working, like Gexi's sidebar.
+        let work_before: bool = gx_shell_any_working(app.shell)
+        gx_shell_clear_working(mut app.shell)
+        if gx_pane_working(app.pane) {
+            let fk: str = app.session_id.clone()
+            gx_shell_mark_working(mut app.shell, fk, true)
+        }
+        for k in 0..app.parked.len() {
+            if gx_pane_working(app.parked[k].pane) {
+                let pk: str = app.parked[k].key.clone()
+                gx_shell_mark_working(mut app.shell, pk, true)
+            }
+        }
+        if gx_shell_any_working(app.shell) != work_before {
+            scene.invalidate()
+        }
         let want: bool = scene.wants_frame_now() || app.pane.dirty || app.pane.has_pending_snapshot()
         let bn2: u64 = app.behind.len()
         for j in 0..bn2 {

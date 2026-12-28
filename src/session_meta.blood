@@ -194,6 +194,7 @@ pub fn gx_side_row_owned(r: GxSideRow) -> GxSideRow {
         resume: r.resume.clone(),
         dir: r.dir.clone(),
         agent: r.agent.clone(),
+        working: r.working,
     }
 }
 

@@ -266,6 +266,26 @@ priv fn gx_rpc_sync_sessions(mut app: GxRpcApp) {
     }
 }
 
+/// Marks the sidebar row of every session with an open turn as working, so
+/// its mark slot shows a spinner while the agent runs.
+priv fn gx_rpc_sync_working(mut app: GxRpcApp, slots: Vec<GxRpcSlot>) {
+    gx_shell_clear_working(mut app.shell)
+    for i in 0..slots.len() {
+        if slots[i].open_ix != NO_INDEX {
+            let id: u64 = slots[i].id
+            let key: str = if id == app.layout.focused {
+                gx_rpc_current_key(app)
+            } else {
+                let j: u64 = gx_behind_index(app, id)
+                if j < app.behind.len() { app.behind[j].transcript.session_id.clone() } else { "" }
+            }
+            if key.len() > 0u64 {
+                gx_shell_mark_working(mut app.shell, key, true)
+            }
+        }
+    }
+}
+
 /// Sends one line on the slot's channel. Returns the slot and whether it went out.
 priv fn gx_slot_send(move s: GxRpcSlot, line: str, mut app: GxRpcApp) -> (GxRpcSlot, bool) {
     let ix: u64 = s.open_ix
@@ -2607,6 +2627,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         let (slots_next, polled_changed, any_open) = gx_slots_poll(move slots, mut app)
         slots = slots_next
         gx_rpc_sync_sessions(mut app)
+        gx_rpc_sync_working(mut app, slots)
         if app.transcript.session_refresh {
             app.transcript.session_refresh = false
             let (slots_next_state, state_sent) = gx_slots_send(move slots, app.layout.focused, "{\"type\":\"get_state\",\"id\":\"state\"}", mut app)

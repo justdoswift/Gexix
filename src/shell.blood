@@ -109,6 +109,9 @@ pub struct GxSideRow {
     /// Agent kind from the saved pane (sweet-blood, sweet-pig, sweet, claude,
     /// codex, ...); empty for a plain terminal session.
     pub agent: str = ""
+    /// True while this session's agent is working on a turn; its mark slot
+    /// shows a spinner, as Gexi's sidebar does.
+    pub working: bool = false,
 }
 
 /// One project grouping in the sidebar.
@@ -576,7 +579,7 @@ priv fn gx_draw_side_row<Msg>(
         shadow_alpha: if lift > 0.0 { if c.light { 0.16 } else { 0.34 } } else { 0.0 },
         scale: if pressed { 0.97 } else { 1.0 },
     })
-    let ink: ui.Color = if selected || hovered || pressed { c.text } else { c.muted }
+    let ink: ui.Color = if selected || hovered || pressed || row.working { c.text } else { c.muted }
     let label: ui.StyleId = v.style(ui.Style {
         color: .Some(ink),
         font: ui.Font.sized(13.0, ui.FACE_REGULAR),
@@ -610,6 +613,12 @@ priv fn gx_draw_side_row<Msg>(
             })
             v.row(mark_key, ui.Box { style: mark_st, w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center }) { mut v =>
                 let gc: ui.Color = if selected && !is_agent { c.bg } else if selected || hovered || pressed { c.text } else { c.muted }
+                if row.working {
+                    // A spinner where the session's mark sits, so a glance
+                    // reads the session as working.
+                    ui.kit.spinner(mut v, glyph_key, 15.0, c.text)
+                    return
+                }
                 let sweet_img: Option<ui.ImageId> = if is_sweet {
                     match sweet_icon {
                         .Some(id) => if id.is_none() { .None } else { .Some(id) },
@@ -907,6 +916,46 @@ pub fn gx_shell_selected_group(shell: GxShell) -> i64 {
         }
     }
     -1i64
+}
+
+/// Sets the working flag on every sidebar row whose id or resume is `sid`.
+pub fn gx_shell_mark_working(mut shell: GxShell, sid: str, working: bool) {
+    if sid.len() == 0u64 {
+        return
+    }
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            let row_id: str = shell.groups[gi].rows[ri].id.clone()
+            let row_resume: str = shell.groups[gi].rows[ri].resume.clone()
+            if (row_id.len() > 0u64 && row_id == sid) || (row_resume.len() > 0u64 && row_resume == sid) {
+                shell.groups[gi].rows[ri].working = working
+            }
+        }
+    }
+}
+
+/// Whether any sidebar row is marked as working.
+pub fn gx_shell_any_working(shell: GxShell) -> bool {
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            if shell.groups[gi].rows[ri].working {
+                return true
+            }
+        }
+    }
+    false
+}
+
+/// Clears the working flag on every sidebar row.
+pub fn gx_shell_clear_working(mut shell: GxShell) {
+    for gi in 0..shell.groups.len() {
+        let rows_len: u64 = shell.groups[gi].rows.len()
+        for ri in 0..rows_len {
+            shell.groups[gi].rows[ri].working = false
+        }
+    }
 }
 
 /// Writes a newly assigned Sweet session id onto the selected placeholder row.
