@@ -1,0 +1,109 @@
+/// Per-session metadata: custom titles and archived flags, and how they land
+/// on the sidebar rows and pane titles.
+namespace gexix
+
+priv fn gx_meta_test_shell() -> GxShell {
+    let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
+    rows.push(GxSideRow { id: "s-1", title: "fix sidebar", resume: "s-1", dir: "/proj", agent: "sweet-blood" })
+    rows.push(GxSideRow { id: "s-2", title: "second", resume: "s-2", dir: "/proj", agent: "sweet-blood" })
+    let shell: GxShell = GxShell {}
+    shell.groups.push(GxSideGroup { title: "proj", dir: "/proj", rows: rows })
+    shell
+}
+
+test "meta set title and archived round-trip" {
+    let m: GxSessionMetaFile = GxSessionMetaFile {}
+    m = gx_meta_set_title(move m, "s-1", "重构侧栏")
+    assert gx_meta_title(m, "s-1") == "重构侧栏"
+    assert gx_meta_title(m, "missing") == ""
+    m = gx_meta_set_archived(move m, "s-2", true)
+    assert gx_meta_archived(m, "s-2")
+    assert !gx_meta_archived(m, "s-1")
+    m = gx_meta_set_archived(move m, "s-2", false)
+    assert !gx_meta_archived(m, "s-2")
+    // An empty title clears the override.
+    m = gx_meta_set_title(move m, "s-1", "")
+    assert gx_meta_title(m, "s-1") == ""
+}
+
+test "saved titles and archive flags apply to the sidebar" {
+    let shell: GxShell = gx_meta_test_shell()
+    let m: GxSessionMetaFile = GxSessionMetaFile {}
+    m = gx_meta_set_title(move m, "s-1", "重构侧栏")
+    m = gx_meta_set_archived(move m, "s-2", true)
+    gx_shell_apply_session_meta(mut shell, m, GxLang.Zh)
+    assert shell.groups.len() == 2u64
+    assert shell.groups[0u64].rows.len() == 1u64
+    assert shell.groups[0u64].rows[0u64].title == "重构侧栏"
+    assert shell.groups[1u64].archived
+    assert shell.groups[1u64].collapsed
+    assert shell.groups[1u64].rows.len() == 1u64
+    assert shell.groups[1u64].rows[0u64].id == "s-2"
+}
+
+test "renaming updates the row and the pane title" {
+    let shell: GxShell = gx_meta_test_shell()
+    let _ = gx_shell_select(mut shell, 0u64, 0u64)
+    assert gx_shell_rename_session(mut shell, "s-1", "新名字")
+    assert gx_shell_row_title(shell, "s-1") == "新名字"
+    assert gx_shell_row_title(shell, "s-2") == "second"
+    assert gx_selected_title(shell) == "新名字"
+    assert shell.panes[0u64].title == "新名字"
+    // An unknown id changes nothing.
+    assert !gx_shell_rename_session(mut shell, "nope", "x")
+}
+
+test "archiving moves the row out and unarchiving puts it back" {
+    let shell: GxShell = gx_meta_test_shell()
+    assert gx_shell_archive_session(mut shell, "s-2", GxLang.Zh)
+    assert shell.groups[0u64].rows.len() == 1u64
+    assert shell.groups.len() == 2u64
+    assert shell.groups[1u64].archived
+    assert shell.groups[1u64].rows.len() == 1u64
+    assert shell.groups[1u64].rows[0u64].id == "s-2"
+    assert gx_shell_unarchive_session(mut shell, "s-2")
+    assert shell.groups.len() == 1u64
+    assert shell.groups[0u64].rows.len() == 2u64
+    // The archived group disappears once its last row is restored.
+    let _ = shell
+    assert gx_shell_unarchive_session(mut shell, "s-2") == false
+}
+
+test "metadata round-trips through a temp file" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-meta") ?? {
+            assert false
+            return
+        }
+        let path: str = "${dir.path()}/session-meta.json"
+        let m: GxSessionMetaFile = GxSessionMetaFile {}
+        m = gx_meta_set_title(move m, "s-1", "重构侧栏")
+        m = gx_meta_set_archived(move m, "s-2", true)
+        assert gx_save_session_meta(path, m)
+        let got: GxSessionMetaFile = gx_load_session_meta(path)
+        assert gx_meta_title(got, "s-1") == "重构侧栏"
+        assert gx_meta_archived(got, "s-2")
+        let missing: GxSessionMetaFile = gx_load_session_meta("/nonexistent/gexix/meta.json")
+        assert missing.entries.len() == 0u64
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}
+
+test "system appearance follows the live system darkness" {
+    // system_dark = false (macOS Light Mode) -> light.
+    assert gx_effective_light_for(false, "", false)
+    assert gx_effective_light_for(false, "system", false)
+    // system_dark = true (macOS Dark Mode) -> dark.
+    assert !gx_effective_light_for(false, "", true)
+    // Pinned choices ignore the system.
+    assert gx_effective_light_for(false, "light", true)
+    assert !gx_effective_light_for(false, "dark", false)
+    // The --light flag still wins.
+    assert gx_effective_light_for(true, "dark", true)
+}

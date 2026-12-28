@@ -284,6 +284,24 @@ priv fn gx_layout_set_pane(mut l: GxLayout, id: u64, title: str, session_id: str
     gx_layout_set_pane_context(mut l, id, title, session_id, old_cwd)
 }
 
+/// Renames every leaf that runs session `id` to `title`.
+pub fn gx_layout_rename_session(mut l: GxLayout, id: str, title: str) -> bool {
+    if id.len() == 0u64 {
+        return false
+    }
+    let changed: bool = false
+    for i in 0..l.nodes.len() {
+        if l.nodes[i].leaf && l.nodes[i].session_id == id && l.nodes[i].title != title {
+            l.nodes[i].title = title.clone()
+            changed = true
+        }
+    }
+    if changed {
+        l.rev += 1u64
+    }
+    changed
+}
+
 /// Updates only the backend session id of leaf `id` (keeps title and cwd).
 priv fn gx_layout_set_session_id(mut l: GxLayout, id: u64, session_id: str) -> bool {
     let at: u64 = gx_layout_node_index(l, id)

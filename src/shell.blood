@@ -110,6 +110,8 @@ pub struct GxSideGroup {
     pub dir: str = ""
     pub rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
     pub collapsed: bool = false
+    /// True for the trailing group that holds archived sessions.
+    pub archived: bool = false
 }
 
 /// One pane: a title bar over a terminal body.
@@ -661,12 +663,14 @@ priv fn gx_draw_side_group<Msg>(
     hover_hit: GxSideHit,
     press_hit: GxSideHit,
     sweet_icon: Option<ui.ImageId>,
+    lang: GxLang,
     cursor_y: f32,
     scroll_y: f32,
     viewport_h: f32,
     virt: bool,
     mut v: ui.View<Msg>,
 ) {
+    let group_title: str = if group.archived { gx_text(lang, "Archived", "已归档") } else { group.title.clone() }
     let head: ui.StyleId = v.style(ui.Style {
         color: .Some(c.muted),
         font: ui.Font.sized(11.5, ui.FACE_MEDIUM),
@@ -717,8 +721,8 @@ priv fn gx_draw_side_group<Msg>(
                 let chev_key: str = "side_group_chevron_${gi}"
                 v.system_symbol(chev_key, chev, 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: c.muted })
                 let title_key: str = "side_group_title_${gi}"
-                v.text_box(title_key, group.title, .Fill, .Fixed { pt: 18.0 }, head)
-                if head_hover || head_pressed {
+                v.text_box(title_key, group_title, .Fill, .Fixed { pt: 18.0 }, head)
+                if (head_hover || head_pressed) && !group.archived {
                     let plus_hov: bool = match hover_hit { .GroupPlus { index } => index == gi, _ => false }
                     let menu_hov: bool = match hover_hit { .GroupMenu { index } => index == gi, _ => false }
                     let close_hov: bool = match hover_hit { .GroupClose { index } => index == gi, _ => false }
@@ -899,7 +903,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
                     if virt && (cursor + total_h <= scroll || cursor >= scroll + viewport) {
                         v.spacer("side_group_skip_${gi}", .Fill, .Fixed { pt: total_h })
                     } else {
-                        gx_draw_side_group(gi, g, c, hover_hit, press_hit, shell.sweet_icon, cursor, scroll, viewport, virt, mut v)
+                        gx_draw_side_group(gi, g, c, hover_hit, press_hit, shell.sweet_icon, shell.lang, cursor, scroll, viewport, virt, mut v)
                     }
                     cursor += total_h
                 }

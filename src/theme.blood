@@ -16,15 +16,9 @@ pub struct GxThemePalette {
     pub danger: str = ""
 }
 
-/// The appearance a run should paint: the `--light` switch wins, then a pinned
-/// `light`/`dark` setting; `system` (or empty) keeps the dark default.
-pub fn gx_effective_light(flag_light: bool, appearance: str) -> bool {
-    gx_effective_light_for(flag_light, appearance, true)
-}
-
 /// The appearance for an explicit system darkness (`system_dark` true when macOS
 /// is in Dark Mode), so `system` can follow the OS without spawning a process.
-pub fn gx_effective_light_for(flag_light: bool, appearance: str, system_dark: bool) -> bool {
+priv fn gx_effective_light_for(flag_light: bool, appearance: str, system_dark: bool) -> bool {
     if flag_light {
         return true
     }
@@ -64,14 +58,7 @@ pub fn gx_system_is_dark() -> bool needs { std.sys.Process } {
 
 /// The appearance a run paints with the live system appearance resolved.
 pub fn gx_effective_light_live(flag_light: bool, appearance: str) -> bool needs { std.sys.Process } {
-    if flag_light {
-        return true
-    }
-    match gx_parse_appearance(appearance) {
-        .Light => true,
-        .Dark => false,
-        .System => !gx_system_is_dark(),
-    }
+    gx_effective_light_for(flag_light, appearance, gx_system_is_dark())
 }
 
 /// The toolkit theme tokens for a window opened in this appearance.

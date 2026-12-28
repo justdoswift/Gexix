@@ -23,12 +23,14 @@ test "light picks the light tokens and terminal palette" {
 }
 
 test "effective light honors the flag and pinned appearance" {
-    assert gx_effective_light(true, "")
-    assert gx_effective_light(true, "dark")
-    assert gx_effective_light(false, "light")
-    assert !gx_effective_light(false, "dark")
-    assert !gx_effective_light(false, "")
-    assert !gx_effective_light(false, "system")
+    assert gx_effective_light_for(true, "", true)
+    assert gx_effective_light_for(true, "dark", true)
+    assert gx_effective_light_for(false, "light", true)
+    assert !gx_effective_light_for(false, "dark", false)
+    // System follows the supplied system darkness.
+    assert !gx_effective_light_for(false, "", true)
+    assert gx_effective_light_for(false, "", false)
+    assert gx_effective_light_for(false, "system", false)
 }
 
 test "both palettes use hex colors and differ by appearance" {

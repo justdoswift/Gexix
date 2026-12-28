@@ -931,7 +931,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     }
     // Load the saved settings first: both the appearance and point size drive the window.
     let settings: GxSettings = gx_load_settings(gx_settings_path())
-    let light: bool = gx_effective_light(opts.light, settings.appearance)
+    let light: bool = gx_effective_light_live(opts.light, settings.appearance)
     let state_path: str = gx_state_path()
     let saved_state: GxAppState = gx_load_state(state_path)
     let saved_layout: GxSavedLayout = gx_load_layout(gx_layout_path())
@@ -1128,6 +1128,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let saw_output: bool = false
     let continue_after_settings: bool = false
     let layout_check_ns: u64 = 0u64
+    let sys_light_check_ns: u64 = 0u64
     let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
     let saved_layout_rev: u64 = app.layout.rev
     let res_sample: GxResSample = GxResSample {}
@@ -1156,7 +1157,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 let old_theme_light: str = app.settings.theme_light.clone()
                 let old_theme_dark: str = app.settings.theme_dark.clone()
                 app.settings = reloaded_cfg
-                let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
+                let now_light: bool = gx_effective_light_live(opts.light, app.settings.appearance)
                 let appr_changed: bool = gx_parse_appearance(app.settings.appearance) != old_appr
                 let cur_theme: str = gx_active_theme_name(app.settings, now_light)
                 let theme_changed: bool = if now_light { app.settings.theme_light != old_theme_light } else { app.settings.theme_dark != old_theme_dark }
@@ -1197,6 +1198,22 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
             app.shell.press_hit = GxSideHit.None
             app.shell.press_until_ns = 0u64
             dirty = true
+        }
+        // While the appearance follows the system, poll it once a second so a
+        // macOS light/dark switch repaints the window and its panes.
+        if now_ns >= sys_light_check_ns + 1_000_000_000u64 {
+            sys_light_check_ns = now_ns
+            if gx_parse_appearance(app.settings.appearance) is GxAppearance.System && !opts.light {
+                let live_light: bool = gx_effective_light_live(opts.light, app.settings.appearance)
+                if live_light != app.colors.light {
+                    let liquid_now: bool = app.settings.liquid_glass && !headless
+                    let cur_theme: str = gx_active_theme_name(app.settings, live_light)
+                    let _ = sh.set_theme(gx_tokens_theme(live_light))
+                    app.colors = gx_colors_theme(live_light, liquid_now, cur_theme)
+                    let _ = sh.set_glass(gx_glass_knobs_theme(app.colors, liquid_now))
+                    dirty = true
+                }
+            }
         }
         if res_sample.child.is_some() {
             match gx_res_sample_step(mut res_sample, now_ns) {
@@ -1331,6 +1348,25 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     let dir_c: str = gx_rpc_active_dir(app, opts)
                                     gx_drawer_refresh(mut app.drawer, dir_c, app.shell.lang)
                                 }
+                                .RenameSession => {
+                                    app.rename_open = true
+                                    app.rename_id = item.text.clone()
+                                    app.rename_text = gx_shell_row_title(app.shell, item.text)
+                                }
+                                .ArchiveSession => {
+                                    let arch_id: str = item.text.clone()
+                                    let _ = gx_session_meta_save_archived(arch_id, true)
+                                    if gx_shell_archive_session(mut app.shell, arch_id, app.shell.lang) {
+                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Session archived", "会话已归档"), now_ns)
+                                    }
+                                }
+                                .UnarchiveSession => {
+                                    let unarch_id: str = item.text.clone()
+                                    let _ = gx_session_meta_save_archived(unarch_id, false)
+                                    if gx_shell_unarchive_session(mut app.shell, unarch_id) {
+                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Session restored", "会话已恢复"), now_ns)
+                                    }
+                                }
                                 _ => { gx_notice_unsupported(mut app.shell, app.shell.lang, now_ns) }
                             }
                             dirty = true
@@ -1345,6 +1381,50 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 }
                 continue
             }
+            // Inline rename: while open it keeps the keyboard and consumes input.
+            if app.rename_open {
+                if ev.kind == ui.engine.EV_TEXT {
+                    let code: u32 = ev.b.to_u32()
+                    if code >= 32u32 && code != 127u32 {
+                        app.rename_text.push(gx_char_text(code))
+                        dirty = true
+                    }
+                    continue
+                }
+                if ev.kind == ui.engine.EV_KEY {
+                    if ev.a == 27i32 {
+                        app.rename_open = false
+                        app.rename_id = ""
+                        app.rename_text = ""
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == 127i32 || ev.a == 8i32 {
+                        app.rename_text = gx_search_backspace(app.rename_text)
+                        dirty = true
+                        continue
+                    }
+                    if ev.a == 13i32 {
+                        let trimmed: str = app.rename_text.trim().clone()
+                        let rid: str = app.rename_id.clone()
+                        if trimmed.len() > 0u64 && rid.len() > 0u64 {
+                            let _ = gx_session_meta_save_title(rid, trimmed)
+                            let _ = gx_shell_rename_session(mut app.shell, rid, trimmed)
+                            let _ = gx_layout_rename_session(mut app.layout, rid, trimmed)
+                            let res: str = gx_shell_row_resume(app.shell, rid)
+                            if res.len() > 0u64 {
+                                let _ = gx_layout_rename_session(mut app.layout, res, trimmed)
+                            }
+                        }
+                        app.rename_open = false
+                        app.rename_id = ""
+                        app.rename_text = ""
+                        dirty = true
+                        continue
+                    }
+                }
+                continue
+            }
             if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Right {
                 let px_c: f32 = ev.a.to_f32() / 16.0
                 let py_c: f32 = ev.b.to_f32() / 16.0
@@ -1355,7 +1435,14 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         .Session { group, row } => {
                             let row_title: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].title.clone() } else { "" }
                             let row_id: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].id.clone() } else { "" }
+                            let row_archived: bool = group < app.shell.groups.len() && app.shell.groups[group].archived
                             app.context.add(gx_text(app.shell.lang, "Open session", "打开会话"), .OpenSession, "", group, row, 0u64)
+                            app.context.add(gx_text(app.shell.lang, "Rename…", "重命名…"), .RenameSession, row_id, group, row, 0u64)
+                            if row_archived {
+                                app.context.add(gx_text(app.shell.lang, "Unarchive", "取消归档"), .UnarchiveSession, row_id, group, row, 0u64)
+                            } else {
+                                app.context.add(gx_text(app.shell.lang, "Archive session", "归档会话"), .ArchiveSession, row_id, group, row, 0u64)
+                            }
                             app.context.add(gx_text(app.shell.lang, "Copy title", "复制标题"), .CopyText, row_title, 0u64, 0u64, 0u64)
                             app.context.add(gx_text(app.shell.lang, "Copy session ID", "复制会话 ID"), .CopyText, row_id, 0u64, 0u64, 0u64)
                         }
@@ -1654,7 +1741,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             app.settings = gx_setting_apply(app.settings, row)
                             let _ = gx_save_settings(gx_settings_path(), app.settings)
                             if row is GxSettingRow.Appearance {
-                                let now_light: bool = gx_effective_light(opts.light, app.settings.appearance)
+                                let now_light: bool = gx_effective_light_live(opts.light, app.settings.appearance)
                                 let _ = sh.set_theme(gx_tokens_theme(now_light))
                                 let liquid_now: bool = app.settings.liquid_glass && !headless
                                 let cur_theme: str = gx_active_theme_name(app.settings, now_light)

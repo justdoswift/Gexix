@@ -50,6 +50,10 @@ pub struct GxRpcApp {
     pub find_open: bool = false,
     pub find_query: str = "",
     pub find_cursor: u64 = 0u64,
+    /// Inline session rename overlay: open flag, target session id, text typed.
+    pub rename_open: bool = false,
+    pub rename_id: str = "",
+    pub rename_text: str = "",
     /// Right-click context menu overlay (shared shape with the terminal window).
     pub context: GxContextMenu = GxContextMenu {},
     /// Right-hand Files/Changes drawer.
@@ -791,7 +795,10 @@ pub fn gx_draw_rpc(app: GxRpcApp, mut v: ui.View<u8>) {
         if app.search_open {
             gx_search_palette(app.colors, gx_lang_for(app.settings.locale), app.shell, app.search_query, app.search_cursor, app.view_w, app.view_h, mut v)
         }
-        if !app.show_settings && !app.search_open && !app.find_open && !app.drawer.open && !app.context.open && !app.res_open {
+        if app.rename_open {
+            gx_rename_palette(app.rename_text, app.colors, gx_lang_for(app.settings.locale), app.view_w, app.view_h, mut v)
+        }
+        if !app.show_settings && !app.search_open && !app.find_open && !app.rename_open && !app.drawer.open && !app.context.open && !app.res_open {
             let side_tip: str = gx_sidebar_tip(app.shell)
             if side_tip.len() > 0u64 {
                 match gx_sidebar_tip_rect(app.shell) {
@@ -834,6 +841,54 @@ priv fn gx_draw_rpc_main(app: GxRpcApp, mut v: ui.View<u8>) {
         return
     }
     gx_draw_shell_tree(app, mut v)
+}
+
+/// Draws the inline session rename field at the top of the window.
+pub fn gx_rename_palette(
+    text: str,
+    colors: GxColors,
+    lang: GxLang,
+    view_w: f32,
+    view_h: f32,
+    mut v: ui.View<u8>,
+) {
+    let _ = view_w
+    let _ = view_h
+    let box_st: ui.StyleId = v.style(ui.Style {
+        radius: 8.0,
+        bg: .Some(colors.surface),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
+        shadow_blur: 16.0,
+        shadow_dy: 4.0,
+        shadow_alpha: 0.12,
+    })
+    let layer_st: ui.StyleId = v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: -6.0 })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.text),
+        font: ui.Font.sized(12.5, ui.FACE_REGULAR),
+    })
+    let dim: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.muted),
+        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+    })
+    let shown: str = if text.len() == 0u64 {
+        gx_text(lang, "Rename session… (Enter save, Esc cancel)", "重命名会话…（回车保存，Esc 取消）")
+    } else {
+        text.clone()
+    }
+    let ink_st: ui.StyleId = if text.len() == 0u64 { dim } else { ink }
+    v.stack("rename_layer", ui.Box { style: layer_st, w: .Fill, h: .Fill }, |mut v| {
+        v.col("rename_col", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            v.spacer("rename_top", .Fill, .Fixed { pt: 56.0 })
+            v.row("rename_row", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, align: .Start, justify: .Center }) { mut v =>
+                v.row("rename_box", ui.Box { style: box_st, w: .Fixed { pt: 420.0 }, h: .Fixed { pt: 34.0 }, align: .Center }) { mut v =>
+                    v.text_box("rename_text", shown, .Fill, .Fixed { pt: 20.0 }, ink_st)
+                }
+            }
+        }
+    })
 }
 
 /// Draws the transcript find bar at the top of the window.

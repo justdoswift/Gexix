@@ -117,6 +117,7 @@ pub fn gx_sidebar_from_sessions() -> GxShell needs { std.sys.Env, std.sys.Fs, st
 }
 
 /// The sidebar for a run: an explicit `--workspace`, else Gexix's own sessions.
+/// Saved session titles and archive flags are applied on top.
 pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
     let shell: GxShell = if opts.workspace.len() > 0u64 {
         let loaded: GxShell = gx_load_shell(opts.workspace)
@@ -126,6 +127,9 @@ pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.En
         gx_sidebar_from_sessions()
     }
     gx_merge_custom_projects(mut shell)
+    let meta: GxSessionMetaFile = gx_load_session_meta(gx_session_meta_path())
+    let cfg: GxSettings = gx_load_settings(gx_settings_path())
+    gx_shell_apply_session_meta(mut shell, meta, gx_lang_for(cfg.locale))
     shell
 }
 
