@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 # Builds Gexix in release mode, wraps it in Gexix.app, signs it with the local
 # Developer ID certificate, notarizes and staples it, and installs it to /Applications.
-#   scripts/package-macos.sh            build, sign, install
+#   scripts/package-macos.sh            build, sign, install, publish release
 #   scripts/package-macos.sh --no-install   build and sign only
+#   scripts/package-macos.sh --no-upload    build, sign, install without release upload
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+SKIP_INSTALL=0
+SKIP_UPLOAD=0
+for arg in "$@"; do
+    case "$arg" in
+        --no-install) SKIP_INSTALL=1; SKIP_UPLOAD=1 ;;
+        --no-upload) SKIP_UPLOAD=1 ;;
+    esac
+done
 
 export PATH="$HOME/.blood/bin:$PATH"
 VERSION="$(tr -d '[:space:]' < VERSION)"
@@ -53,9 +63,22 @@ xcrun notarytool submit "$ZIP" --keychain-profile justwrite-notary --wait --outp
 xcrun stapler staple "$APP"
 xcrun stapler validate "$APP"
 
-if [ "${1:-}" != "--no-install" ]; then
+# Re-create the zip after stapling so the uploaded app carries its ticket.
+ditto -c -k --keepParent "$APP" "$ZIP"
+
+if [ "$SKIP_INSTALL" -eq 0 ]; then
     rm -rf /Applications/Gexix.app
     ditto "$APP" /Applications/Gexix.app
     spctl --assess --type execute --verbose=2 /Applications/Gexix.app
     echo "installed /Applications/Gexix.app ${VERSION}"
+fi
+
+if [ "$SKIP_UPLOAD" -eq 0 ]; then
+    TAG="v${VERSION}"
+    if gh release view "$TAG" --repo justdoswift/Gexix >/dev/null 2>&1; then
+        gh release upload "$TAG" "$ZIP" --clobber --repo justdoswift/Gexix
+    else
+        gh release create "$TAG" "$ZIP" --repo justdoswift/Gexix --title "Gexix ${VERSION}" --notes "Gexix ${VERSION}"
+    fi
+    echo "published release ${TAG}"
 fi

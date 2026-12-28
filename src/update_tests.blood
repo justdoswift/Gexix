@@ -21,4 +21,9 @@ test "update notices report failure, up-to-date and newer versions" {
     assert gx_update_notice("0.0.11", "0.0.11", .Zh) == "已是最新版本: 0.0.11"
     assert gx_update_notice("0.0.12", "0.0.11", .Zh) == "发现新版本: 0.0.12（当前 0.0.11）"
     assert gx_update_notice("0.0.12", "0.0.11", .En) == "New version available: 0.0.12 (current 0.0.11)"
+    assert gx_update_downloading_notice(" v0.0.17\n", .Zh) == "正在下载更新: 0.0.17"
+    assert gx_update_downloading_notice("0.0.17", .En) == "Downloading update: 0.0.17"
+    assert gx_update_failed_notice(.Zh) == "更新失败，请稍后重试"
+    assert gx_update_failed_notice(.En) == "Update failed. Please try again later."
+    assert gx_update_release_url(" v0.0.17\n") == "https://github.com/justdoswift/Gexix/releases/download/v0.0.17/Gexix-0.0.17.zip"
 }

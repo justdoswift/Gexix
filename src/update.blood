@@ -1,5 +1,5 @@
-/// Update check: compares the running app version with the latest VERSION on
-/// GitHub main, fetching it in the background so the window never blocks.
+/// Update flow: checks the latest VERSION on GitHub main, downloads and verifies
+/// the matching notarized release zip, then swaps the app bundle and relaunches.
 namespace gexix
 
 pub const GX_UPDATE_VERSION_URL: str = "https://raw.githubusercontent.com/justdoswift/Gexix/main/VERSION"
@@ -66,8 +66,8 @@ pub fn gx_plist_version(plist: str) -> str {
     tail[0u64..close].trim().clone()
 }
 
-/// The running bundle version from its Info.plist, or "" outside a bundle.
-pub fn gx_app_version() -> str needs { std.sys.Env, std.sys.Fs } {
+/// The running bundle path (the part before /Contents/MacOS/), or "" outside a bundle.
+pub fn gx_app_bundle_path() -> str needs { std.sys.Env } {
     let exe: str = match std.os.argv0_bytes() {
         .Some(b) => std.text.from_utf8_lossy(b.view_of()),
         .None => return "",
@@ -76,7 +76,16 @@ pub fn gx_app_version() -> str needs { std.sys.Env, std.sys.Fs } {
     if macos >= exe.len() {
         return ""
     }
-    let plist_path: str = "${exe[0u64..macos].clone()}/Contents/Info.plist"
+    exe[0u64..macos].clone()
+}
+
+/// The running bundle version from its Info.plist, or "" outside a bundle.
+pub fn gx_app_version() -> str needs { std.sys.Env, std.sys.Fs } {
+    let bundle: str = gx_app_bundle_path()
+    if bundle.len() == 0u64 {
+        return ""
+    }
+    let plist_path: str = "${bundle}/Contents/Info.plist"
     let text: str = try {
         std.sys.Fs.read_text(plist_path)?
     } catch {
@@ -84,6 +93,12 @@ pub fn gx_app_version() -> str needs { std.sys.Env, std.sys.Fs } {
         std.Malformed { .. } => return "",
     }
     gx_plist_version(text)
+}
+
+/// The GitHub release asset URL for a given version.
+pub fn gx_update_release_url(version: str) -> str {
+    let v: str = gx_trim_version(version)
+    "https://github.com/justdoswift/Gexix/releases/download/v${v}/Gexix-${v}.zip"
 }
 
 /// The message shown after a check completes.
@@ -104,31 +119,41 @@ pub fn gx_update_notice(latest: str, current: str, lang: GxLang) -> str {
     return "${gx_text(lang, "Up to date: ", "已是最新版本: ")}${current}"
 }
 
+pub fn gx_update_downloading_notice(version: str, lang: GxLang) -> str {
+    let v: str = gx_trim_version(version)
+    match lang {
+        .Zh => "正在下载更新: ${v}",
+        .En => "Downloading update: ${v}",
+    }
+}
+
+pub fn gx_update_failed_notice(lang: GxLang) -> str {
+    gx_text(lang, "Update failed. Please try again later.", "更新失败，请稍后重试")
+}
+
+@derive(Copy)
+pub enum GxUpdateStage {
+    Idle,
+    Checking,
+    Downloading,
+}
+
 pub struct GxUpdateCheck {
     pub child: Option<std.sys.IoChild> = .None,
     pub raw: std.bytes.Bytes = std.bytes.Bytes.new(),
+    pub stage: GxUpdateStage = GxUpdateStage.Idle,
+    pub version: str = "",
+    pub staging_dir: str = "",
 }
 
 pub enum GxUpdateOutcome {
     Idle,
     Pending,
-    Ready(str),
+    Checked(str),
+    Downloaded(bool),
 }
 
-/// Starts fetching the latest VERSION in the background.
-pub fn gx_update_start(mut u: GxUpdateCheck) -> bool needs { std.sys.Process } {
-    let cmd: std.sys.Command = std.sys.command("/usr/bin/curl")
-    cmd.args.push("-4")
-    cmd.args.push("-fsSL")
-    cmd.args.push("--connect-timeout")
-    cmd.args.push("5")
-    cmd.args.push("--max-time")
-    cmd.args.push("12")
-    cmd.args.push("--retry")
-    cmd.args.push("1")
-    cmd.args.push("--retry-delay")
-    cmd.args.push("1")
-    cmd.args.push(GX_UPDATE_VERSION_URL.clone())
+priv fn gx_update_spawn(mut u: GxUpdateCheck, cmd: std.sys.Command) -> bool needs { std.sys.Process } {
     let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
         .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
     } catch {
@@ -148,7 +173,142 @@ pub fn gx_update_start(mut u: GxUpdateCheck) -> bool needs { std.sys.Process } {
     }
 }
 
-/// Polls the running check once without blocking.
+/// Starts fetching the latest VERSION in the background.
+pub fn gx_update_start(mut u: GxUpdateCheck) -> bool needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/curl")
+    cmd.args.push("-4")
+    cmd.args.push("-fsSL")
+    cmd.args.push("--connect-timeout")
+    cmd.args.push("5")
+    cmd.args.push("--max-time")
+    cmd.args.push("12")
+    cmd.args.push("--retry")
+    cmd.args.push("1")
+    cmd.args.push("--retry-delay")
+    cmd.args.push("1")
+    cmd.args.push(GX_UPDATE_VERSION_URL.clone())
+    u.stage = GxUpdateStage.Checking
+    u.version = ""
+    u.staging_dir = ""
+    if gx_update_spawn(mut u, cmd) {
+        return true
+    }
+    u.stage = GxUpdateStage.Idle
+    false
+}
+
+/// Starts downloading, extracting and verifying the release zip in the background.
+pub fn gx_update_start_download(mut u: GxUpdateCheck, version: str) -> bool needs { std.sys.Process } {
+    let v: str = gx_trim_version(version)
+    if v.len() == 0u64 {
+        return false
+    }
+    let dir: str = "/tmp/gexix-update-${std.text.show<u32>(std.sys.Process.pid())}"
+    let url: str = gx_update_release_url(v)
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("set -e")
+    lines.push("exec 2>/dev/null")
+    lines.push("rm -rf \"$2\"")
+    lines.push("mkdir -p \"$2\"")
+    lines.push("/usr/bin/curl -4 -fsSL --connect-timeout 5 --max-time 180 --retry 2 --retry-delay 1 -o \"$2/Gexix.zip\" \"$1\"")
+    lines.push("/usr/bin/ditto -x -k \"$2/Gexix.zip\" \"$2/unpack\"")
+    lines.push("APP=\"$2/unpack/Gexix.app\"")
+    lines.push("[ -d \"$$APP\" ]")
+    lines.push("/usr/bin/codesign --verify --deep --strict \"$$APP\"")
+    lines.push("/usr/sbin/spctl --assess --type execute \"$$APP\"")
+    lines.push("GOT=$(/usr/libexec/PlistBuddy -c \"Print :CFBundleShortVersionString\" \"$$APP/Contents/Info.plist\")")
+    lines.push("[ \"$$GOT\" = \"$3\" ]")
+    lines.push("/usr/bin/xattr -dr com.apple.quarantine \"$$APP\" >/dev/null 2>&1 || true")
+    lines.push("printf ok")
+    let script: str = std.text.join(lines, "\n")
+    let cmd: std.sys.Command = std.sys.command("/bin/sh")
+    cmd.args.push("-c")
+    cmd.args.push(script)
+    cmd.args.push("gexix-update")
+    cmd.args.push(url)
+    cmd.args.push(dir.clone())
+    cmd.args.push(v.clone())
+    u.stage = GxUpdateStage.Downloading
+    u.version = v
+    u.staging_dir = dir
+    if gx_update_spawn(mut u, cmd) {
+        return true
+    }
+    u.stage = GxUpdateStage.Idle
+    false
+}
+
+/// Launches a detached helper that waits for this app to exit, swaps the bundle, and reopens it.
+pub fn gx_update_launch_installer(pid: u64, new_app: str, dest: str) -> bool needs { std.sys.Process } {
+    let inner: Vec<str> = Vec.new<str>()
+    inner.push("i=0")
+    inner.push("while kill -0 \"$1\" 2>/dev/null; do")
+    inner.push("  sleep 0.2")
+    inner.push("  i=$((i+1))")
+    inner.push("  if [ \"$$i\" -ge 100 ]; then break; fi")
+    inner.push("done")
+    inner.push("DEST=\"$3\"")
+    inner.push("NEW=\"$2\"")
+    inner.push("TMP=\"$$DEST.gexix-new\"")
+    inner.push("OLD=\"$$DEST.gexix-old\"")
+    inner.push("rm -rf \"$$TMP\" \"$$OLD\"")
+    inner.push("if ! /usr/bin/ditto \"$$NEW\" \"$$TMP\"; then")
+    inner.push("  /usr/bin/open \"$$DEST\"")
+    inner.push("  exit 1")
+    inner.push("fi")
+    inner.push("rm -rf \"$2\"")
+    inner.push("if ! mv \"$$DEST\" \"$$OLD\"; then")
+    inner.push("  rm -rf \"$$TMP\"")
+    inner.push("  /usr/bin/open \"$$DEST\"")
+    inner.push("  exit 1")
+    inner.push("fi")
+    inner.push("if ! mv \"$$TMP\" \"$$DEST\"; then")
+    inner.push("  mv \"$$OLD\" \"$$DEST\"")
+    inner.push("  /usr/bin/open \"$$DEST\"")
+    inner.push("  exit 1")
+    inner.push("fi")
+    inner.push("rm -rf \"$$OLD\"")
+    inner.push("/usr/bin/xattr -dr com.apple.quarantine \"$$DEST\" >/dev/null 2>&1 || true")
+    inner.push("/usr/bin/open \"$$DEST\"")
+    let inner_script: str = std.text.join(inner, "\n")
+    let outer: str = "/usr/bin/nohup /bin/sh -c \"$1\" gexix-install \"$2\" \"$3\" \"$4\" < /dev/null >/tmp/gexix-update.log 2>&1 &"
+    let cmd: std.sys.Command = std.sys.command("/bin/sh")
+    cmd.args.push("-c")
+    cmd.args.push(outer)
+    cmd.args.push("gexix-update-launch")
+    cmd.args.push(inner_script)
+    cmd.args.push(std.text.show<u64>(pid))
+    cmd.args.push(new_app.clone())
+    cmd.args.push(dest.clone())
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    let child: std.sys.IoChild = match move spawned {
+        .Ok(c) => c,
+        .Err(_) => return false,
+    }
+    let waited: Option<std.sys.Exit> = try {
+        std.sys.IoChild.wait_within(mut child, 2_000_000_000u64)?
+    } catch {
+        std.sys.IoError { .. } => .None,
+    }
+    match waited {
+        .Some(_) => {
+            let closed: Result<std.sys.Output, std.sys.IoError> = try {
+                .Ok(std.sys.IoChild.close(move child)?)
+            } catch {
+                err => .Err(err),
+            }
+            let _ = closed
+        }
+        .None => std.sys.IoChild.abort(move child),
+    }
+    true
+}
+
+/// Polls the running update step once without blocking.
 pub fn gx_update_step(mut u: GxUpdateCheck) -> GxUpdateOutcome needs { std.sys.Process, GxResLibc } {
     let taken: Option<std.sys.IoChild> = std.mem.take(mut u.child)
     let child: std.sys.IoChild = match move taken {
@@ -192,15 +352,25 @@ pub fn gx_update_step(mut u: GxUpdateCheck) -> GxUpdateOutcome needs { std.sys.P
         }
         let text: str = std.text.from_utf8_lossy(u.raw.view_of())
         u.raw.clear()
-        if close_ok {
-            return GxUpdateOutcome.Ready(text.trim().clone())
+        let downloading: bool = u.stage is GxUpdateStage.Downloading
+        u.stage = GxUpdateStage.Idle
+        if downloading {
+            return GxUpdateOutcome.Downloaded(close_ok && text.trim() == "ok")
         }
-        return GxUpdateOutcome.Ready("")
+        if close_ok {
+            return GxUpdateOutcome.Checked(text.trim().clone())
+        }
+        return GxUpdateOutcome.Checked("")
     }
     if failed {
         std.sys.IoChild.abort(move child)
         u.raw.clear()
-        return GxUpdateOutcome.Ready("")
+        let downloading: bool = u.stage is GxUpdateStage.Downloading
+        u.stage = GxUpdateStage.Idle
+        if downloading {
+            return GxUpdateOutcome.Downloaded(false)
+        }
+        return GxUpdateOutcome.Checked("")
     }
     let old: Option<std.sys.IoChild> = std.mem.replace(mut u.child, .Some(move child))
     match move old {

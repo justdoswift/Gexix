@@ -1239,10 +1239,35 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
         }
         if update_check.child.is_some() {
             match gx_update_step(mut update_check) {
-                .Ready(latest) => {
+                .Checked(latest) => {
                     let current: str = gx_app_version()
-                    gx_notice_show(mut app.shell, gx_update_notice(latest, current, app.shell.lang), now_ns)
+                    let v: str = gx_trim_version(latest)
+                    if v.len() > 0u64 && current.len() > 0u64 && gx_version_newer(v, current) {
+                        if gx_update_start_download(mut update_check, v) {
+                            gx_notice_show(mut app.shell, gx_update_downloading_notice(v, app.shell.lang), now_ns)
+                        } else {
+                            gx_notice_show(mut app.shell, gx_update_failed_notice(app.shell.lang), now_ns)
+                        }
+                    } else {
+                        gx_notice_show(mut app.shell, gx_update_notice(latest, current, app.shell.lang), now_ns)
+                    }
                     dirty = true
+                }
+                .Downloaded(ok) => {
+                    if ok {
+                        let staged: str = "${update_check.staging_dir.clone()}/unpack/Gexix.app"
+                        let dest: str = gx_app_bundle_path()
+                        let pid: u64 = std.sys.Process.pid().to_u64()
+                        if dest.len() > 0u64 && gx_update_launch_installer(pid, staged, dest) {
+                            open = false
+                        } else {
+                            gx_notice_show(mut app.shell, gx_update_failed_notice(app.shell.lang), now_ns)
+                            dirty = true
+                        }
+                    } else {
+                        gx_notice_show(mut app.shell, gx_update_failed_notice(app.shell.lang), now_ns)
+                        dirty = true
+                    }
                 }
                 .Pending => {}
                 .Idle => {}
