@@ -252,7 +252,11 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
         if x >= x0 && x < x0 + GX_SIDE_BTN_W {
             return .ToggleSidebar
         }
-        let plus_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+        let menu_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+        if x >= menu_left && x < menu_left + GX_SIDE_BTN_W {
+            return .ToggleMenu
+        }
+        let plus_left: f32 = menu_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
         if x >= plus_left && x < plus_left + GX_SIDE_BTN_W {
             return .NewSession
         }
@@ -488,6 +492,7 @@ priv fn gx_side_pressed(press_hit: GxSideHit, mark: u32) -> bool {
         .Stats => mark == 1u32,
         .Search => mark == 2u32,
         .NewSession => mark == 3u32,
+        .ToggleMenu => mark == 4u32,
         .Settings => mark == 12u32,
         _ => false,
     }
@@ -499,6 +504,7 @@ priv fn gx_side_hovered(hover_hit: GxSideHit, mark: u32) -> bool {
         .Stats => mark == 1u32,
         .Search => mark == 2u32,
         .NewSession => mark == 3u32,
+        .ToggleMenu => mark == 4u32,
         .Settings => mark == 12u32,
         _ => false,
     }
@@ -881,6 +887,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
                 gx_draw_side_icon(1u32, "gauge", c, c.muted, gx_side_hovered(hover_hit, 1u32), gx_side_pressed(press_hit, 1u32), mut v)
                 gx_draw_side_icon(2u32, "magnifyingglass", c, c.muted, gx_side_hovered(hover_hit, 2u32), gx_side_pressed(press_hit, 2u32), mut v)
                 gx_draw_side_icon(3u32, "plus", c, c.muted, gx_side_hovered(hover_hit, 3u32), gx_side_pressed(press_hit, 3u32), mut v)
+                gx_draw_side_icon(4u32, "ellipsis", c, c.muted, gx_side_hovered(hover_hit, 4u32), gx_side_pressed(press_hit, 4u32), mut v)
             }
         }
         if shell.menu_open {

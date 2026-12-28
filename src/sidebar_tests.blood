@@ -1,12 +1,14 @@
 /// Sidebar hit testing, session selection, and the pane's coordinate origin.
 namespace gexix
 
-test "header icons map to sidebar toggle, gauge, search and new session" {
+test "header icons map to sidebar toggle, gauge, search, new session and menu" {
     let shell: GxShell = gx_demo_shell()
     let win_h: f32 = 700.0
     let btn_y: f32 = GX_CHROME_CENTER_Y
     let toggle_x: f32 = GX_SIDE_TOGGLE_LEFT + GX_SIDE_BTN_W * 0.5
-    let plus_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+    let menu_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
+    let menu_x: f32 = menu_left + GX_SIDE_BTN_W * 0.5
+    let plus_left: f32 = menu_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
     let plus_x: f32 = plus_left + GX_SIDE_BTN_W * 0.5
     let search_x: f32 = plus_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W * 0.5
     let gauge_x: f32 = plus_left - GX_SIDE_BTN_GAP * 2.0 - GX_SIDE_BTN_W * 1.5
@@ -14,9 +16,10 @@ test "header icons map to sidebar toggle, gauge, search and new session" {
     assert gx_sidebar_hit(gauge_x, btn_y, win_h, shell) is GxSideHit.Stats
     assert gx_sidebar_hit(search_x, btn_y, win_h, shell) is GxSideHit.Search
     assert gx_sidebar_hit(plus_x, btn_y, win_h, shell) is GxSideHit.NewSession
+    assert gx_sidebar_hit(menu_x, btn_y, win_h, shell) is GxSideHit.ToggleMenu
     // The traffic-light area, the air between toggle and gauge, and the canvas are misses.
     assert gx_sidebar_hit(40.0, btn_y, win_h, shell) is GxSideHit.None
-    assert gx_sidebar_hit(120.0, btn_y, win_h, shell) is GxSideHit.None
+    assert gx_sidebar_hit(112.0, btn_y, win_h, shell) is GxSideHit.None
     assert gx_sidebar_hit(GX_SIDEBAR_W, btn_y, win_h, shell) is GxSideHit.None
 }
 

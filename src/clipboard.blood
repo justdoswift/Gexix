@@ -48,6 +48,28 @@ pub fn gx_clipboard_file_paths() -> Vec<str> needs { std.sys.Process, std.sys.Fs
     out
 }
 
+/// True when the macOS pasteboard carries an image representation.
+pub fn gx_clipboard_has_image() -> bool needs { std.sys.Process } {
+    let script: str = "ObjC.import('AppKit'); var pb = $.NSPasteboard.generalPasteboard; var p = pb.dataForType($.NSPasteboardTypePNG); var t = pb.dataForType($.NSPasteboardTypeTIFF); (p || t) ? '1' : '0'"
+    gx_clip_run(script) == "1"
+}
+
+/// Newline-joined paths for files on the pasteboard, or empty when none.
+pub fn gx_clipboard_paths_text() -> str needs { std.sys.Process, std.sys.Fs } {
+    let paths: Vec<str> = gx_clipboard_file_paths()
+    if paths.len() == 0u64 {
+        return ""
+    }
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(256u64)
+    for i in 0..paths.len() {
+        if i > 0u64 {
+            b.push_byte(10u8)
+        }
+        b.push_str(paths[i])
+    }
+    std.text.from_utf8_lossy(b.view_of())
+}
+
 /// Parses pasted text when every non-empty line names an existing file.
 pub fn gx_pasted_paths(text: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
     let out: Vec<str> = Vec.new<str>()
