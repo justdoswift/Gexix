@@ -187,6 +187,20 @@ pub fn gx_update_parse_progress(text: str) -> u8 {
     out
 }
 
+/// Whether a download transcript ended with its final "ok" line. The
+/// script prints PROGRESS markers to stdout before "ok", so compare the
+/// last non-empty line rather than the whole transcript.
+pub fn gx_update_download_ok(text: str) -> bool {
+    let trimmed: str = text.trim().clone()
+    let lines: Vec<str> = trimmed.split("\n")
+    let n: u64 = lines.len()
+    if n == 0u64 {
+        return false
+    }
+    let last: str = lines[n - 1u64].trim().clone()
+    last == "ok"
+}
+
 @derive(Copy)
 pub enum GxUpdateStage {
     Idle,
@@ -438,7 +452,7 @@ pub fn gx_update_step(mut u: GxUpdateCheck) -> GxUpdateOutcome needs { std.sys.P
         let downloading: bool = u.stage is GxUpdateStage.Downloading
         u.stage = GxUpdateStage.Idle
         if downloading {
-            let ok_now: bool = close_ok && text.trim() == "ok"
+            let ok_now: bool = close_ok && gx_update_download_ok(text.clone())
             if ok_now {
                 u.progress = 100u8
             }

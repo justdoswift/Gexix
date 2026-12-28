@@ -48,3 +48,11 @@ test "update ready notice asks the user to restart" {
     assert gx_update_ready_notice("0.0.23", .Zh).contains("重启更新")
     assert gx_update_ready_notice("0.0.23", .En).contains("Restart to update")
 }
+
+test "download transcript succeeds only when the last line is ok" {
+    assert gx_update_download_ok("PROGRESS 1\nPROGRESS 80\nPROGRESS 100\nok")
+    assert gx_update_download_ok("PROGRESS 1\nok\n")
+    assert !gx_update_download_ok("PROGRESS 1\nPROGRESS 100")
+    assert !gx_update_download_ok("ok\nPROGRESS 1")
+    assert !gx_update_download_ok("")
+}

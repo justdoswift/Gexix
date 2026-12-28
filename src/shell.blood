@@ -70,7 +70,7 @@ pub const GX_SIDE_FOOTER_H: f32 = 22.0
 /// Width of the icon-only check-updates button at the left of the footer.
 pub const GX_SIDE_UPDATE_W: f32 = GX_SIDE_BTN_W
 /// Width while the footer shows update status text (checking / progress / restart).
-pub const GX_SIDE_UPDATE_WIDE_W: f32 = 84.0
+pub const GX_SIDE_UPDATE_WIDE_W: f32 = 124.0
 
 pub fn gx_side_update_width(shell: GxShell) -> f32 {
     if shell.update_checking || shell.update_downloading || shell.update_ready { GX_SIDE_UPDATE_WIDE_W } else { GX_SIDE_UPDATE_W }
@@ -520,20 +520,26 @@ priv fn gx_draw_side_update_button<Msg>(c: GxColors, hovered: bool, pressed: boo
         w: .Fixed { pt: w },
         h: .Fixed { pt: GX_SIDE_BTN_H },
         align: .Center,
-        justify: .Center,
+        justify: .Start,
         gap: 4.0,
     }) { mut v =>
+        // The icon keeps the exact same slot and position in every state; the
+        // status text (percentage / restart) appears to its right instead of
+        // replacing or shifting it.
+        v.row("sidebar_update_icon", ui.Box {
+            w: .Fixed { pt: GX_SIDE_BTN_W },
+            h: .Fixed { pt: GX_SIDE_BTN_H },
+            align: .Center,
+            justify: .Center,
+        }) { mut v =>
+            v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+        }
         if downloading {
-            v.system_symbol("sidebar_update_glyph", "arrow.down.circle", 15.0, 12.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
             v.text("sidebar_update_progress", "${shell.update_progress}%", label_st)
         } else if ready {
-            v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 15.0, 12.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
             v.text("sidebar_update_label", gx_text(shell.lang, "Restart to update", "重启更新"), label_st)
         } else if checking {
-            v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 15.0, 12.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
             v.text("sidebar_update_label", gx_text(shell.lang, "Checking…", "检查中…"), label_st)
-        } else {
-            v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
         }
     }
 }
