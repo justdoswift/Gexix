@@ -69,6 +69,12 @@ pub const GX_SIDE_GROUP_SPACING: f32 = 8.0
 pub const GX_SIDE_FOOTER_H: f32 = 22.0
 /// Width of the icon-only check-updates button at the left of the footer.
 pub const GX_SIDE_UPDATE_W: f32 = GX_SIDE_BTN_W
+/// Width while the footer shows update status text (checking / progress / restart).
+pub const GX_SIDE_UPDATE_WIDE_W: f32 = 84.0
+
+pub fn gx_side_update_width(shell: GxShell) -> f32 {
+    if shell.update_checking || shell.update_downloading || shell.update_ready { GX_SIDE_UPDATE_WIDE_W } else { GX_SIDE_UPDATE_W }
+}
 pub const GX_SIDE_FOOTER_BOTTOM: f32 = 8.0
 /// Menu panel padding and row height.
 pub const GX_SIDE_MENU_PAD: f32 = 4.0
@@ -134,6 +140,12 @@ pub struct GxShell {
     pub app_version: str = ""
     /// Installed sweet-blood runtime version, shown in parentheses.
     pub bolt_version: str = ""
+    /// Update state shown in the footer: checking, downloading progress, or ready to restart.
+    pub update_checking: bool = false
+    pub update_downloading: bool = false
+    pub update_ready: bool = false
+    pub update_progress: u8 = 0u8
+    pub update_version: str = ""
     /// Last pointer position in window points (-1 = no pointer yet).
     pub hover_x: f32 = -1.0,
     pub hover_y: f32 = -1.0,
@@ -233,7 +245,8 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
         let footer_top: f32 = win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
         if y >= footer_top && y < footer_top + GX_SIDE_FOOTER_H {
             let update_left: f32 = GX_SIDE_PAD_R
-            if x >= update_left && x < update_left + GX_SIDE_UPDATE_W {
+            let update_w: f32 = gx_side_update_width(shell)
+            if x >= update_left && x < update_left + update_w {
                 return .CheckUpdates
             }
             let gear_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
@@ -459,18 +472,12 @@ priv fn gx_side_hovered(hover_hit: GxSideHit, mark: u32) -> bool {
 priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, c: GxColors, color: ui.Color, hovered: bool, pressed: bool, mut v: ui.View<Msg>) {
     let key: str = "sidebar_icon_${mark}"
     let lit: bool = hovered || pressed
-    let glass_on: bool = c.liquid && lit
     let st: ui.StyleId = v.style(ui.Style {
         bg: if pressed { .Some(c.hover) } else if lit { .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.hover }) } else { .None },
         radius: 11.0,
-        border_w: if glass_on { 1.0 } else { 0.0 },
-        border: if glass_on { .Some(gx_glass_rim_ink(c, false)) } else { .None },
-        glass: if glass_on { ui.Glass.Pill } else { ui.Glass.Flat },
-        glass_rim: if glass_on { .Some(gx_glass_rim(c, false)) } else { .None },
-        shadow_blur: if glass_on { 6.0 } else { 0.0 },
-        shadow_dy: if glass_on { 1.0 } else { 0.0 },
-        shadow_alpha: if glass_on { 0.07 } else { 0.0 },
-        scale: if pressed { 0.94 } else { 1.0 },
+        corners: ui.CornerShape.Capsule,
+        glass: ui.Glass.Flat,
+        scale: if pressed { 0.96 } else { 1.0 },
     })
     v.row(key, ui.Box {
         style: st,
@@ -485,32 +492,46 @@ priv fn gx_draw_side_icon<Msg>(mark: u32, symbol: str, c: GxColors, color: ui.Co
     }
 }
 
-/// Draws the footer's icon-only check-updates button (no visible text label).
-priv fn gx_draw_side_update_button<Msg>(c: GxColors, hovered: bool, pressed: bool, lang: GxLang, mut v: ui.View<Msg>) {
-    let _ = lang
+/// Draws the footer's update control: icon idle, progress while downloading,
+/// and a “restart to update” button once the download is verified.
+priv fn gx_draw_side_update_button<Msg>(c: GxColors, hovered: bool, pressed: bool, shell: GxShell, mut v: ui.View<Msg>) {
+    let ready: bool = shell.update_ready
+    let downloading: bool = shell.update_downloading
+    let checking: bool = shell.update_checking && !downloading && !ready
+    let w: f32 = gx_side_update_width(shell)
     let lit: bool = hovered || pressed
-    let glass_on: bool = c.liquid && lit
     let st: ui.StyleId = v.style(ui.Style {
-        bg: if pressed { .Some(c.hover) } else if lit { .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.hover }) } else { .None },
+        bg: if pressed { .Some(c.hover) } else if lit || ready { .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.hover }) } else { .None },
         radius: 11.0,
-        border_w: if glass_on { 1.0 } else { 0.0 },
-        border: if glass_on { .Some(gx_glass_rim_ink(c, false)) } else { .None },
-        glass: if glass_on { ui.Glass.Pill } else { ui.Glass.Flat },
-        glass_rim: if glass_on { .Some(gx_glass_rim(c, false)) } else { .None },
-        shadow_blur: if glass_on { 6.0 } else { 0.0 },
-        shadow_dy: if glass_on { 1.0 } else { 0.0 },
-        shadow_alpha: if glass_on { 0.07 } else { 0.0 },
-        scale: if pressed { 0.94 } else { 1.0 },
+        corners: ui.CornerShape.Capsule,
+        glass: ui.Glass.Flat,
+        scale: if pressed { 0.97 } else { 1.0 },
     })
-    let ink: ui.Color = if lit { c.text } else { c.muted }
+    let ink: ui.Color = if lit || ready { c.text } else { c.muted }
+    let label_st: ui.StyleId = v.style(ui.Style {
+        color: .Some(ink),
+        font: ui.Font.sized(11.0, ui.FACE_MEDIUM),
+    })
     v.row("sidebar_update_btn", ui.Box {
         style: st,
-        w: .Fixed { pt: GX_SIDE_UPDATE_W },
+        w: .Fixed { pt: w },
         h: .Fixed { pt: GX_SIDE_BTN_H },
         align: .Center,
         justify: .Center,
+        gap: 4.0,
     }) { mut v =>
-        v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+        if downloading {
+            v.system_symbol("sidebar_update_glyph", "arrow.down.circle", 15.0, 12.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+            v.text("sidebar_update_progress", "${shell.update_progress}%", label_st)
+        } else if ready {
+            v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 15.0, 12.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+            v.text("sidebar_update_label", gx_text(shell.lang, "Restart to update", "重启更新"), label_st)
+        } else if checking {
+            v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 15.0, 12.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+            v.text("sidebar_update_label", gx_text(shell.lang, "Checking…", "检查中…"), label_st)
+        } else {
+            v.system_symbol("sidebar_update_glyph", "arrow.clockwise", 16.0, 13.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: ink })
+        }
     }
 }
 
@@ -542,21 +563,14 @@ priv fn gx_draw_side_row<Msg>(
     mut v: ui.View<Msg>,
 ) {
     let selected: bool = row.selected
-    // Rex dark rows are solid capsules (#2e2e30 fill, #333335 hairline),
-    // not glowing Liquid Glass pills. Light keeps the glass capsule.
-    let on_glass: bool = c.liquid && c.light && (selected || hovered || pressed)
-    let glass: ui.Glass = if on_glass { ui.Glass.Pill } else { ui.Glass.Flat }
     let fill: ui.Color = if c.liquid { if c.light { gx_glass_notice_tint(c) } else if selected { c.selection } else { c.hover } } else if selected { c.selection } else { c.hover }
-    let bg: Option<ui.Color> = if pressed && on_glass { .Some(fill) } else if pressed { .Some(c.hover) } else if selected || hovered { .Some(fill) } else { .None }
-    let ring: Option<ui.Color> = if on_glass { .Some(gx_glass_rim_ink(c, selected)) } else if selected { .Some(if c.light { c.border } else { c.hover }) } else { .None }
+    let bg: Option<ui.Color> = if pressed { .Some(c.hover) } else if selected || hovered { .Some(fill) } else { .None }
     let lift: f32 = if selected { if c.liquid { if c.light { 9.0 } else { 0.0 } } else if c.light { 8.0 } else { 0.0 } } else { 0.0 }
     let st: ui.StyleId = v.style(ui.Style {
         bg: bg,
         radius: GX_SIDE_ROW_RADIUS,
-        border_w: if selected || on_glass { 1.0 } else { 0.0 },
-        border: ring,
-        glass: glass,
-        glass_rim: if on_glass { .Some(gx_glass_rim(c, selected)) } else { .None },
+        corners: ui.CornerShape.Capsule,
+        glass: ui.Glass.Flat,
         shadow_blur: lift,
         shadow_dy: if lift > 0.0 { 1.0 } else { 0.0 },
         shadow_alpha: if lift > 0.0 { if c.light { 0.16 } else { 0.34 } } else { 0.0 },
@@ -575,7 +589,7 @@ priv fn gx_draw_side_row<Msg>(
     }
     let box_key: str = "side_row_box_${mark}"
     let key: str = "side_row_${mark}"
-    let row_shadow: ui.StyleId = v.style(if on_glass { ui.Style { radius: 16.0, glass: ui.Glass.Flat, shadow_blur: if pressed { 4.0 } else { 10.0 }, shadow_dy: if pressed { 1.0 } else { 3.0 }, shadow_alpha: if pressed { 0.14 } else if c.light { 0.18 } else { 0.36 } } } else { ui.Style { radius: 16.0, glass: ui.Glass.Flat } })
+    let row_shadow: ui.StyleId = v.style(if selected && c.light && c.liquid { ui.Style { radius: 16.0, corners: ui.CornerShape.Capsule, glass: ui.Glass.Flat, shadow_blur: if pressed { 4.0 } else { 10.0 }, shadow_dy: if pressed { 1.0 } else { 3.0 }, shadow_alpha: if pressed { 0.14 } else { 0.18 } } } else { ui.Style { radius: 16.0, corners: ui.CornerShape.Capsule, glass: ui.Glass.Flat } })
     v.col(box_key, ui.Box { w: .Fill, h: .Fixed { pt: GX_SIDE_ROW_PITCH }, justify: .Center }) { mut v =>
         v.col("side_row_shadow_${mark}", ui.Box { style: row_shadow, w: .Fill, h: .Fixed { pt: GX_SIDE_ROW_H }, gap: 0.0 }) { mut v =>
         v.row(key, ui.Box {
@@ -629,10 +643,8 @@ priv fn gx_draw_group_action<Msg>(gi: u64, slot: u32, symbol: str, size: f32, ho
     let st: ui.StyleId = v.style(ui.Style {
         bg: if lit { .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.hover }) } else { .None },
         radius: 10.0,
-        border_w: if lit && c.liquid { 1.0 } else { 0.0 },
-        border: if lit && c.liquid { .Some(gx_glass_rim_ink(c, false)) } else { .None },
-        glass: if lit && c.liquid { ui.Glass.Pill } else { ui.Glass.Flat },
-        glass_rim: if lit && c.liquid { .Some(gx_glass_rim(c, false)) } else { .None },
+        corners: ui.CornerShape.Capsule,
+        glass: ui.Glass.Flat,
     })
     v.row(key, ui.Box { style: st, w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
         v.system_symbol("${key}_icon", symbol, size, size - 1.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: if lit { c.text } else { c.muted } })
@@ -673,14 +685,11 @@ priv fn gx_draw_side_group<Msg>(
         .GroupClose { index } => index == gi,
         _ => false,
     }
-    let head_glass: bool = c.liquid && (head_pressed || head_hover)
     let head_st: ui.StyleId = v.style(ui.Style {
         bg: if head_pressed || head_hover { .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.hover }) } else { .None },
         radius: 8.0,
-        border_w: if head_glass { 1.0 } else { 0.0 },
-        border: if head_glass { .Some(gx_glass_rim_ink(c, false)) } else { .None },
-        glass: if head_glass { ui.Glass.Pill } else { ui.Glass.Flat },
-        glass_rim: if head_glass { .Some(gx_glass_rim(c, false)) } else { .None },
+        corners: ui.CornerShape.Rounded,
+        glass: ui.Glass.Flat,
         scale: if head_pressed { 0.985 } else { 1.0 },
     })
     let key: str = "side_group_${gi}"
@@ -834,10 +843,6 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
         }
         // Footer: a hairline over stats on the left and settings on the right.
         v.rect("sidebar_footer_divider", ui.Box { style: divider, w: .Fill, h: .Fixed { pt: 1.0 } })
-        let version_st: ui.StyleId = v.style(ui.Style {
-            color: .Some(c.muted),
-            font: ui.Font.sized(10.0, ui.FACE_REGULAR),
-        })
         v.row("sidebar_footer", ui.Box {
             w: .Fill,
             h: .Fixed { pt: GX_SIDE_FOOTER_H },
@@ -851,11 +856,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
                 align: .Center,
                 gap: 6.0,
             }) { mut v =>
-                gx_draw_side_update_button(c, gx_side_hovered(hover_hit, 13u32), gx_side_pressed(press_hit, 13u32), shell.lang, mut v)
-                let version: str = gx_version_label(shell.app_version, shell.bolt_version)
-                if version.len() > 0u64 {
-                    v.text("sidebar_version", version, version_st)
-                }
+                gx_draw_side_update_button(c, gx_side_hovered(hover_hit, 13u32), gx_side_pressed(press_hit, 13u32), shell, mut v)
             }
             v.spacer("sidebar_footer_spacer", .Fill, .Fixed { pt: 1.0 })
             gx_draw_side_icon(12u32, "gearshape", c, c.muted, gx_side_hovered(hover_hit, 12u32), gx_side_pressed(press_hit, 12u32), mut v)
@@ -1050,14 +1051,9 @@ priv fn gx_draw_chip<Msg>(
 ) {
     let st: ui.StyleId = v.style(ui.Style {
         radius: GX_CHIP_RADIUS,
+        corners: ui.CornerShape.Rounded,
         bg: .Some(if c.liquid { gx_glass_chip_tint(c) } else { c.surface }),
-        border_w: 1.0,
-        border: .Some(if c.liquid { gx_glass_rim_ink(c, false) } else { c.border }),
-        glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
-        glass_rim: if c.liquid { .Some(gx_glass_rim(c, false)) } else { .None },
-        shadow_blur: if c.liquid { 8.0 } else { 0.0 },
-        shadow_dy: if c.liquid { 1.0 } else { 0.0 },
-        shadow_alpha: if c.liquid { 0.08 } else { 0.0 },
+        glass: ui.Glass.Flat,
         pad: ui.Insets { left: GX_CHIP_PAD_X, top: 0.0, right: GX_CHIP_PAD_X, bottom: 0.0, specified: true },
     })
     let ink: ui.StyleId = v.style(ui.Style {
@@ -1251,17 +1247,11 @@ pub fn gx_title_btn_code(hit: GxTitleHit) -> u8 {
 
 priv fn gx_draw_title_button<Msg>(key: str, icon_key: str, symbol: str, sw: f32, sh: f32, hovered: bool, c: GxColors, mut v: ui.View<Msg>) {
     let lit: bool = hovered
-    let glass_on: bool = lit && c.liquid
     let st: ui.StyleId = v.style(ui.Style {
         bg: if lit { .Some(c.hover) } else { .None },
         radius: 11.0,
-        border_w: if glass_on { 1.0 } else { 0.0 },
-        border: if glass_on { .Some(gx_glass_rim_ink(c, false)) } else { .None },
-        glass: if glass_on { ui.Glass.Pill } else { ui.Glass.Flat },
-        glass_rim: if glass_on { .Some(gx_glass_rim(c, false)) } else { .None },
-        shadow_blur: if glass_on { 6.0 } else { 0.0 },
-        shadow_dy: if glass_on { 1.0 } else { 0.0 },
-        shadow_alpha: if glass_on { 0.07 } else { 0.0 },
+        corners: ui.CornerShape.Capsule,
+        glass: ui.Glass.Flat,
     })
     let ink: ui.Color = if lit { c.text } else { c.muted }
     v.row(key, ui.Box { style: st, w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center }) { mut v =>
@@ -1285,11 +1275,9 @@ priv fn gx_draw_titlebar<Msg>(key_mark: u32, title: str, path: str, branch: str,
     let name_glass: bool = c.liquid && name_on
     let name_chip: ui.StyleId = v.style(ui.Style {
         radius: GX_CHIP_RADIUS,
+        corners: ui.CornerShape.Capsule,
         bg: if name_glass { .Some(gx_glass_chip_tint(c)) } else if name_on { .Some(c.hover) } else { .None },
-        border_w: 1.0,
-        border: .Some(if name_glass { gx_glass_rim_ink(c, false) } else if name_on { c.border } else { ui.Color { a: 0.0, ..c.text } }),
-        glass: if name_glass { ui.Glass.Pill } else { ui.Glass.Flat },
-        glass_rim: if name_glass { .Some(gx_glass_rim(c, false)) } else { .None },
+        glass: ui.Glass.Flat,
         pad: ui.Insets { left: GX_TITLE_CHIP_PAD, top: 0.0, right: GX_TITLE_CHIP_PAD, bottom: 0.0, specified: true },
     })
     v.row("titlebar${suf}", ui.Box {
@@ -1340,9 +1328,8 @@ pub fn gx_draw_drag_ghost(title: str, hint: str, x: f32, y: f32, colors: GxColor
     let oy: f32 = if ty < 4.0 { 4.0 } else { ty }
     let st: ui.StyleId = v.style(ui.Style {
         bg: .Some(colors.surface),
-        border_w: 1.0,
-        border: .Some(colors.border),
         radius: 8.0,
+        corners: ui.CornerShape.Rounded,
         pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true },
         shadow_blur: 16.0,
         shadow_dy: 5.0,
@@ -1410,7 +1397,7 @@ pub fn gx_draw_drop_target(l: GxLayout, target_id: u64, zone: GxDropZone, view_w
             let st: ui.StyleId = v.style(ui.Style {
                 radius: 16.0,
                 radii: .Some(radii),
-                squircle: true,
+                corners: ui.CornerShape.Rounded,
                 bg: .Some(ui.Color { a: 0.16, ..accent }),
                 border_w: 1.0,
                 border: .Some(ui.Color { a: 0.90, ..accent }),
@@ -1502,9 +1489,8 @@ pub fn gx_draw_shell<Msg>(
     } else {
         ui.Style {
             radius: 16.0,
+            corners: ui.CornerShape.Rounded,
             bg: .Some(c.surface),
-            border_w: 1.0,
-            border: .Some(if c.light { ui.Color { a: 0.14, ..c.text } } else { c.border }),
             glass: ui.Glass.Flat,
             shadow_blur: 14.0,
             shadow_dy: 2.0,
@@ -1579,7 +1565,11 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         .NewSession => gx_text(shell.lang, "New project", "新建项目"),
         .Stats => gx_text(shell.lang, "Stats", "统计"),
         .Settings => gx_text(shell.lang, "Settings (⌘,)", "设置 (⌘,)"),
-        .CheckUpdates => gx_text(shell.lang, "Check for updates", "检查更新"),
+        .CheckUpdates => {
+            let version: str = gx_version_label(shell.app_version, shell.bolt_version)
+            let base: str = if shell.update_ready { gx_text(shell.lang, "Restart to update", "重启更新") } else { gx_text(shell.lang, "Check for updates", "检查更新") }
+            if version.len() > 0u64 { "${base} · ${version}" } else { base }
+        }
         .GroupPlus { .. } => gx_text(shell.lang, "New session", "新建会话"),
         .GroupMenu { .. } => gx_text(shell.lang, "Project menu", "项目菜单"),
         .GroupClose { .. } => gx_text(shell.lang, "Close project", "关闭项目"),
@@ -1648,7 +1638,7 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
         }
         .CheckUpdates => {
             let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
-            .Some(ui.Rect { x: GX_SIDE_PAD_R, y: footer_top, w: GX_SIDE_UPDATE_W, h: GX_SIDE_FOOTER_H })
+            .Some(ui.Rect { x: GX_SIDE_PAD_R, y: footer_top, w: gx_side_update_width(shell), h: GX_SIDE_FOOTER_H })
         }
         .GroupPlus { index } => gx_sidebar_group_row_rect(shell, index),
         .GroupMenu { index } => gx_sidebar_group_row_rect(shell, index),

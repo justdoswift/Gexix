@@ -72,15 +72,14 @@ test "Liquid Glass knobs follow appearance and switch off cleanly" {
 
 test "glass surfaces carry paper tints and lit rims" {
     let light: GxColors = gx_colors_for(true)
-    let dark: GxColors = gx_colors_for(false)
     assert gx_glass_paper_tint(light).a == 1.0
     assert gx_glass_notice_tint(light).a == 1.0
     assert gx_glass_chip_tint(light).a == 1.0
     let pane: ui.Style = gx_glass_pane_style(light, true)
-    assert pane.glass is ui.Glass.Surface
+    assert pane.glass is ui.Glass.Flat
+    assert pane.border_w == 0.0
+    assert pane.glass_rim is .None
     assert pane.shadow_alpha > 0.0 && pane.shadow_alpha < 0.15
-    let rim: ui.GlassRim = gx_glass_rim(dark, false)
-    assert rim.width == 1.0 && rim.glow > 0.0 && rim.sheen > 0.0
 }
 
 test "theme env carries the four GEXI_THEME entries" {

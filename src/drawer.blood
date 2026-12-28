@@ -507,11 +507,7 @@ pub fn gx_draw_drawer(d: GxDrawer, colors: GxColors, lang: GxLang, view_w: f32, 
     let panel_bg: ui.Color = if use_glass { gx_glass_paper_tint(colors) } else { colors.bg }
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(panel_bg),
-        border_w: 1.0,
-        border: .Some(if use_glass { gx_glass_rim_ink(colors, false) } else { colors.border }),
-        glass: if use_glass { ui.Glass.Surface } else { ui.Glass.Flat },
-        glass_rim: if use_glass { .Some(gx_glass_rim(colors, false)) } else { .None },
-        frost: if use_glass { 0.65 } else { 0.0 },
+        glass: ui.Glass.Flat,
         clip_children: true,
     })
     let sh_wide: ui.StyleId = v.style(ui.Style {

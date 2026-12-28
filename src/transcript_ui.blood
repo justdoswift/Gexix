@@ -554,9 +554,8 @@ priv fn gx_draw_pane_leaf(
     } else {
         ui.Style {
             radius: 10.0,
+            corners: ui.CornerShape.Rounded,
             bg: .Some(c.surface),
-            border_w: 1.0,
-            border: .Some(if c.light { if focused { c.muted } else { c.border } } else { c.border }),
             glass: ui.Glass.Flat,
             clip_children: true,
         }
@@ -687,12 +686,9 @@ pub fn gx_search_palette(
     let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(panel_bg)
-        border_w: 1.0
-        border: .Some(if colors.liquid { gx_glass_rim_ink(colors, true) } else { colors.border })
-        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat }
-        glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, true)) } else { .None }
-        frost: if colors.liquid { 0.7 } else { 0.0 }
+        glass: ui.Glass.Flat
         radius: 12.0
+        corners: ui.CornerShape.Rounded
         pad: ui.Insets.all(GX_SEARCH_PAD)
     })
     let search_sh_wide: ui.StyleId = v.style(ui.Style {
@@ -755,9 +751,8 @@ pub fn gx_search_palette(
                     let selected: bool = index == cursor
                     let row_st: ui.StyleId = v.style(ui.Style {
                         bg: .Some(colors.selection)
-                        border_w: 1.0
-                        border: .Some(colors.border)
                         radius: 8.0
+                        corners: ui.CornerShape.Rounded
                         pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 0.0, specified: true }
                     })
                     let plain_st: ui.StyleId = v.style(ui.Style {
@@ -856,9 +851,8 @@ pub fn gx_rename_palette(
     let _ = view_h
     let box_st: ui.StyleId = v.style(ui.Style {
         radius: 8.0,
+        corners: ui.CornerShape.Rounded,
         bg: .Some(colors.surface),
-        border_w: 1.0,
-        border: .Some(colors.border),
         pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
         shadow_blur: 16.0,
         shadow_dy: 4.0,
@@ -906,9 +900,8 @@ pub fn gx_find_palette(
     let _ = view_h
     let box_st: ui.StyleId = v.style(ui.Style {
         radius: 8.0,
+        corners: ui.CornerShape.Rounded,
         bg: .Some(colors.surface),
-        border_w: 1.0,
-        border: .Some(colors.border),
         pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true },
         shadow_blur: 16.0,
         shadow_dy: 4.0,

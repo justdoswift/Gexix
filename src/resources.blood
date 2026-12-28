@@ -726,12 +726,9 @@ pub fn gx_draw_resource_popover(open: bool, m: GxResMeter, colors: GxColors, lan
     let panel_bg: ui.Color = if colors.liquid { gx_glass_paper_tint(colors) } else { colors.surface }
     let panel_st: ui.StyleId = v.style(ui.Style {
         bg: .Some(panel_bg),
-        border_w: 1.0,
-        border: .Some(if colors.liquid { gx_glass_rim_ink(colors, true) } else { colors.border }),
-        glass: if colors.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
-        glass_rim: if colors.liquid { .Some(gx_glass_rim(colors, true)) } else { .None },
-        frost: if colors.liquid { 0.7 } else { 0.0 },
+        glass: ui.Glass.Flat,
         radius: 16.0,
+        corners: ui.CornerShape.Rounded,
         clip_children: true,
     })
     let res_sh_wide: ui.StyleId = v.style(ui.Style {

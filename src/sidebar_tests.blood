@@ -220,3 +220,25 @@ test "pane pointer events are shifted into the terminal's content origin" {
     let same: ui.engine.HostEvent = gx_pane_local_event(resize)
     assert same.a == 1440i32 && same.b == 900i32
 }
+
+test "footer update button expands for progress and restart, and tooltip carries version" {
+    let shell: GxShell = gx_demo_shell()
+    let win_h: f32 = 700.0
+    shell.win_h = win_h
+    shell.app_version = "0.0.22"
+    shell.bolt_version = "0.0.1"
+    assert gx_side_update_width(shell) == GX_SIDE_UPDATE_W
+    shell.update_downloading = true
+    shell.update_progress = 42u8
+    assert gx_side_update_width(shell) == GX_SIDE_UPDATE_WIDE_W
+    shell.update_downloading = false
+    shell.update_ready = true
+    assert gx_side_update_width(shell) == GX_SIDE_UPDATE_WIDE_W
+    let footer_y: f32 = win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H * 0.5
+    shell.hover_x = GX_SIDE_PAD_R + GX_SIDE_BTN_W * 0.5
+    shell.hover_y = footer_y
+    let tip: str = gx_sidebar_tip(shell)
+    assert tip.contains("0.0.22")
+    assert tip.contains("0.0.1")
+    assert tip.contains("重启更新")
+}

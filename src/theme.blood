@@ -149,53 +149,17 @@ pub fn gx_glass_chip_tint(c: GxColors) -> ui.Color {
 /// spatial in sRGB, so encoding a linear-premultiplied tint would wash out;
 /// pre-darkening the linear channels makes the 55% veil land on the sidebar's
 /// tan (#d2c9b9) while leaving ~45% of the native glass and desktop visible.
-/// The ink the glass shader lights along a surface's rim.
-pub fn gx_glass_rim_ink(c: GxColors, focused: bool) -> ui.Color {
-    if c.light {
-        return ui.Color.from_rgb(0xffffffffu32, if focused { 0.92 } else { 0.78 })
-    }
-    ui.Color.from_rgb(0xffffffffu32, if focused { 0.30 } else { 0.22 })
-}
-
-/// Per-quad Liquid Glass optics: rim line, glow spread, Fresnel sheen,
-/// corner catch-light and wash. Focused surfaces catch a little more light.
-pub fn gx_glass_rim(c: GxColors, focused: bool) -> ui.GlassRim {
-    if c.light {
-        return ui.GlassRim {
-            width: 1.0,
-            glow_spread: if focused { 22.0 } else { 16.0 },
-            glow: if focused { 0.14 } else { 0.10 },
-            prism: 0.0,
-            sheen: if focused { 0.90 } else { 0.70 },
-            corner: 0.65,
-            wash: if focused { 0.035 } else { 0.025 },
-        }
-    }
-    ui.GlassRim {
-        width: 1.0,
-        glow_spread: if focused { 16.0 } else { 12.0 },
-        glow: if focused { 0.09 } else { 0.055 },
-        prism: 0.0,
-        sheen: if focused { 0.55 } else { 0.36 },
-        corner: 0.5,
-        wash: if focused { 0.025 } else { 0.015 },
-    }
-}
-
 /// The shared pane-card glass: translucent paper, lit rim, no cast shadow
 /// (system glass lights its own edge instead of casting one).
 pub fn gx_glass_pane_style(c: GxColors, focused: bool) -> ui.Style {
     ui.Style {
         radius: 16.0,
-        squircle: true,
+        corners: ui.CornerShape.Rounded,
         bg: .Some(gx_glass_paper_tint(c)),
-        border_w: 1.0,
-        // Rex dark panel has a visible #3a3e43 hairline; light keeps the glass rim.
-        border: .Some(if c.light { gx_glass_rim_ink(c, focused) } else { c.border }),
-        glass: ui.Glass.Surface,
-        // Rex dark panel is a crisp 1px hairline, not a glowing glass rim.
-        glass_rim: if c.light { .Some(gx_glass_rim(c, focused)) } else { .None },
-        // Soft falloff under the card edge, as Rex glass reads against the canvas.
+        border_w: 0.0,
+        border: .None,
+        glass: ui.Glass.Flat,
+        glass_rim: .None,
         shadow_blur: 18.0,
         shadow_dy: 3.0,
         shadow_alpha: if c.light { 0.10 } else { 0.30 },
@@ -207,9 +171,9 @@ pub fn gx_glass_pane_style(c: GxColors, focused: bool) -> ui.Style {
 /// glass quads, so the shadow must live on Flat wrappers around the card.
 pub fn gx_glass_shadow_style(c: GxColors, focused: bool, layer: u32) -> ui.Style {
     if layer == 0u32 {
-        return ui.Style { radius: 16.0, squircle: true, glass: ui.Glass.Flat, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: if c.light { 0.09 } else { 0.28 } }
+        return ui.Style { radius: 16.0, corners: ui.CornerShape.Rounded, glass: ui.Glass.Flat, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: if c.light { 0.09 } else { 0.28 } }
     }
-    ui.Style { radius: 16.0, squircle: true, glass: ui.Glass.Flat, shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: if c.light { if focused { 0.15 } else { 0.11 } } else { if focused { 0.38 } else { 0.30 } } }
+    ui.Style { radius: 16.0, corners: ui.CornerShape.Rounded, glass: ui.Glass.Flat, shadow_blur: 22.0, shadow_dy: 6.0, shadow_alpha: if c.light { if focused { 0.15 } else { 0.11 } } else { if focused { 0.38 } else { 0.30 } } }
 }
 
 /// A frosted scrim over an inactive pane's body: the overlay backdrop frost
@@ -222,7 +186,7 @@ pub fn gx_glass_blur_style(c: GxColors, t: f32) -> ui.Style {
         bg: .Some(if c.light { ui.Color { a: 0.07, ..c.bg } } else { ui.Color { a: 0.10, ..c.surface } }),
         frost: 0.48,
         radii: .Some(ui.CornerRadii { tl: 0.0, tr: 0.0, br: 16.0, bl: 16.0 }),
-        squircle: true,
+        corners: ui.CornerShape.Rounded,
         opacity: t,
     }
 }

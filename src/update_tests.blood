@@ -35,3 +35,16 @@ test "update notices report failure, up-to-date and newer versions" {
     assert gx_update_failed_notice(.En) == "Update failed. Please try again later."
     assert gx_update_release_url(" v0.0.17\n") == "https://github.com/justdoswift/Gexix/releases/download/v0.0.17/Gexix-0.0.17.zip"
 }
+
+test "update progress parser keeps the latest percentage" {
+    assert gx_update_parse_progress("") == 0u8
+    assert gx_update_parse_progress("PROGRESS 1\nPROGRESS 42\n") == 42u8
+    assert gx_update_parse_progress("PROGRESS 80\nPROGRESS 100\nok") == 100u8
+    assert gx_update_parse_progress("PROGRESS 150\n") == 100u8
+    assert gx_update_parse_progress("no markers") == 0u8
+}
+
+test "update ready notice asks the user to restart" {
+    assert gx_update_ready_notice("0.0.23", .Zh).contains("重启更新")
+    assert gx_update_ready_notice("0.0.23", .En).contains("Restart to update")
+}

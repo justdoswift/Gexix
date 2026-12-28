@@ -143,6 +143,50 @@ pub fn gx_update_failed_notice(lang: GxLang) -> str {
     gx_text(lang, "Update failed. Please try again later.", "更新失败，请稍后重试")
 }
 
+pub fn gx_update_ready_notice(version: str, lang: GxLang) -> str {
+    let v: str = gx_trim_version(version)
+    match lang {
+        .Zh => if v.len() > 0u64 { "更新 ${v} 已下载，点击左下角「重启更新」" } else { "更新已下载，点击左下角「重启更新」" },
+        .En => if v.len() > 0u64 { "Update ${v} downloaded. Click Restart to update." } else { "Update downloaded. Click Restart to update." },
+    }
+}
+
+/// Parses the latest PROGRESS n marker emitted by the download script.
+pub fn gx_update_parse_progress(text: str) -> u8 {
+    let out: u8 = 0u8
+    let pos: u64 = 0u64
+    while pos < text.len() {
+        let rel: u64 = text[pos..text.len()].find("PROGRESS ") ?? text.len()
+        if pos + rel >= text.len() {
+            pos = text.len()
+        } else {
+            let start: u64 = pos + rel + 9u64
+            let i: u64 = start
+            let n: u64 = 0u64
+            let any: bool = false
+            while i < text.len() {
+                let b: u8 = text.byte(i)
+                if b >= 48u8 && b <= 57u8 {
+                    n = n * 10u64 + (b - 48u8).to_u64()
+                    any = true
+                    i += 1u64
+                } else {
+                    break
+                }
+            }
+            if any {
+                out = if n > 100u64 { 100u8 } else { n.to_u8() }
+            }
+            if i <= pos {
+                pos += 1u64
+            } else {
+                pos = i
+            }
+        }
+    }
+    out
+}
+
 @derive(Copy)
 pub enum GxUpdateStage {
     Idle,
@@ -156,6 +200,7 @@ pub struct GxUpdateCheck {
     pub stage: GxUpdateStage = GxUpdateStage.Idle,
     pub version: str = "",
     pub staging_dir: str = "",
+    pub progress: u8 = 0u8,
 }
 
 pub enum GxUpdateOutcome {
@@ -203,6 +248,7 @@ pub fn gx_update_start(mut u: GxUpdateCheck) -> bool needs { std.sys.Process } {
     u.stage = GxUpdateStage.Checking
     u.version = ""
     u.staging_dir = ""
+    u.progress = 0u8
     if gx_update_spawn(mut u, cmd) {
         return true
     }
@@ -223,15 +269,33 @@ pub fn gx_update_start_download(mut u: GxUpdateCheck, version: str) -> bool need
     lines.push("exec 2>/dev/null")
     lines.push("rm -rf \"$2\"")
     lines.push("mkdir -p \"$2\"")
-    lines.push("/usr/bin/curl -4 -fsSL --connect-timeout 5 --max-time 180 --retry 2 --retry-delay 1 -o \"$2/Gexix.zip\" \"$1\"")
+    lines.push("printf 'PROGRESS 1\\n'")
+    lines.push("TOTAL=$( (/usr/bin/curl -4 -fsSLI --connect-timeout 5 --max-time 15 \"$1\" || true) | /usr/bin/awk 'tolower($1)==\"content-length:\"{gsub(\"\\r\",\"\",$2); v=$2} END{if(v==\"\") print 0; else print v}' )")
+    lines.push("/usr/bin/curl -4 -fsSL --connect-timeout 5 --max-time 180 --retry 2 --retry-delay 1 -o \"$2/Gexix.zip\" \"$1\" &")
+    lines.push("CPID=$!")
+    lines.push("while kill -0 $$CPID 2>/dev/null; do")
+    lines.push("  if [ \"$$TOTAL\" -gt 0 ] 2>/dev/null; then")
+    lines.push("    SIZE=$(/usr/bin/stat -f%z \"$2/Gexix.zip\" 2>/dev/null || echo 0)")
+    lines.push("    PCT=$(( SIZE * 78 / TOTAL + 2 ))")
+    lines.push("    if [ \"$$PCT\" -gt 80 ]; then PCT=80; fi")
+    lines.push("    printf 'PROGRESS %s\\n' \"$$PCT\"")
+    lines.push("  fi")
+    lines.push("  sleep 0.3")
+    lines.push("done")
+    lines.push("wait $$CPID")
+    lines.push("printf 'PROGRESS 82\\n'")
     lines.push("/usr/bin/ditto -x -k \"$2/Gexix.zip\" \"$2/unpack\"")
+    lines.push("printf 'PROGRESS 88\\n'")
     lines.push("APP=\"$2/unpack/Gexix.app\"")
     lines.push("[ -d \"$$APP\" ]")
     lines.push("/usr/bin/codesign --verify --deep --strict \"$$APP\"")
+    lines.push("printf 'PROGRESS 94\\n'")
     lines.push("/usr/sbin/spctl --assess --type execute \"$$APP\"")
+    lines.push("printf 'PROGRESS 97\\n'")
     lines.push("GOT=$(/usr/libexec/PlistBuddy -c \"Print :CFBundleShortVersionString\" \"$$APP/Contents/Info.plist\")")
     lines.push("[ \"$$GOT\" = \"$3\" ]")
     lines.push("/usr/bin/xattr -dr com.apple.quarantine \"$$APP\" >/dev/null 2>&1 || true")
+    lines.push("printf 'PROGRESS 100\\n'")
     lines.push("printf ok")
     let script: str = std.text.join(lines, "\n")
     let cmd: std.sys.Command = std.sys.command("/bin/sh")
@@ -244,6 +308,7 @@ pub fn gx_update_start_download(mut u: GxUpdateCheck, version: str) -> bool need
     u.stage = GxUpdateStage.Downloading
     u.version = v
     u.staging_dir = dir
+    u.progress = 0u8
     if gx_update_spawn(mut u, cmd) {
         return true
     }
@@ -353,6 +418,11 @@ pub fn gx_update_step(mut u: GxUpdateCheck) -> GxUpdateOutcome needs { std.sys.P
             }
         }
     }
+    let seen_progress: str = std.text.from_utf8_lossy(u.raw.view_of())
+    let parsed_progress: u8 = gx_update_parse_progress(seen_progress)
+    if parsed_progress > 0u8 || u.stage is GxUpdateStage.Downloading {
+        u.progress = parsed_progress
+    }
     if eof {
         let closed: Result<std.sys.Output, std.sys.IoError> = try {
             .Ok(std.sys.IoChild.close(move child)?)
@@ -368,7 +438,11 @@ pub fn gx_update_step(mut u: GxUpdateCheck) -> GxUpdateOutcome needs { std.sys.P
         let downloading: bool = u.stage is GxUpdateStage.Downloading
         u.stage = GxUpdateStage.Idle
         if downloading {
-            return GxUpdateOutcome.Downloaded(close_ok && text.trim() == "ok")
+            let ok_now: bool = close_ok && text.trim() == "ok"
+            if ok_now {
+                u.progress = 100u8
+            }
+            return GxUpdateOutcome.Downloaded(ok_now)
         }
         if close_ok {
             return GxUpdateOutcome.Checked(text.trim().clone())
