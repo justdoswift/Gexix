@@ -132,7 +132,7 @@ test "new session adds and selects a row, then binds the backend id" {
     let g0: GxSideGroup = GxSideGroup { title: "one", dir: "/tmp/one", collapsed: true }
     g0.rows.push(GxSideRow { selected: true, id: "s-1", title: "first", resume: "s-1" })
     shell.groups.push(g0)
-    let row_i: u64 = gx_shell_add_session_row(mut shell, 0u64, "/tmp/one", "New session", "sweet-blood")
+    let row_i: u64 = gx_shell_add_session_row(mut shell, 0u64, "/tmp/one", "New session", "sweet-bolt")
     assert row_i == 1u64
     assert shell.groups[0u64].rows.len() == 2u64
     assert !shell.groups[0u64].collapsed

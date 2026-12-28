@@ -110,7 +110,7 @@ pub fn gx_sidebar_from_sessions() -> GxShell needs { std.sys.Env, std.sys.Fs, st
         }
         let short: str = if sid.len() > 8u64 { sid[0u64..8u64].clone() } else { sid.clone() }
         let title: str = "会话 $short"
-        let row: GxSideRow = GxSideRow { id: sid.clone(), title: title, resume: sid, dir: cwd, agent: "sweet-blood" }
+        let row: GxSideRow = GxSideRow { id: sid.clone(), title: title, resume: sid, dir: cwd, agent: "sweet-bolt" }
         shell.groups[group_at.to_u64()].rows.push(row)
     }
     shell

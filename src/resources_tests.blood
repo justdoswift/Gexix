@@ -40,6 +40,7 @@ test "ps parser accepts tabs, trims padding and preserves internal args spaces" 
     assert procs[0u64].args == "/Applications/Gexix.app/Contents/MacOS/Gexix --flag value"
     assert gx_res_base_name(procs[0u64].args) == "Gexix"
     assert gx_res_base_name("   ") == ""
+    assert gx_res_base_name("sweet-bolt --session abc") == "sweet-bolt"
     assert gx_res_base_name("sweet-blood --session abc") == "sweet-blood"
 }
 

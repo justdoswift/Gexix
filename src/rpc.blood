@@ -28,6 +28,11 @@ pub fn GxRpc.open(program: str, args: Vec<str>, cwd: str) -> GxRpc
         if sessions.len() > 0u64 {
             cmd.args.push("PI_BLOOD_SESSION_DIR=${sessions}")
         }
+    } else if program.contains("pi-bolt") || program.contains("sweet-bolt") {
+        let sessions: str = gx_sessions_root_in(home)
+        if sessions.len() > 0u64 {
+            cmd.args.push("PI_CODING_AGENT_SESSION_DIR=${sessions}")
+        }
     }
     cmd.args.push(program.clone())
     for a in args {

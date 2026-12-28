@@ -29,7 +29,7 @@ priv fn gx_version_segment(parts: Vec<str>, i: u64) -> u64 {
     n
 }
 
-/// Formats the Gexix version and the sweet-blood runtime version as "app(bolt)".
+/// Formats the Gexix version and the sweet-bolt runtime version as "app(bolt)".
 pub fn gx_version_label(app_version: str, bolt_version: str) -> str {
     let a: str = gx_trim_version(app_version)
     let b: str = gx_trim_version(bolt_version)

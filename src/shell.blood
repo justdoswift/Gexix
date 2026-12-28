@@ -106,7 +106,7 @@ pub struct GxSideRow {
     /// Working directory the session's PTY starts in: its first pane's
     /// workingDirectory, else its project's dir.
     pub dir: str = ""
-    /// Agent kind from the saved pane (sweet-blood, sweet-pig, sweet, claude,
+    /// Agent kind from the saved pane (sweet-bolt, sweet-blood, sweet-pig, sweet, claude,
     /// codex, ...); empty for a plain terminal session.
     pub agent: str = ""
     /// True while this session's agent is working on a turn; its mark slot
@@ -141,7 +141,7 @@ pub struct GxShell {
     pub pane_style: GxPaneStyle = .Comfortable
     /// Running Gexix bundle version, shown in the sidebar footer.
     pub app_version: str = ""
-    /// Installed sweet-blood runtime version, shown in parentheses.
+    /// Installed sweet-bolt runtime version, shown in parentheses.
     pub bolt_version: str = ""
     /// Update state shown in the footer: checking, downloading progress, or ready to restart.
     pub update_checking: bool = false
@@ -540,7 +540,7 @@ priv fn gx_draw_side_update_button<Msg>(c: GxColors, hovered: bool, pressed: boo
 
 /// Whether a sidebar row's saved agent is one of Sweet's runtimes.
 pub fn gx_side_agent_is_sweet(agent: str) -> bool {
-    agent == "sweet" || agent == "sweet-pig" || agent == "sweet-go" || agent == "sweet-blood"
+    agent == "sweet" || agent == "sweet-pig" || agent == "sweet-go" || agent == "sweet-bolt" || agent == "sweet-blood"
 }
 
 /// SF Symbol fallback for non-Sweet agent rows (and headless Sweet rows).

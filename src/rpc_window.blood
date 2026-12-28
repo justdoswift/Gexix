@@ -60,14 +60,24 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
         .Some(d) => "${d}/extensions",
         .None => match std.sys.Env.var("HOME") {
             .Some(h) => {
-                let bolt: str = "${h}/.local/share/sweet-blood/harness/extensions"
+                let bolt: str = "${h}/.local/share/sweet-bolt/harness/extensions"
+                let blood: str = "${h}/.local/share/sweet-blood/harness/extensions"
                 let plain: str = "${h}/Library/Application Support/sweet/harness/extensions"
                 let bolt_ok: bool = try {
                     std.sys.Fs.exists(bolt)?
                 } catch {
                     std.sys.IoError { .. } => false,
                 }
-                if bolt_ok { bolt } else { plain }
+                if bolt_ok {
+                    bolt
+                } else {
+                    let blood_ok: bool = try {
+                        std.sys.Fs.exists(blood)?
+                    } catch {
+                        std.sys.IoError { .. } => false,
+                    }
+                    if blood_ok { blood } else { plain }
+                }
             }
             .None => "",
         },
@@ -94,11 +104,11 @@ pub fn gx_rpc_harness_args() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     out
 }
 
-/// The program the RPC channel runs: pi-blood for the default `sweet-blood`
-/// (SWEET_BLOOD_PI / valid prebuilt cache / original), `SWEET_PI` for `sweet`,
+/// The program the RPC channel runs: Pi-Bolt for the default `sweet-bolt`
+/// (SWEET_BOLT_PI / valid prebuilt cache / original), `SWEET_PI` for `sweet`,
 /// or an explicit program unchanged.
-pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env } {
-    if program == "sweet-blood" {
+pub fn gx_rpc_program(program: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    if program == "sweet-bolt" {
         return gx_bolt_pi_path()
     }
     if program == "sweet" {
@@ -946,7 +956,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     } else {
         ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true }
     }
-    if opts.program == "sweet-blood" {
+    if opts.program == "sweet-bolt" {
         gx_bolt_sync_harness()
         gx_bolt_maybe_start_prebuild()
     }
@@ -1602,7 +1612,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             let title: str = gx_text(app.shell.lang, "New session", "新会话")
                             let status: str = gx_text(app.shell.lang, "new session", "新会话")
                             if index < app.shell.groups.len() {
-                                let _ = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title.clone(), "sweet-blood")
+                                let _ = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title.clone(), "sweet-bolt")
                             } else {
                                 gx_shell_clear_selection(mut app.shell)
                             }
@@ -1677,7 +1687,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 let title: str = gx_text(app.shell.lang, "New session", "新会话")
                                 let status: str = gx_text(app.shell.lang, "new session", "新会话")
                                 let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
-                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone(), agent: "sweet-blood" })
+                                rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: picked_dir.clone(), agent: "sweet-bolt" })
                                 app.shell.groups.push(GxSideGroup { title: gx_base_name(picked_dir), dir: picked_dir.clone(), rows: rows })
                                 let gi: u64 = app.shell.groups.len() - 1u64
                                 let _ = gx_shell_select(mut app.shell, gi, 0u64)
@@ -2569,10 +2579,10 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                     group_i = 0i64
                                 }
                                 if group_i >= 0i64 {
-                                    let _ = gx_shell_add_session_row(mut app.shell, group_i.to_u64(), dir_i.clone(), title.clone(), "sweet-blood")
+                                    let _ = gx_shell_add_session_row(mut app.shell, group_i.to_u64(), dir_i.clone(), title.clone(), "sweet-bolt")
                                 } else {
                                     let rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
-                                    rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: dir_i.clone(), agent: "sweet-blood" })
+                                    rows.push(GxSideRow { selected: true, id: "", title: title.clone(), dir: dir_i.clone(), agent: "sweet-bolt" })
                                     app.shell.groups.push(GxSideGroup { title: gx_base_name(dir_i), dir: dir_i.clone(), rows: rows })
                                     let gi: u64 = app.shell.groups.len() - 1u64
                                     let _ = gx_shell_select(mut app.shell, gi, 0u64)
