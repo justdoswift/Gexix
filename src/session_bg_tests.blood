@@ -72,6 +72,95 @@ test "terminal session switches keep the previous PTY and restore its pane" {
     }
 }
 
+test "focused PTY EOF is reported so the window can close instead of hanging" {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.os.Libc,
+        pty.PtySys,
+        std.sys.SleepSys,
+        std.tasks.Tasks = std.tasks.PoolTasks,
+    } {
+        let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+        let size: vt.GridSize = metrics.grid_for(800.0, 400.0)
+        let app: GxApp = GxApp {
+            pane: gx_pane_new(size.rows, size.cols, true),
+            shell: GxShell {},
+            colors: gx_colors_for(true),
+        }
+        app.layout = gx_layout_single("test")
+        let args: Vec<str> = Vec.new<str>()
+        args.push("-c")
+        args.push("printf hi; exit 0")
+        let empty: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+        let (slots1, ok) = gx_term_slots_open(move empty, 1u64, "/bin/sh", args.view_of(), "/tmp", size, true)
+        assert ok
+        let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
+        let exited: bool = false
+        let slots2: Vec<GxTermSlot> = slots1
+        for _ in 0..200 {
+            let (next, _got, ex) = gx_term_poll_slots(move slots2, mut app, mut rx, 0u64)
+            slots2 = next
+            if ex {
+                exited = true
+                break
+            }
+            let _ = std.sys.SleepSys.usleep(10_000i32)
+        }
+        assert exited
+        gx_term_slots_release(move slots2)
+    }
+}
+
+test "a parked session exiting does not report the focused pane as exited" {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.os.Libc,
+        pty.PtySys,
+        std.sys.SleepSys,
+        std.tasks.Tasks = std.tasks.PoolTasks,
+    } {
+        let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+        let size: vt.GridSize = metrics.grid_for(800.0, 400.0)
+        let app: GxApp = GxApp {
+            pane: gx_pane_new(size.rows, size.cols, true),
+            shell: GxShell {},
+            colors: gx_colors_for(true),
+        }
+        app.layout = gx_layout_single("test")
+        let cat_args: Vec<str> = Vec.new<str>()
+        let empty: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+        let (slots1, ok1) = gx_term_slots_open(move empty, 1u64, "/bin/cat", cat_args.view_of(), "/tmp", size, true)
+        assert ok1
+        let exit_args: Vec<str> = Vec.new<str>()
+        exit_args.push("-c")
+        exit_args.push("exit 0")
+        let (slots2, ok2) = gx_term_slots_open(move slots1, gx_TERM_PARK_BASE, "/bin/sh", exit_args.view_of(), "/tmp", size, true)
+        assert ok2
+        let rx: std.bytes.Bytes = std.bytes.Bytes.with_capacity(65_536u64)
+        let focused_exited: bool = false
+        let slots3: Vec<GxTermSlot> = slots2
+        for _ in 0..200 {
+            let (next, _got, ex) = gx_term_poll_slots(move slots3, mut app, mut rx, 0u64)
+            slots3 = next
+            if ex {
+                focused_exited = true
+                break
+            }
+            let _ = std.sys.SleepSys.usleep(10_000i32)
+        }
+        assert !focused_exited
+        gx_term_slots_release(move slots3)
+    }
+}
+
 test "an idle RPC session also parks in the background" {
     provide { std.sys.SystemProcess, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc } {
         let empty: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()

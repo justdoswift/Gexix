@@ -1220,16 +1220,18 @@ priv fn gx_term_feed_pane(mut app: GxApp, id: u64, bytes: [u8], now_ns: u64) {
     }
 }
 
-/// Drains every PTY session into its pane, returning the list and bytes fed.
+/// Drains every PTY session into its pane, returning the list, bytes fed, and
+/// whether the focused pane's session reached EOF (its child exited).
 priv fn gx_term_poll_slots(
     move slots: Vec<GxTermSlot>,
     mut app: GxApp,
     mut rx: std.bytes.Bytes,
     now_ns: u64,
-) -> (Vec<GxTermSlot>, u64) needs { pty.PtySys, std.os.Libc } {
+) -> (Vec<GxTermSlot>, u64, bool) needs { pty.PtySys, std.os.Libc } {
     let out: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
     let n: u64 = slots.len()
     let total: u64 = 0u64
+    let focused_exited: bool = false
     for _ in 0..n {
         let (slot, ok) = gx_term_slots_pop(mut slots)
         if ok {
@@ -1254,10 +1256,20 @@ priv fn gx_term_poll_slots(
                                         rx.clear()
                                     }
                                     .Pending => running = false,
-                                    .Eof => running = false,
+                                    .Eof => {
+                                        running = false
+                                        if sid == app.layout.focused {
+                                            focused_exited = true
+                                        }
+                                    }
                                 }
                             }
-                            .Err(_) => running = false,
+                            .Err(_) => {
+                                running = false
+                                if sid == app.layout.focused {
+                                    focused_exited = true
+                                }
+                            }
                         }
                     }
                     out.push_linear(GxTermSlot { id: sid, local: .Some(move live) })
@@ -1271,7 +1283,7 @@ priv fn gx_term_poll_slots(
         }
     }
     gx_term_slots_release(move slots)
-    (out, total)
+    (out, total, focused_exited)
 }
 
 /// Applies pane actions, routing bytes/resizes to the session of pane `pane_id`.
@@ -3211,8 +3223,26 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             restart_id = ""
             clear_selection = false
         }
-        let (slots_next, _got) = gx_term_poll_slots(move slots, mut app, mut rx, now_ns)
+        let (slots_next, _got, focused_exited) = gx_term_poll_slots(move slots, mut app, mut rx, now_ns)
         slots = slots_next
+        if focused_exited {
+            // The focused pane's child exited (Ctrl+C in Sweet, or a crash):
+            // close that pane when others remain, otherwise quit the window
+            // instead of leaving a dead PTY on screen.
+            if gx_layout_count(app.layout) >= 2u64 {
+                let closing: u64 = app.layout.focused
+                slots = gx_term_slots_close_id(move slots, closing)
+                let _ = gx_layout_close(mut app.layout, closing)
+                gx_term_adopt_focus(mut app, mut size)
+                let (slots_next2, new_focused_size) = gx_term_reflow(sh, move slots, mut app, metrics, effective_pt, now_ns)
+                slots = slots_next2
+                size = new_focused_size
+                scene.invalidate()
+            } else {
+                open = false
+                break
+            }
+        }
         let focused_now: u64 = app.layout.focused
         let tick_acts: Vec<ui.terminal.PaneAction> = Vec.new<ui.terminal.PaneAction>()
         app.pane.tick(now_ns, mut tick_acts)
