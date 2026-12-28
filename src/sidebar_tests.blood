@@ -38,13 +38,13 @@ test "titlebar geometry maps chips and action buttons" {
     assert gx_titlebar_hit(card_x + 5.0, y, card_x, card_y, card_w, GxPaneStyle.Comfortable) is GxTitleHit.None
 }
 
-test "footer has only the settings icon on the right" {
+test "footer has update on the left and settings on the right" {
     let shell: GxShell = gx_demo_shell()
     let win_h: f32 = 700.0
     let footer_y: f32 = win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H * 0.5
-    let left_x: f32 = GX_SIDE_BTN_RIGHT + GX_SIDE_BTN_W * 0.5
+    let left_x: f32 = GX_SIDE_PAD_R + GX_SIDE_BTN_W * 0.5
     let gear_x: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W * 0.5
-    assert gx_sidebar_hit(left_x, footer_y, win_h, shell) is GxSideHit.None
+    assert gx_sidebar_hit(left_x, footer_y, win_h, shell) is GxSideHit.CheckUpdates
     assert gx_sidebar_hit(gear_x, footer_y, win_h, shell) is GxSideHit.Settings
     // The empty middle of the footer is a miss, and so is the list above it.
     assert gx_sidebar_hit(120.0, footer_y, win_h, shell) is GxSideHit.None

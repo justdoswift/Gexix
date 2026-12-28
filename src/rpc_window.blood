@@ -1587,6 +1587,15 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             settings_host.show(gx_settings_path())
                             dirty = true
                         }
+                        .CheckUpdates => {
+                            app.shell.menu_open = false
+                            if gx_update_start(mut update_check) {
+                                gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Checking for updates…", "正在检查更新…"), now_ns)
+                            } else {
+                                gx_notice_show(mut app.shell, gx_update_notice("", "", app.shell.lang), now_ns)
+                            }
+                            dirty = true
+                        }
                         .ToggleSidebar => {
                             app.settings.sidebar_collapsed = !app.settings.sidebar_collapsed
                             app.shell.sidebar_shown = !app.settings.sidebar_collapsed

@@ -182,6 +182,7 @@ pub enum GxSideHit {
     /// Footer icons: usage stats at the left, settings at the right.
     Stats,
     Settings,
+    CheckUpdates,
 }
 
 /// Menu entries in draw order; Settings is only offered when the shell has a
@@ -274,6 +275,10 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
     if std.f32.is_finite(win_h) && win_h > 0.0 {
         let footer_top: f32 = win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
         if y >= footer_top && y < footer_top + GX_SIDE_FOOTER_H {
+            let update_left: f32 = GX_SIDE_PAD_R
+            if x >= update_left && x < update_left + GX_SIDE_BTN_W {
+                return .CheckUpdates
+            }
             let gear_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
             if x >= gear_left && x < gear_left + GX_SIDE_BTN_W {
                 return .Settings
@@ -494,6 +499,7 @@ priv fn gx_side_pressed(press_hit: GxSideHit, mark: u32) -> bool {
         .NewSession => mark == 3u32,
         .ToggleMenu => mark == 4u32,
         .Settings => mark == 12u32,
+        .CheckUpdates => mark == 13u32,
         _ => false,
     }
 }
@@ -506,6 +512,7 @@ priv fn gx_side_hovered(hover_hit: GxSideHit, mark: u32) -> bool {
         .NewSession => mark == 3u32,
         .ToggleMenu => mark == 4u32,
         .Settings => mark == 12u32,
+        .CheckUpdates => mark == 13u32,
         _ => false,
     }
 }
@@ -928,6 +935,7 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
             justify: .SpaceBetween,
             pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
         }) { mut v =>
+            gx_draw_side_icon(13u32, "arrow.clockwise", c, c.muted, gx_side_hovered(hover_hit, 13u32), gx_side_pressed(press_hit, 13u32), mut v)
             v.spacer("sidebar_footer_spacer", .Fill, .Fixed { pt: 1.0 })
             gx_draw_side_icon(12u32, "gearshape", c, c.muted, gx_side_hovered(hover_hit, 12u32), gx_side_pressed(press_hit, 12u32), mut v)
         }
@@ -1594,6 +1602,7 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         .ToggleMenu => gx_text(shell.lang, "Menu", "菜单"),
         .Stats => gx_text(shell.lang, "Stats", "统计"),
         .Settings => gx_text(shell.lang, "Settings (⌘,)", "设置 (⌘,)"),
+        .CheckUpdates => gx_text(shell.lang, "Check for updates", "检查更新"),
         .Menu { item } => gx_sidebar_menu_label(item, shell.lang),
         .GroupPlus { .. } => gx_text(shell.lang, "New session", "新建会话"),
         .GroupMenu { .. } => gx_text(shell.lang, "Project menu", "项目菜单"),
@@ -1662,6 +1671,10 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
             let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
             let left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
             .Some(ui.Rect { x: left, y: footer_top, w: GX_SIDE_BTN_W, h: GX_SIDE_FOOTER_H })
+        }
+        .CheckUpdates => {
+            let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
+            .Some(ui.Rect { x: GX_SIDE_PAD_R, y: footer_top, w: GX_SIDE_BTN_W, h: GX_SIDE_FOOTER_H })
         }
         .Menu { item } => {
             let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
