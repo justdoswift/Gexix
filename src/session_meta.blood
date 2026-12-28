@@ -1,0 +1,163 @@
+/// Gexix's own per-session metadata: a custom title and whether a session is
+/// archived. Stored beside the other Gexix state, never in Gexi's files.
+namespace gexix
+
+/// One session's overrides; an empty title means the default sidebar title.
+@derive(std.Json, Eq, Show)
+pub struct GxSessionMeta {
+    pub id: str = "",
+    pub title: str = "",
+    pub archived: bool = false,
+}
+
+/// The whole metadata file: a flat list keyed by session id.
+@derive(std.Json, Eq, Show)
+pub struct GxSessionMetaFile {
+    pub entries: Vec<GxSessionMeta> = Vec.new<GxSessionMeta>(),
+}
+
+/// Where the metadata lives under `home`.
+pub fn gx_session_meta_path_in(home: str) -> str {
+    if home.len() == 0u64 {
+        return ""
+    }
+    "${home}/Library/Application Support/Gexix/session-meta.json"
+}
+
+pub fn gx_session_meta_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => gx_session_meta_path_in(home),
+        .None => "",
+    }
+}
+
+/// The sidebar title a session shows before any rename: the first 8 id chars.
+pub fn gx_session_default_title(id: str) -> str {
+    let short: str = if id.len() > 8u64 { id[0u64..8u64].clone() } else { id.clone() }
+    "会话 ${short}"
+}
+
+/// Reads the metadata; a missing, unreadable or malformed file yields empty
+/// metadata so the sidebar still opens.
+pub fn gx_load_session_meta(path: str) -> GxSessionMetaFile needs { std.sys.Fs, std.os.Libc } {
+    if path.len() == 0u64 {
+        return GxSessionMetaFile {}
+    }
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            match kind {
+                std.sys.IoKind.NotFound => {},
+                _ => gx_log("gexix: cannot read ${path}\n"),
+            }
+            ""
+        },
+        std.Malformed { .. } => {
+            gx_log("gexix: ${path} is not UTF-8\n")
+            ""
+        },
+    }
+    if text.len() == 0u64 {
+        return GxSessionMetaFile {}
+    }
+    let parsed: Option<GxSessionMetaFile> = try {
+        .Some(std.json.decode<GxSessionMetaFile>(text)?)
+    } catch {
+        std.json.Bad { .. } => {
+            gx_log("gexix: ${path} did not parse; using empty metadata\n")
+            .None
+        },
+    }
+    match parsed {
+        .Some(m) => m,
+        .None => GxSessionMetaFile {},
+    }
+}
+
+/// Writes the metadata, creating its folder. Returns false on failure.
+pub fn gx_save_session_meta(path: str, m: GxSessionMetaFile) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if path.len() == 0u64 {
+        return false
+    }
+    let parent: str = gx_parent_dir(path)
+    if parent.len() > 0u64 {
+        let made: Result<(), std.sys.IoError> = try {
+            std.sys.Fs.make_dir_all(parent)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        match move made {
+            .Ok(_) => {},
+            .Err(_) => {
+                gx_log("gexix: cannot create ${parent}\n")
+                return false
+            }
+        }
+    }
+    let text: str = std.json.encode<GxSessionMetaFile>(m)
+    let wrote: Result<(), std.sys.IoError> = try {
+        std.sys.write_text(path, text)?
+        .Ok(())
+    } catch {
+        err => .Err(err),
+    }
+    match move wrote {
+        .Ok(_) => true,
+        .Err(_) => {
+            gx_log("gexix: cannot write ${path}\n")
+            false
+        },
+    }
+}
+
+/// The custom title stored for `id`, or "" when none was set.
+pub fn gx_meta_title(m: GxSessionMetaFile, id: str) -> str {
+    for i in 0..m.entries.len() {
+        if m.entries[i].id == id {
+            return m.entries[i].title.clone()
+        }
+    }
+    ""
+}
+
+/// Whether `id` is archived.
+pub fn gx_meta_archived(m: GxSessionMetaFile, id: str) -> bool {
+    for i in 0..m.entries.len() {
+        if m.entries[i].id == id {
+            return m.entries[i].archived
+        }
+    }
+    false
+}
+
+/// A copy of `m` with `id`'s title set; an empty title clears the override.
+pub fn gx_meta_set_title(move m: GxSessionMetaFile, id: str, title: str) -> GxSessionMetaFile {
+    if id.len() == 0u64 {
+        return m
+    }
+    for i in 0..m.entries.len() {
+        if m.entries[i].id == id {
+            m.entries[i].title = title.clone()
+            return m
+        }
+    }
+    m.entries.push(GxSessionMeta { id: id.clone(), title: title.clone(), archived: false })
+    m
+}
+
+/// A copy of `m` with `id`'s archived flag set.
+pub fn gx_meta_set_archived(move m: GxSessionMetaFile, id: str, archived: bool) -> GxSessionMetaFile {
+    if id.len() == 0u64 {
+        return m
+    }
+    for i in 0..m.entries.len() {
+        if m.entries[i].id == id {
+            m.entries[i].archived = archived
+            return m
+        }
+    }
+    m.entries.push(GxSessionMeta { id: id.clone(), title: "", archived: archived })
+    m
+}

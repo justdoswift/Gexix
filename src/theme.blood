@@ -19,13 +19,58 @@ pub struct GxThemePalette {
 /// The appearance a run should paint: the `--light` switch wins, then a pinned
 /// `light`/`dark` setting; `system` (or empty) keeps the dark default.
 pub fn gx_effective_light(flag_light: bool, appearance: str) -> bool {
+    gx_effective_light_for(flag_light, appearance, true)
+}
+
+/// The appearance for an explicit system darkness (`system_dark` true when macOS
+/// is in Dark Mode), so `system` can follow the OS without spawning a process.
+pub fn gx_effective_light_for(flag_light: bool, appearance: str, system_dark: bool) -> bool {
     if flag_light {
         return true
     }
     match gx_parse_appearance(appearance) {
         .Light => true,
         .Dark => false,
-        .System => false,
+        .System => !system_dark,
+    }
+}
+
+/// Whether macOS is currently in Dark Mode, read from the global
+/// `AppleInterfaceStyle` default ("Dark" in dark mode; absent in light mode).
+pub fn gx_system_is_dark() -> bool needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/defaults")
+    cmd.args.push("read")
+    cmd.args.push("-g")
+    cmd.args.push("AppleInterfaceStyle")
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    let child: std.sys.IoChild = match move spawned {
+        .Ok(c) => c,
+        .Err(_) => return false,
+    }
+    let closed: Result<std.sys.Output, std.sys.IoError> = try {
+        .Ok(std.sys.IoChild.close(move child)?)
+    } catch {
+        err => .Err(err),
+    }
+    match move closed {
+        .Ok(out) => out.stdout.trim() == "Dark",
+        .Err(_) => false,
+    }
+}
+
+/// The appearance a run paints with the live system appearance resolved.
+pub fn gx_effective_light_live(flag_light: bool, appearance: str) -> bool needs { std.sys.Process } {
+    if flag_light {
+        return true
+    }
+    match gx_parse_appearance(appearance) {
+        .Light => true,
+        .Dark => false,
+        .System => !gx_system_is_dark(),
     }
 }
 
