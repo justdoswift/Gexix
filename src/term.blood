@@ -1585,6 +1585,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
     let saved_layout_rev: u64 = app.layout.rev
     let res_sample: GxResSample = GxResSample {}
+    let update_check: GxUpdateCheck = GxUpdateCheck {}
 
     while open {
         let now_ns: u64 = std.sys.Clock.now()
@@ -1711,6 +1712,17 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     }
                 }
                 .Pending => {}
+            }
+        }
+        if update_check.child.is_some() {
+            match gx_update_step(mut update_check) {
+                .Ready(latest) => {
+                    let current: str = gx_app_version()
+                    gx_notice_show(mut app.shell, gx_update_notice(latest, current, app.shell.lang), now_ns)
+                    scene.invalidate()
+                }
+                .Pending => {}
+                .Idle => {}
             }
         }
         if app.res_open && res_sample.child.is_none() && now_ns >= app.res_at_ns + 1_000_000_000u64 {
@@ -2477,6 +2489,13 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 .Settings => {
                                     settings_host.show(gx_settings_path())
                                 }
+                                .CheckUpdates => {
+                                    if gx_update_start(mut update_check) {
+                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Checking for updates…", "正在检查更新…"), now_ns)
+                                    } else {
+                                        gx_notice_show(mut app.shell, gx_update_notice("", "", app.shell.lang), now_ns)
+                                    }
+                                }
                             }
                             scene.invalidate()
                         }
@@ -2989,6 +3008,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
     }
 
     gx_res_sample_close(move res_sample)
+    gx_update_close(move update_check)
     let _ = gx_save_state(app.state_path.clone(), app.app_state.clone());
     let _ = gx_save_layout(gx_layout_path(), gx_layout_snapshot(app.layout));
     gx_term_slots_release(move slots)

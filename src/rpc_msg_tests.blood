@@ -1,0 +1,18 @@
+/// Message hit-test ids must match the transcript keys the shell actually draws.
+namespace gexix
+
+test "message hit ids follow the drawn transcript key path" {
+    let app: GxRpcApp = GxRpcApp {}
+    app.transcript.push_user("hello world")
+    let scene: ui.Scene<u8> = ui.Scene.open<u8>(4096u64, 900.0, 700.0)
+    let shell: ui.FakeShell = ui.FakeShell {}
+    scene.invalidate()
+    let _ = scene.step_with(app, mut shell, ui.OutlineText {}, gx_draw_rpc)
+    let id: ui.Id = gx_rpc_msg_id(app, 0u64)
+    let rect: Option<ui.Rect> = scene.rect_of(id)
+    scene.close()
+    match rect {
+        .Some(r) => assert r.w > 0.0 && r.h > 0.0,
+        .None => assert false,
+    }
+}

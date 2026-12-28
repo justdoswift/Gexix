@@ -1,0 +1,24 @@
+/// Update check helpers: version comparison, plist parsing and notices.
+namespace gexix
+
+test "version strings trim and compare segment by segment" {
+    assert gx_trim_version(" v0.0.12\n") == "0.0.12"
+    assert gx_version_newer("0.0.12", "0.0.11")
+    assert gx_version_newer("0.1.0", "0.0.99")
+    assert gx_version_newer("1.0.0", "0.9.9")
+    assert !gx_version_newer("0.0.11", "0.0.11")
+    assert !gx_version_newer("0.0.9", "0.0.10")
+}
+
+test "the bundle version is read from Info.plist" {
+    let plist: str = "<plist><dict><key>CFBundleShortVersionString</key><string>0.0.12</string></dict></plist>"
+    assert gx_plist_version(plist) == "0.0.12"
+    assert gx_plist_version("<plist></plist>") == ""
+}
+
+test "update notices report failure, up-to-date and newer versions" {
+    assert gx_update_notice("", "0.0.11", .Zh) == "检查更新失败"
+    assert gx_update_notice("0.0.11", "0.0.11", .Zh) == "已是最新版本: 0.0.11"
+    assert gx_update_notice("0.0.12", "0.0.11", .Zh) == "发现新版本: 0.0.12（当前 0.0.11）"
+    assert gx_update_notice("0.0.12", "0.0.11", .En) == "New version available: 0.0.12 (current 0.0.11)"
+}

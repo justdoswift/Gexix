@@ -1,0 +1,212 @@
+/// Update check: compares the running app version with the latest VERSION on
+/// GitHub main, fetching it in the background so the window never blocks.
+namespace gexix
+
+pub const GX_UPDATE_VERSION_URL: str = "https://raw.githubusercontent.com/justdoswift/Gexix/main/VERSION"
+
+/// Trims a version string and drops a leading "v".
+pub fn gx_trim_version(raw: str) -> str {
+    let v: str = raw.trim().clone()
+    if v.starts_with("v") || v.starts_with("V") {
+        return v[1u64..v.len()].clone()
+    }
+    v
+}
+
+priv fn gx_version_segment(parts: Vec<str>, i: u64) -> u64 {
+    if i >= parts.len() {
+        return 0u64
+    }
+    let s: str = parts[i].trim().clone()
+    let n: u64 = 0u64
+    for k in 0..s.len() {
+        let b: u8 = s.byte(k)
+        if b < 48u8 || b > 57u8 {
+            break
+        }
+        n = n * 10u64 + (b - 48u8).to_u64()
+    }
+    n
+}
+
+/// Whether `latest` is a strictly newer dotted version than `current`.
+pub fn gx_version_newer(latest: str, current: str) -> bool {
+    let a: Vec<str> = gx_trim_version(latest).split(".")
+    let b: Vec<str> = gx_trim_version(current).split(".")
+    for i in 0..3u64 {
+        let x: u64 = gx_version_segment(a, i)
+        let y: u64 = gx_version_segment(b, i)
+        if x > y {
+            return true
+        }
+        if x < y {
+            return false
+        }
+    }
+    false
+}
+
+/// Reads CFBundleShortVersionString out of an Info.plist text.
+pub fn gx_plist_version(plist: str) -> str {
+    let key: str = "<key>CFBundleShortVersionString</key>"
+    let at: u64 = plist.find(key) ?? plist.len()
+    if at >= plist.len() {
+        return ""
+    }
+    let rest: str = plist[at + key.len()..plist.len()].clone()
+    let open: u64 = rest.find("<string>") ?? rest.len()
+    if open >= rest.len() {
+        return ""
+    }
+    let tail: str = rest[open + 8u64..rest.len()].clone()
+    let close: u64 = tail.find("</string>") ?? tail.len()
+    if close >= tail.len() {
+        return ""
+    }
+    tail[0u64..close].trim().clone()
+}
+
+/// The running bundle version from its Info.plist, or "" outside a bundle.
+pub fn gx_app_version() -> str needs { std.sys.Env, std.sys.Fs } {
+    let exe: str = match std.os.argv0_bytes() {
+        .Some(b) => std.text.from_utf8_lossy(b.view_of()),
+        .None => return "",
+    }
+    let macos: u64 = exe.find("/Contents/MacOS/") ?? exe.len()
+    if macos >= exe.len() {
+        return ""
+    }
+    let plist_path: str = "${exe[0u64..macos].clone()}/Contents/Info.plist"
+    let text: str = try {
+        std.sys.Fs.read_text(plist_path)?
+    } catch {
+        std.sys.IoError { .. } => return "",
+        std.Malformed { .. } => return "",
+    }
+    gx_plist_version(text)
+}
+
+/// The message shown after a check completes.
+pub fn gx_update_notice(latest: str, current: str, lang: GxLang) -> str {
+    let v: str = gx_trim_version(latest)
+    if v.len() == 0u64 {
+        return gx_text(lang, "Update check failed", "检查更新失败")
+    }
+    if current.len() == 0u64 {
+        return "${gx_text(lang, "Latest version: ", "最新版本: ")}${v}"
+    }
+    if gx_version_newer(v, current) {
+        return match lang {
+            .Zh => "发现新版本: ${v}（当前 ${current}）",
+            .En => "New version available: ${v} (current ${current})",
+        }
+    }
+    return "${gx_text(lang, "Up to date: ", "已是最新版本: ")}${current}"
+}
+
+pub struct GxUpdateCheck {
+    pub child: Option<std.sys.IoChild> = .None,
+    pub raw: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+pub enum GxUpdateOutcome {
+    Idle,
+    Pending,
+    Ready(str),
+}
+
+/// Starts fetching the latest VERSION in the background.
+pub fn gx_update_start(mut u: GxUpdateCheck) -> bool needs { std.sys.Process } {
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/curl")
+    cmd.args.push("-fsSL")
+    cmd.args.push("--max-time")
+    cmd.args.push("6")
+    cmd.args.push(GX_UPDATE_VERSION_URL.clone())
+    let spawned: Result<std.sys.IoChild, std.sys.IoError> = try {
+        .Ok(std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?)
+    } catch {
+        err => .Err(err),
+    }
+    match spawned {
+        .Ok(child) => {
+            u.raw.clear()
+            let old: Option<std.sys.IoChild> = std.mem.replace(mut u.child, .Some(move child))
+            match move old {
+                .Some(prev) => std.sys.IoChild.abort(move prev),
+                .None => {},
+            }
+            true
+        }
+        .Err(_) => false,
+    }
+}
+
+/// Polls the running check once without blocking.
+pub fn gx_update_step(mut u: GxUpdateCheck) -> GxUpdateOutcome needs { std.sys.Process, GxResLibc } {
+    let taken: Option<std.sys.IoChild> = std.mem.take(mut u.child)
+    let child: std.sys.IoChild = match move taken {
+        .Some(c) => c,
+        .None => return GxUpdateOutcome.Idle,
+    }
+    let polling: bool = true
+    let eof: bool = false
+    let failed: bool = false
+    while polling {
+        let read: Result<u64, std.sys.IoError> = try {
+            .Ok(child.read_stdout_within(mut u.raw, 0u64)?)
+        } catch {
+            err => .Err(err),
+        }
+        match move read {
+            .Ok(got) => {
+                if got == 0u64 {
+                    eof = true
+                    polling = false
+                }
+            }
+            .Err(err) => {
+                polling = false
+                if err.kind is std.sys.IoKind.TimedOut || err.kind is std.sys.IoKind.WouldBlock {
+                } else {
+                    failed = true
+                }
+            }
+        }
+    }
+    if eof {
+        let closed: Result<std.sys.Output, std.sys.IoError> = try {
+            .Ok(std.sys.IoChild.close(move child)?)
+        } catch {
+            err => .Err(err),
+        }
+        let close_ok: bool = match move closed {
+            .Ok(_) => true,
+            .Err(_) => false,
+        }
+        let text: str = std.text.from_utf8_lossy(u.raw.view_of())
+        u.raw.clear()
+        if close_ok {
+            return GxUpdateOutcome.Ready(text.trim().clone())
+        }
+        return GxUpdateOutcome.Ready("")
+    }
+    if failed {
+        std.sys.IoChild.abort(move child)
+        u.raw.clear()
+        return GxUpdateOutcome.Ready("")
+    }
+    let old: Option<std.sys.IoChild> = std.mem.replace(mut u.child, .Some(move child))
+    match move old {
+        .Some(prev) => std.sys.IoChild.abort(move prev),
+        .None => {},
+    }
+    GxUpdateOutcome.Pending
+}
+
+pub fn gx_update_close(move u: GxUpdateCheck) needs { std.sys.Process } {
+    let GxUpdateCheck { child, .. } = move u
+    match move child {
+        .Some(running) => std.sys.IoChild.abort(move running),
+        .None => {},
+    }
+}

@@ -33,7 +33,7 @@ priv fn gx_path_is_file(path: str) -> bool needs { std.sys.Fs } {
 
 /// File URLs currently on the macOS pasteboard (Finder Copy, etc.).
 pub fn gx_clipboard_file_paths() -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
-    let script: str = "ObjC.import('AppKit'); var pb = $.NSPasteboard.generalPasteboard; var arr = pb.readObjectsForClassesOptions($([$.NSURL]), $({})); var out = []; if (arr) { for (var i = 0; i < arr.count; i++) { var u = ObjC.unwrap(arr.objectAtIndex(i)); if (u && u.isFileURL) { out.push(ObjC.unwrap(u.path)); } } } out.join(String.fromCharCode(10))"
+    let script: str = "ObjC.import('AppKit'); var pb = $.NSPasteboard.generalPasteboard; var items = pb.pasteboardItems; var out = []; if (items) { for (var i = 0; i < items.count; i++) { var it = items.objectAtIndex(i); var s = it.stringForType('public.file-url'); if (s) { var raw = ObjC.unwrap(s); var p = raw.indexOf('file://') === 0 ? raw.substring(7) : raw; try { p = decodeURIComponent(p); } catch (e) {} out.push(p); } } } out.join(String.fromCharCode(10))"
     let raw: str = gx_clip_run(script)
     let out: Vec<str> = Vec.new<str>()
     if raw.len() == 0u64 {
@@ -83,11 +83,32 @@ pub fn gx_pasted_paths(text: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } 
     out
 }
 
-/// Writes the clipboard image (PNG, converting TIFF if needed) to `path`.
-pub fn gx_clipboard_png_to(path: str) -> bool needs { std.sys.Process } {
-    let quoted: str = std.json.encode<str>(path)
-    let script: str = "ObjC.import('AppKit'); var pb = $.NSPasteboard.generalPasteboard; var d = pb.dataForType($.NSPasteboardTypePNG); if (!d) { var t = pb.dataForType($.NSPasteboardTypeTIFF); if (t) { var rep = $.NSBitmapImageRep.imageRepWithData(t); if (rep) { d = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({})); } } } if (!d) { 'none' } else { d.writeToFileAtomically(${quoted}, true) ? 'ok' : 'fail' }"
-    gx_clip_run(script) == "ok"
+/// Writes the clipboard image as PNG to `path`: the pasteboard's TIFF data is
+/// saved to a sibling temp file and converted with `sips`.
+pub fn gx_clipboard_png_to(path: str) -> bool needs { std.sys.Process, std.sys.Fs } {
+    let tiff: str = "${path}.clip.tiff"
+    let quoted: str = std.json.encode<str>(tiff)
+    let script: str = "ObjC.import('AppKit'); var pb = $.NSPasteboard.generalPasteboard; var t = pb.dataForType($.NSPasteboardTypeTIFF); if (!t) { 'none' } else { t.writeToFileAtomically(${quoted}, true) ? 'ok' : 'fail' }"
+    if gx_clip_run(script) != "ok" {
+        gx_clip_remove_if(tiff)
+        return false
+    }
+    let cmd: std.sys.Command = std.sys.command("/usr/bin/sips")
+    cmd.args.push("-s")
+    cmd.args.push("format")
+    cmd.args.push("png")
+    cmd.args.push(tiff.clone())
+    cmd.args.push("--out")
+    cmd.args.push(path.clone())
+    let converted: Option<std.sys.Output> = try {
+        .Some(std.sys.Process.run(cmd)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.sys.Nonzero { .. } => .None,
+    }
+    let _ = converted
+    gx_clip_remove_if(tiff)
+    gx_path_is_file(path)
 }
 
 priv fn gx_clip_remove_if(path: str) needs { std.sys.Fs } {
@@ -145,6 +166,7 @@ pub fn gx_paste_clipboard_into(mut c: GxComposer, clip_text: Option<str>) -> u8
     if added_files {
         return 2u8
     }
+    let text_opt: Option<str> = clip_text.clone()
     match clip_text.clone() {
         .Some(text) => {
             let paths: Vec<str> = gx_pasted_paths(text)
@@ -154,10 +176,6 @@ pub fn gx_paste_clipboard_into(mut c: GxComposer, clip_text: Option<str>) -> u8
                 }
                 return 2u8
             }
-            if text.len() > 0u64 {
-                c.insert(text)
-                return 1u8
-            }
         }
         .None => {},
     }
@@ -165,6 +183,15 @@ pub fn gx_paste_clipboard_into(mut c: GxComposer, clip_text: Option<str>) -> u8
         .Some(path) => {
             if c.add_attachment(path) {
                 return 2u8
+            }
+        }
+        .None => {},
+    }
+    match text_opt {
+        .Some(text) => {
+            if text.len() > 0u64 {
+                c.insert(text)
+                return 1u8
             }
         }
         .None => {},

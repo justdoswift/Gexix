@@ -627,7 +627,7 @@ priv fn gx_rpc_focus_path(l: GxLayout, at: u64, id: u64, mut out: Vec<str>) -> b
 /// UI id of message `i` in the focused transcript.
 priv fn gx_rpc_msg_id(app: GxRpcApp, i: u64) -> ui.Id {
     let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
-    let id: ui.Id = ui.key("gexix_root").child("gexix_main").child("canvas")
+    let id: ui.Id = ui.key("rpc_root").child("gexix_root").child("shell_stack").child("gexix_main").child("canvas")
     if split {
         let keys: Vec<str> = Vec.new<str>()
         let _ = gx_rpc_focus_path(app.layout, app.layout.root, app.layout.focused, mut keys)
@@ -1132,6 +1132,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     let saved_layout: GxSavedLayout = gx_layout_snapshot(app.layout)
     let saved_layout_rev: u64 = app.layout.rev
     let res_sample: GxResSample = GxResSample {}
+    let update_check: GxUpdateCheck = GxUpdateCheck {}
     while open {
         let now_ns: u64 = std.sys.Clock.now()
         scene.input_with(mut app, ui.Input.Tick { now_ns: now_ns }, gx_draw_rpc, gx_rpc_on_ignore)
@@ -1224,6 +1225,17 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                 }
                 .Pending => {}
+            }
+        }
+        if update_check.child.is_some() {
+            match gx_update_step(mut update_check) {
+                .Ready(latest) => {
+                    let current: str = gx_app_version()
+                    gx_notice_show(mut app.shell, gx_update_notice(latest, current, app.shell.lang), now_ns)
+                    dirty = true
+                }
+                .Pending => {}
+                .Idle => {}
             }
         }
         if app.res_open && res_sample.child.is_none() && now_ns >= app.res_at_ns + 1_000_000_000u64 {
@@ -1639,6 +1651,13 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 .Settings => {
                                     app.drawer.open = false
                                     settings_host.show(gx_settings_path())
+                                }
+                                .CheckUpdates => {
+                                    if gx_update_start(mut update_check) {
+                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Checking for updates…", "正在检查更新…"), now_ns)
+                                    } else {
+                                        gx_notice_show(mut app.shell, gx_update_notice("", "", app.shell.lang), now_ns)
+                                    }
                                 }
                             }
                             dirty = true
@@ -2590,6 +2609,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     }
 
     gx_res_sample_close(move res_sample)
+    gx_update_close(move update_check)
 
     // Offscreen runs still owe the caller a frame and a PNG.
     let wrote: bool = true
