@@ -18,6 +18,10 @@ pub struct GxSettingsApp {
     pub bolt_harness: bool = false,
     /// Resolved appearance (system light/dark or the pinned choice).
     pub light: bool = false,
+    /// Archived sessions listed on the Archive page.
+    pub archive_rows: Vec<GxArchiveRow> = Vec.new<GxArchiveRow>(),
+    /// Id whose Delete button is waiting for a second click.
+    pub archive_confirm: str = "",
 }
 
 @derive(Copy)
@@ -461,6 +465,8 @@ pub struct GxSettingsHost {
     pub alive: bool = false,
     /// Set when a control wrote settings; the main loop reloads on it.
     pub changed: bool = false,
+    /// Set when Settings restored or deleted an archived session.
+    pub meta_changed: bool = false,
     /// Last time the system appearance was polled while following it.
     pub light_check_ns: u64 = 0u64,
 }
@@ -492,7 +498,7 @@ pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHo
     if !h.alive {
         return
     }
-    h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab }
+    h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab, archive_rows: gx_archived_rows() }
     let bolt: GxBoltInfo = gx_bolt_info()
     h.app.bolt_installed = bolt.installed
     h.app.bolt_version = bolt.version.clone()
@@ -578,10 +584,19 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
         if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Left {
             let x_pt: f32 = ev.a.to_f32() / 16.0
             let y_pt: f32 = ev.b.to_f32() / 16.0
-            match gx_settings_window_hit(x_pt, y_pt, h.app.view_w, h.app.view_h, h.app.tab) {
+            let base_hit: GxSettingsPageHit = gx_settings_window_hit(x_pt, y_pt, h.app.view_w, h.app.view_h, h.app.tab)
+            let page_hit: GxSettingsPageHit = match base_hit {
+                .None => if h.app.tab == .Archive { gx_settings_archive_hit(x_pt, y_pt, h.app.view_w, h.app.view_h, h.app.archive_rows.len()) } else { .None },
+                _ => base_hit,
+            }
+            match page_hit {
                 .OpenConfig => { gx_sw_open_config() }
                 .Tab { index } => {
                     h.app.tab = gx_settings_tab_at(index)
+                    h.app.archive_confirm = ""
+                    if h.app.tab == .Archive {
+                        h.app.archive_rows = gx_archived_rows()
+                    }
                     h.dirty = true
                 }
                 .Row { field } => {
@@ -655,6 +670,32 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                     let next: u64 = if delta > 0i64 { if cur + 1u64 >= safe_pages { 0u64 } else { cur + 1u64 } } else if delta < 0i64 { if cur == 0u64 { safe_pages - 1u64 } else { cur - 1u64 } } else { cur }
                     if dark { h.app.theme_page_dark = next } else { h.app.theme_page_light = next }
                     h.dirty = true
+                }
+                .ArchiveRestore { index } => {
+                    if index < h.app.archive_rows.len() {
+                        let id: str = h.app.archive_rows[index].id.clone()
+                        if gx_session_meta_save_archived(id, false) {
+                            h.app.archive_rows = gx_archived_rows()
+                            h.app.archive_confirm = ""
+                            h.meta_changed = true
+                            h.dirty = true
+                        }
+                    }
+                }
+                .ArchiveDelete { index } => {
+                    if index < h.app.archive_rows.len() {
+                        let id: str = h.app.archive_rows[index].id.clone()
+                        if h.app.archive_confirm == id {
+                            let _ = gx_session_meta_delete(id)
+                            h.app.archive_rows = gx_archived_rows()
+                            h.app.archive_confirm = ""
+                            h.meta_changed = true
+                            h.dirty = true
+                        } else {
+                            h.app.archive_confirm = id
+                            h.dirty = true
+                        }
+                    }
                 }
                 .Close => {
                     h.open = false
@@ -782,6 +823,50 @@ priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: u
         v.spacer("sw_info_note_gap", .Fill, .Fixed { pt: 12.0 })
         v.row("sw_info_note", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, align: .Center }) { mut v =>
             v.text("sw_info_note_text", note, note_st)
+        }
+    }
+}
+
+priv fn gx_sw_archive_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: ui.View<u8>) {
+    let lab_st: ui.StyleId = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
+    v.row("sw_ar_lab", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
+        v.text("sw_ar_lab_text", gx_text(lang, "Archived sessions", "已归档会话"), lab_st)
+    }
+    v.spacer("sw_ar_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
+    let card_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.card_bg), radius: 10.0, border_w: 1.0, border: .Some(t.card_border), clip_children: true })
+    if app.archive_rows.len() == 0u64 {
+        let empty_st: ui.StyleId = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.5, ui.FACE_REGULAR) })
+        v.row("sw_ar_empty", ui.Box { style: card_st, w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.text("sw_ar_empty_text", gx_text(lang, "No archived sessions.", "没有已归档会话。"), empty_st)
+        }
+        return
+    }
+    let div_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.divider) })
+    let title_st: ui.StyleId = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+    let btn_st: ui.StyleId = v.style(ui.Style { bg: .Some(t.track), radius: 8.0 })
+    let btn_txt: ui.StyleId = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    let btn_del_txt: ui.StyleId = v.style(ui.Style { color: .Some(t.accent), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    v.col("sw_ar_card", ui.Box { style: card_st, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        for k in 0..app.archive_rows.len() {
+            let row: GxArchiveRow = app.archive_rows[k]
+            let last: bool = k + 1u64 == app.archive_rows.len()
+            let confirming: bool = app.archive_confirm == row.id
+            v.col("sw_ar_rowbox_${k}", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_ARCHIVE_ROW_H }, gap: 0.0 }) { mut v =>
+                v.row("sw_ar_row_${k}", ui.Box { w: .Fill, h: .Fixed { pt: if last { GX_SET_ARCHIVE_ROW_H } else { GX_SET_ARCHIVE_ROW_H - 1.0 } }, align: .Center, gap: 8.0, pad: ui.Insets { left: 16.0, top: 0.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+                    v.text_box("sw_ar_title_${k}", row.title.clone(), .Fill, .Fixed { pt: 18.0 }, title_st)
+                    v.row("sw_ar_restore_${k}", ui.Box { style: btn_st, w: .Fixed { pt: GX_SET_ARCHIVE_BTN_W }, h: .Fixed { pt: GX_SET_ARCHIVE_BTN_H }, align: .Center, justify: .Center }) { mut v =>
+                        v.text("sw_ar_restore_t_${k}", gx_text(lang, "Restore", "恢复"), btn_txt)
+                    }
+                    v.row("sw_ar_delete_${k}", ui.Box { style: btn_st, w: .Fixed { pt: GX_SET_ARCHIVE_BTN_W }, h: .Fixed { pt: GX_SET_ARCHIVE_BTN_H }, align: .Center, justify: .Center }) { mut v =>
+                        v.text("sw_ar_delete_t_${k}", if confirming { gx_text(lang, "Confirm", "确认") } else { gx_text(lang, "Delete", "删除") }, btn_del_txt)
+                    }
+                }
+                if !last {
+                    v.row("sw_ar_divwrap_${k}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, pad: ui.Insets { left: 16.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.rect("sw_ar_div_${k}", ui.Box { style: div_st, w: .Fill, h: .Fixed { pt: 1.0 } })
+                    }
+                }
+            }
         }
     }
 }
@@ -922,6 +1007,8 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
                     }
                     v.spacer("sw_adv_gap", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
                     gx_sw_card(.Advanced, 0u64, 1u64, app.settings, lang, shov, sw_t, mut v)
+                } else if app.tab == .Archive {
+                    gx_sw_archive_page(app, lang, sw_t, mut v)
                 } else {
                     gx_sw_info_page(app, lang, sw_t, mut v)
                 }

@@ -19,7 +19,6 @@ pub enum GxContextKind {
     CloseSession,
     RenameSession,
     ArchiveSession,
-    UnarchiveSession,
 }
 
 /// One item in a right-click menu.

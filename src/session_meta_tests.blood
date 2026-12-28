@@ -31,14 +31,11 @@ test "saved titles and archive flags apply to the sidebar" {
     let m: GxSessionMetaFile = GxSessionMetaFile {}
     m = gx_meta_set_title(move m, "s-1", "重构侧栏")
     m = gx_meta_set_archived(move m, "s-2", true)
-    gx_shell_apply_session_meta(mut shell, m, GxLang.Zh)
-    assert shell.groups.len() == 2u64
+    gx_shell_apply_session_meta(mut shell, m)
+    assert shell.groups.len() == 1u64
     assert shell.groups[0u64].rows.len() == 1u64
     assert shell.groups[0u64].rows[0u64].title == "重构侧栏"
-    assert shell.groups[1u64].archived
-    assert shell.groups[1u64].collapsed
-    assert shell.groups[1u64].rows.len() == 1u64
-    assert shell.groups[1u64].rows[0u64].id == "s-2"
+    assert shell.groups[0u64].rows[0u64].id == "s-1"
 }
 
 test "renaming updates the row and the pane title" {
@@ -53,20 +50,23 @@ test "renaming updates the row and the pane title" {
     assert !gx_shell_rename_session(mut shell, "nope", "x")
 }
 
-test "archiving moves the row out and unarchiving puts it back" {
+test "archiving removes the row from the sidebar" {
     let shell: GxShell = gx_meta_test_shell()
-    assert gx_shell_archive_session(mut shell, "s-2", GxLang.Zh)
-    assert shell.groups[0u64].rows.len() == 1u64
-    assert shell.groups.len() == 2u64
-    assert shell.groups[1u64].archived
-    assert shell.groups[1u64].rows.len() == 1u64
-    assert shell.groups[1u64].rows[0u64].id == "s-2"
-    assert gx_shell_unarchive_session(mut shell, "s-2")
+    assert gx_shell_archive_session(mut shell, "s-2")
     assert shell.groups.len() == 1u64
-    assert shell.groups[0u64].rows.len() == 2u64
-    // The archived group disappears once its last row is restored.
-    let _ = shell
-    assert gx_shell_unarchive_session(mut shell, "s-2") == false
+    assert shell.groups[0u64].rows.len() == 1u64
+    assert shell.groups[0u64].rows[0u64].id == "s-1"
+    assert gx_shell_archive_session(mut shell, "s-2") == false
+}
+
+test "metadata entries can be removed" {
+    let m: GxSessionMetaFile = GxSessionMetaFile {}
+    m = gx_meta_set_title(move m, "s-1", "one")
+    m = gx_meta_set_archived(move m, "s-2", true)
+    m = gx_meta_remove(move m, "s-1")
+    assert gx_meta_title(m, "s-1") == ""
+    assert gx_meta_archived(m, "s-2")
+    assert m.entries.len() == 1u64
 }
 
 test "metadata round-trips through a temp file" {

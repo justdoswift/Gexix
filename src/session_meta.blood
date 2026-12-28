@@ -197,51 +197,87 @@ pub fn gx_side_row_owned(r: GxSideRow) -> GxSideRow {
     }
 }
 
-/// Applies saved titles and archive flags to a freshly built sidebar: renamed
-/// rows show their custom title, and archived rows move into a trailing
-/// collapsed "Archived" group so they stay reachable.
-pub fn gx_shell_apply_session_meta(mut shell: GxShell, meta: GxSessionMetaFile, lang: GxLang) {
-    let archived_rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
+/// One session kept in Settings › Archive, out of the sidebar.
+pub struct GxArchiveRow {
+    pub id: str = "",
+    pub title: str = "",
+}
+
+/// A copy of `m` with `id`'s entry removed.
+pub fn gx_meta_remove(move m: GxSessionMetaFile, id: str) -> GxSessionMetaFile {
+    let kept: Vec<GxSessionMeta> = Vec.new<GxSessionMeta>()
+    for i in 0..m.entries.len() {
+        let e: GxSessionMeta = m.entries[i]
+        if e.id != id {
+            kept.push(GxSessionMeta { id: e.id.clone(), title: e.title.clone(), archived: e.archived })
+        }
+    }
+    m.entries = kept
+    m
+}
+
+/// Archived sessions in the order they appear in Settings › Archive.
+pub fn gx_archived_rows() -> Vec<GxArchiveRow> needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let out: Vec<GxArchiveRow> = Vec.new<GxArchiveRow>()
+    let path: str = gx_session_meta_path()
+    let m: GxSessionMetaFile = gx_load_session_meta(path)
+    for i in 0..m.entries.len() {
+        let e: GxSessionMeta = m.entries[i]
+        if e.archived && e.id.len() > 0u64 {
+            let title: str = if e.title.len() > 0u64 { e.title.clone() } else { gx_session_default_title(e.id) }
+            out.push(GxArchiveRow { id: e.id.clone(), title: title })
+        }
+    }
+    out
+}
+
+/// Deletes an archived session for good: its metadata entry and session file.
+pub fn gx_session_meta_delete(id: str) -> bool needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let path: str = gx_session_meta_path()
+    if path.len() == 0u64 || id.len() == 0u64 {
+        return false
+    }
+    let m: GxSessionMetaFile = gx_load_session_meta(path)
+    let next: GxSessionMetaFile = gx_meta_remove(move m, id)
+    let saved: bool = gx_save_session_meta(path, next)
+    let home: str = match std.sys.Env.var("HOME") {
+        .Some(h) => h,
+        .None => "",
+    }
+    if home.len() > 0u64 {
+        let file: str = gx_session_path_in(home, id)
+        if file.len() > 0u64 {
+            let removed: Result<(), std.sys.IoError> = try {
+                std.sys.Fs.remove(file)?
+                .Ok(())
+            } catch {
+                err => .Err(err),
+            }
+            let _ = removed
+        }
+    }
+    saved
+}
+
+/// Applies saved titles and hides archived sessions from the sidebar.
+pub fn gx_shell_apply_session_meta(mut shell: GxShell, meta: GxSessionMetaFile) {
     for gi in 0..shell.groups.len() {
         let kept: Vec<GxSideRow> = Vec.new<GxSideRow>()
         let count: u64 = shell.groups[gi].rows.len()
         for ri in 0..count {
             let row: GxSideRow = gx_side_row_owned(shell.groups[gi].rows[ri])
             let id: str = row.id.clone()
+            if gx_meta_archived(meta, id) {
+                continue
+            }
             let custom: str = gx_meta_title(meta, id)
             if custom.len() > 0u64 {
                 row.title = custom.clone()
             }
-            if gx_meta_archived(meta, id) {
-                archived_rows.push(row)
-            } else {
-                kept.push(row)
-            }
+            kept.push(row)
         }
         shell.groups[gi].rows = kept
     }
-    if archived_rows.len() > 0u64 {
-        shell.groups.push(GxSideGroup {
-            title: gx_text(lang, "Archived", "已归档"),
-            dir: "",
-            rows: archived_rows,
-            collapsed: true,
-            archived: true,
-        })
-    }
-}
-
-/// Removes an archived group that no longer holds any session.
-pub fn gx_shell_drop_empty_archived(mut shell: GxShell) {
-    let kept: Vec<GxSideGroup> = Vec.new<GxSideGroup>()
-    let n: u64 = shell.groups.len()
-    for _ in 0..n {
-        let g: GxSideGroup = shell.groups.pop() ?? GxSideGroup {}
-        if !(g.archived && g.rows.len() == 0u64) {
-            kept.push(g)
-        }
-    }
-    shell.groups = kept
 }
 
 /// The title currently shown on the sidebar row `id`, or "" when it is gone.
@@ -290,20 +326,15 @@ pub fn gx_shell_rename_session(mut shell: GxShell, id: str, title: str) -> bool 
     done
 }
 
-/// Moves sidebar row `id` out of its project group into the archived group.
-pub fn gx_shell_archive_session(mut shell: GxShell, id: str, lang: GxLang) -> bool {
-    let picked: Vec<GxSideRow> = Vec.new<GxSideRow>()
+/// Removes sidebar row `id` from its project group.
+pub fn gx_shell_archive_session(mut shell: GxShell, id: str) -> bool {
     let found: bool = false
     for gi in 0..shell.groups.len() {
-        if shell.groups[gi].archived {
-            continue
-        }
         let kept: Vec<GxSideRow> = Vec.new<GxSideRow>()
         let count: u64 = shell.groups[gi].rows.len()
         for ri in 0..count {
             let r: GxSideRow = gx_side_row_owned(shell.groups[gi].rows[ri])
             if r.id == id && !found {
-                picked.push(r)
                 found = true
             } else {
                 kept.push(r)
@@ -311,68 +342,8 @@ pub fn gx_shell_archive_session(mut shell: GxShell, id: str, lang: GxLang) -> bo
         }
         shell.groups[gi].rows = kept
     }
-    if !found {
-        return false
+    if found {
+        gx_shell_sync_pane_title(mut shell)
     }
-    let ai: i64 = -1i64
-    for gi in 0..shell.groups.len() {
-        if shell.groups[gi].archived && ai < 0i64 {
-            ai = gi.to_i64()
-        }
-    }
-    if ai < 0i64 {
-        shell.groups.push(GxSideGroup {
-            title: gx_text(lang, "Archived", "已归档"),
-            dir: "",
-            rows: Vec.new<GxSideRow>(),
-            collapsed: false,
-            archived: true,
-        })
-        ai = (shell.groups.len() - 1u64).to_i64()
-    }
-    let moved: GxSideRow = picked.pop() ?? GxSideRow {}
-    shell.groups[ai.to_u64()].rows.push(moved)
-    gx_shell_sync_pane_title(mut shell)
-    true
-}
-
-/// Moves archived row `id` back into the project group it came from.
-pub fn gx_shell_unarchive_session(mut shell: GxShell, id: str) -> bool {
-    let picked: Vec<GxSideRow> = Vec.new<GxSideRow>()
-    let found: bool = false
-    for gi in 0..shell.groups.len() {
-        if !shell.groups[gi].archived {
-            continue
-        }
-        let kept: Vec<GxSideRow> = Vec.new<GxSideRow>()
-        let count: u64 = shell.groups[gi].rows.len()
-        for ri in 0..count {
-            let r: GxSideRow = gx_side_row_owned(shell.groups[gi].rows[ri])
-            if r.id == id && !found {
-                picked.push(r)
-                found = true
-            } else {
-                kept.push(r)
-            }
-        }
-        shell.groups[gi].rows = kept
-    }
-    if !found {
-        return false
-    }
-    let moved: GxSideRow = picked.pop() ?? GxSideRow {}
-    gx_shell_drop_empty_archived(mut shell)
-    let target: i64 = -1i64
-    for gi in 0..shell.groups.len() {
-        if !shell.groups[gi].archived && target < 0i64 && shell.groups[gi].dir == moved.dir {
-            target = gi.to_i64()
-        }
-    }
-    if target < 0i64 {
-        let gtitle: str = if gx_cwd_valid(moved.dir) { gx_base_name(moved.dir) } else if moved.dir.len() == 0u64 { "Gexix" } else { "未分组" }
-        shell.groups.push(GxSideGroup { title: gtitle, dir: moved.dir.clone(), rows: Vec.new<GxSideRow>(), collapsed: false })
-        target = (shell.groups.len() - 1u64).to_i64()
-    }
-    shell.groups[target.to_u64()].rows.push(moved)
-    true
+    found
 }

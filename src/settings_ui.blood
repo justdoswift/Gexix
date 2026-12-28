@@ -455,6 +455,49 @@ pub fn gx_settings_theme_page_rect(tab: GxSettingsTab, dark: bool, delta: i64, v
     }
 }
 
+/// Archive page geometry: one 46 pt row per archived session.
+pub const GX_SET_ARCHIVE_ROW_H: f32 = 46.0;
+pub const GX_SET_ARCHIVE_BTN_W: f32 = 68.0;
+pub const GX_SET_ARCHIVE_BTN_H: f32 = 28.0;
+
+pub fn gx_settings_archive_row_rect(index: u64, view_w: f32, view_h: f32) -> GxSearchRect {
+    let panel: GxSearchRect = gx_settings_panel_rect(view_w, view_h)
+    let x: f32 = panel.x + GX_SET_SIDEBAR_W + GX_SET_FORM_PAD_X
+    let w: f32 = panel.w - GX_SET_SIDEBAR_W - GX_SET_FORM_PAD_X * 2.0
+    let base: f32 = panel.y + GX_SET_FORM_PAD_TOP + GX_SET_TITLE_H + GX_SET_TITLE_GAP + GX_SET_SECTION_H + GX_SET_SECTION_GAP
+    GxSearchRect { x: x, y: base + index.to_f32() * GX_SET_ARCHIVE_ROW_H, w: w, h: GX_SET_ARCHIVE_ROW_H }
+}
+
+pub fn gx_settings_archive_delete_rect(row: GxSearchRect) -> GxSearchRect {
+    GxSearchRect {
+        x: row.x + row.w - 16.0 - GX_SET_ARCHIVE_BTN_W,
+        y: row.y + (row.h - GX_SET_ARCHIVE_BTN_H) * 0.5,
+        w: GX_SET_ARCHIVE_BTN_W,
+        h: GX_SET_ARCHIVE_BTN_H,
+    }
+}
+
+pub fn gx_settings_archive_restore_rect(row: GxSearchRect) -> GxSearchRect {
+    let del: GxSearchRect = gx_settings_archive_delete_rect(row)
+    GxSearchRect { x: del.x - 8.0 - GX_SET_ARCHIVE_BTN_W, y: del.y, w: GX_SET_ARCHIVE_BTN_W, h: GX_SET_ARCHIVE_BTN_H }
+}
+
+pub fn gx_settings_archive_hit(x: f32, y: f32, view_w: f32, view_h: f32, count: u64) -> GxSettingsPageHit {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return .None
+    }
+    for i in 0..count {
+        let row: GxSearchRect = gx_settings_archive_row_rect(i, view_w, view_h)
+        if gx_set_rect_has(gx_settings_archive_restore_rect(row), x, y) {
+            return .ArchiveRestore { index: i }
+        }
+        if gx_set_rect_has(gx_settings_archive_delete_rect(row), x, y) {
+            return .ArchiveDelete { index: i }
+        }
+    }
+    .None
+}
+
 priv fn gx_set_rect_has(r: GxSearchRect, x: f32, y: f32) -> bool {
     x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
 }
@@ -470,6 +513,8 @@ pub enum GxSettingsPageHit {
     Step { field: GxSettingRow, delta: i64 },
     ThemePick { dark: bool, slot: u64 },
     ThemePage { dark: bool, delta: i64 },
+    ArchiveRestore { index: u64 },
+    ArchiveDelete { index: u64 },
 }
 
 /// Maps a window point in the full-window settings panel to its control.

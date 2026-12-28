@@ -128,8 +128,7 @@ pub fn gx_sidebar_for(opts: GxOptions) -> GxShell needs { std.sys.Fs, std.sys.En
     }
     gx_merge_custom_projects(mut shell)
     let meta: GxSessionMetaFile = gx_load_session_meta(gx_session_meta_path())
-    let cfg: GxSettings = gx_load_settings(gx_settings_path())
-    gx_shell_apply_session_meta(mut shell, meta, gx_lang_for(cfg.locale))
+    gx_shell_apply_session_meta(mut shell, meta)
     shell
 }
 

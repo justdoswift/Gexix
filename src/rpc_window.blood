@@ -980,7 +980,6 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
     if saved_state.selected_session.len() > 0u64 {
         let _ = gx_shell_apply_selection(mut shell, saved_state.selected_session)
     }
-    shell.menu_settings = true
     shell.lang = gx_lang_for(settings.locale)
     shell.pane_style = gx_parse_pane_style(settings.pane_style)
     if shell.panes.len() == 0u64 {
@@ -1192,6 +1191,17 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                 scene.invalidate()
             }
         }
+        if settings_host.meta_changed {
+            settings_host.meta_changed = false
+            let sel_id: str = gx_selected_id(app.shell)
+            let fresh: GxShell = gx_sidebar_for(opts)
+            app.shell.groups = fresh.groups
+            if sel_id.len() > 0u64 {
+                let _ = gx_shell_apply_selection(mut app.shell, sel_id)
+            }
+            scene.invalidate()
+            dirty = true
+        }
         if gx_notice_tick(mut app.shell, now_ns) {
             dirty = true
         }
@@ -1314,17 +1324,6 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     let _ = sh.set_cursor(if want_pointer { ui.PointerCursor.Pointer } else { ui.PointerCursor.Default })
                 }
             }
-            if app.shell.menu_open && ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
-                app.shell.menu_open = false
-                dirty = true
-                continue
-            }
-            if app.shell.menu_open && ev.kind == ui.engine.EV_DOWN {
-                if cursor_x >= GX_SIDEBAR_W || !app.shell.sidebar_shown {
-                    app.shell.menu_open = false
-                    dirty = true
-                }
-            }
             // Right-click context menu: consume clicks/keys while open, open on right-click.
             if app.context.open {
                 if ev.kind == ui.engine.EV_KEY && ev.a == 27i32 {
@@ -1368,15 +1367,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 .ArchiveSession => {
                                     let arch_id: str = item.text.clone()
                                     let _ = gx_session_meta_save_archived(arch_id, true)
-                                    if gx_shell_archive_session(mut app.shell, arch_id, app.shell.lang) {
-                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Session archived", "会话已归档"), now_ns)
-                                    }
-                                }
-                                .UnarchiveSession => {
-                                    let unarch_id: str = item.text.clone()
-                                    let _ = gx_session_meta_save_archived(unarch_id, false)
-                                    if gx_shell_unarchive_session(mut app.shell, unarch_id) {
-                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Session restored", "会话已恢复"), now_ns)
+                                    if gx_shell_archive_session(mut app.shell, arch_id) {
+                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Session archived; find it in Settings › Archive.", "会话已归档，可在 设置 › 归档 中找到"), now_ns)
                                     }
                                 }
                                 _ => { gx_notice_unsupported(mut app.shell, app.shell.lang, now_ns) }
@@ -1447,14 +1439,9 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                         .Session { group, row } => {
                             let row_title: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].title.clone() } else { "" }
                             let row_id: str = if group < app.shell.groups.len() && row < app.shell.groups[group].rows.len() { app.shell.groups[group].rows[row].id.clone() } else { "" }
-                            let row_archived: bool = group < app.shell.groups.len() && app.shell.groups[group].archived
                             app.context.add(gx_text(app.shell.lang, "Open session", "打开会话"), .OpenSession, "", group, row, 0u64)
                             app.context.add(gx_text(app.shell.lang, "Rename…", "重命名…"), .RenameSession, row_id, group, row, 0u64)
-                            if row_archived {
-                                app.context.add(gx_text(app.shell.lang, "Unarchive", "取消归档"), .UnarchiveSession, row_id, group, row, 0u64)
-                            } else {
-                                app.context.add(gx_text(app.shell.lang, "Archive session", "归档会话"), .ArchiveSession, row_id, group, row, 0u64)
-                            }
+                            app.context.add(gx_text(app.shell.lang, "Archive session", "归档会话"), .ArchiveSession, row_id, group, row, 0u64)
                             app.context.add(gx_text(app.shell.lang, "Copy title", "复制标题"), .CopyText, row_title, 0u64, 0u64, 0u64)
                             app.context.add(gx_text(app.shell.lang, "Copy session ID", "复制会话 ID"), .CopyText, row_id, 0u64, 0u64, 0u64)
                         }
@@ -1540,7 +1527,6 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                     }
                     match hit {
                         .Search => {
-                            app.shell.menu_open = false
                             app.search_open = true
                             app.search_query = ""
                             app.search_cursor = 0u64
@@ -1573,7 +1559,6 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             dirty = true
                         }
                         .Stats => {
-                            app.shell.menu_open = false
                             app.res_open = !app.res_open
                             if app.res_open {
                                 app.res = GxResMeter {}
@@ -1582,13 +1567,11 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             dirty = true
                         }
                         .Settings => {
-                            app.shell.menu_open = false
                             app.drawer.open = false
                             settings_host.show(gx_settings_path())
                             dirty = true
                         }
                         .CheckUpdates => {
-                            app.shell.menu_open = false
                             if gx_update_start(mut update_check) {
                                 gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Checking for updates…", "正在检查更新…"), now_ns)
                             } else {
@@ -1608,12 +1591,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             scene.input_with(mut app, ui.Input.Resize { width: app.view_w, height: app.view_h }, gx_draw_rpc, gx_rpc_on_ignore)
                             dirty = true
                         }
-                        .ToggleMenu => {
-                            app.shell.menu_open = !app.shell.menu_open
-                            dirty = true
-                        }
                         .NewSession => {
-                            app.shell.menu_open = false
                             let picked_dir: str = gx_pick_project_folder(app.shell.lang)
                             if picked_dir.len() > 0u64 {
                                 gx_add_custom_project(picked_dir)
@@ -1632,48 +1610,8 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                                 dirty = true
                             }
                         }
-                        .Menu { item } => {
-                            app.shell.menu_open = false
-                            match item {
-                                .NewSession => {
-                                    gx_shell_clear_selection(mut app.shell)
-                                    gx_rpc_remember(mut app, "")
-                                    app.show_settings = false
-                                    let active_dir: str = gx_rpc_active_dir(app, opts)
-                                    let title: str = gx_text(app.shell.lang, "New session", "新会话")
-                                    let status: str = gx_text(app.shell.lang, "new session", "新会话")
-                                    let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: active_dir, title: title, status: status })
-                                    slots = slots_next
-                                    let _ = switched
-                                }
-                                .CloseSession => {
-                                    gx_shell_clear_selection(mut app.shell)
-                                    gx_rpc_remember(mut app, "")
-                                    app.show_settings = false
-                                    let active_dir: str = gx_rpc_active_dir(app, opts)
-                                    let title: str = gx_text(app.shell.lang, "New session", "新会话")
-                                    let status: str = gx_text(app.shell.lang, "session closed", "会话已关闭")
-                                    let (slots_next, switched) = gx_rpc_switch_to(move slots, mut app, opts, GxRpcSwitch { resume: "", cwd: active_dir, title: title, status: status })
-                                    slots = slots_next
-                                    let _ = switched
-                                }
-                                .Settings => {
-                                    app.drawer.open = false
-                                    settings_host.show(gx_settings_path())
-                                }
-                                .CheckUpdates => {
-                                    if gx_update_start(mut update_check) {
-                                        gx_notice_show(mut app.shell, gx_text(app.shell.lang, "Checking for updates…", "正在检查更新…"), now_ns)
-                                    } else {
-                                        gx_notice_show(mut app.shell, gx_update_notice("", "", app.shell.lang), now_ns)
-                                    }
-                                }
-                            }
-                            dirty = true
-                        }
                         .Session { group, row } => {
                             let picked: str = gx_shell_select(mut app.shell, group, row)
-                            app.shell.menu_open = false
                             gx_rpc_remember(mut app, picked)
                             let title: str = gx_selected_title(app.shell)
                             let resume: str = gx_selected_resume(app.shell)
@@ -1687,12 +1625,7 @@ pub fn run_rpc_window(opts: GxOptions, shot: Option<str>, font_size_pt: f32, eve
                             }
                             dirty = true
                         }
-                        .None => {
-                            if app.shell.menu_open {
-                                app.shell.menu_open = false
-                                dirty = true
-                            }
-                        }
+                        .None => {}
                     }
                     continue
                 }

@@ -110,8 +110,6 @@ pub struct GxSideGroup {
     pub dir: str = ""
     pub rows: Vec<GxSideRow> = Vec.new<GxSideRow>()
     pub collapsed: bool = false
-    /// True for the trailing group that holds archived sessions.
-    pub archived: bool = false
 }
 
 /// One pane: a title bar over a terminal body.
@@ -126,11 +124,7 @@ pub struct GxShell {
     pub groups: Vec<GxSideGroup> = Vec.new<GxSideGroup>()
     pub panes: Vec<GxPane> = Vec.new<GxPane>()
     pub sidebar_shown: bool = true
-    /// Whether the sidebar's "⋯" menu is currently open.
-    pub menu_open: bool = false
-    /// Whether the menu offers Settings (the RPC window has a settings page).
-    pub menu_settings: bool = false
-    /// Interface language the sidebar menu is drawn in.
+    /// Interface language the sidebar is drawn in.
     pub lang: GxLang = .Zh
     /// Pane density: how tall the title bar sits.
     pub pane_style: GxPaneStyle = .Comfortable
@@ -153,15 +147,6 @@ pub struct GxShell {
     pub press_until_ns: u64 = 0u64,
 }
 
-/// Actions listed in the sidebar's "⋯" menu.
-@derive(Eq, Copy, Show)
-pub enum GxSideMenuItem {
-    NewSession,
-    CloseSession,
-    Settings,
-    CheckUpdates,
-}
-
 /// What a point in the sidebar resolves to.
 @derive(Eq, Copy, Show)
 pub enum GxSideHit {
@@ -170,8 +155,6 @@ pub enum GxSideHit {
     Search,
     NewSession,
     ToggleSidebar,
-    ToggleMenu,
-    Menu { item: GxSideMenuItem },
     /// A project heading: folds or unfolds its sessions.
     Group { index: u64 },
     /// A project heading's hover actions: new session, project menu, close.
@@ -183,34 +166,6 @@ pub enum GxSideHit {
     Stats,
     Settings,
     CheckUpdates,
-}
-
-/// Menu entries in draw order; Settings is only offered when the shell has a
-/// settings page to open.
-pub fn gx_sidebar_menu_items(shell: GxShell) -> Vec<GxSideMenuItem> {
-    let items: Vec<GxSideMenuItem> = Vec.new<GxSideMenuItem>()
-    items.push(GxSideMenuItem.NewSession)
-    items.push(GxSideMenuItem.CloseSession)
-    if shell.menu_settings {
-        items.push(GxSideMenuItem.Settings)
-        items.push(GxSideMenuItem.CheckUpdates)
-    }
-    items
-}
-
-/// The label drawn on one menu entry, in the interface language `lang`.
-pub fn gx_sidebar_menu_label(item: GxSideMenuItem, lang: GxLang) -> str {
-    match item {
-        .NewSession => gx_text(lang, "New session", "新建会话"),
-        .CloseSession => gx_text(lang, "Close session", "关闭会话"),
-        .Settings => gx_text(lang, "Settings", "设置"),
-        .CheckUpdates => gx_text(lang, "Check for updates", "检查更新"),
-    }
-}
-
-/// Height of the open menu panel for `count` entries.
-pub fn gx_sidebar_menu_height(count: u64) -> f32 {
-    GX_SIDE_MENU_PAD * 2.0 + count.to_f32() * GX_SIDE_MENU_ROW_H
 }
 
 /// Maps a window point to a sidebar target. `win_h` is the window's height in
@@ -253,11 +208,7 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
         if x >= x0 && x < x0 + GX_SIDE_BTN_W {
             return .ToggleSidebar
         }
-        let menu_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
-        if x >= menu_left && x < menu_left + GX_SIDE_BTN_W {
-            return .ToggleMenu
-        }
-        let plus_left: f32 = menu_left - GX_SIDE_BTN_GAP - GX_SIDE_BTN_W
+        let plus_left: f32 = GX_SIDEBAR_W - GX_SIDE_BTN_RIGHT - GX_SIDE_BTN_W
         if x >= plus_left && x < plus_left + GX_SIDE_BTN_W {
             return .NewSession
         }
@@ -287,23 +238,7 @@ pub fn gx_sidebar_hit_scrolled(x: f32, y: f32, win_h: f32, shell: GxShell, scrol
         }
     }
     let top: f32 = GX_SIDE_HEADER_H
-    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
-    let list_top: f32 = if shell.menu_open {
-        let menu_h: f32 = gx_sidebar_menu_height(items.len())
-        if y >= top && y < top + menu_h {
-            let local: f32 = y - (top + GX_SIDE_MENU_PAD)
-            if local >= 0.0 && local < items.len().to_f32() * GX_SIDE_MENU_ROW_H && x >= content_left && x < content_right {
-                let idx: u64 = (local / GX_SIDE_MENU_ROW_H).to_u64()
-                if idx < items.len() {
-                    return .Menu { item: items[idx] }
-                }
-            }
-            return .None
-        }
-        top + menu_h + GX_SIDE_LIST_TOP
-    } else {
-        top + GX_SIDE_LIST_TOP
-    }
+    let list_top: f32 = top + GX_SIDE_LIST_TOP
     let list_bottom: f32 = if std.f32.is_finite(win_h) && win_h > 0.0 {
         win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H - 1.0
     } else {
@@ -497,7 +432,6 @@ priv fn gx_side_pressed(press_hit: GxSideHit, mark: u32) -> bool {
         .Stats => mark == 1u32,
         .Search => mark == 2u32,
         .NewSession => mark == 3u32,
-        .ToggleMenu => mark == 4u32,
         .Settings => mark == 12u32,
         .CheckUpdates => mark == 13u32,
         _ => false,
@@ -510,7 +444,6 @@ priv fn gx_side_hovered(hover_hit: GxSideHit, mark: u32) -> bool {
         .Stats => mark == 1u32,
         .Search => mark == 2u32,
         .NewSession => mark == 3u32,
-        .ToggleMenu => mark == 4u32,
         .Settings => mark == 12u32,
         .CheckUpdates => mark == 13u32,
         _ => false,
@@ -686,7 +619,7 @@ priv fn gx_draw_side_group<Msg>(
     virt: bool,
     mut v: ui.View<Msg>,
 ) {
-    let group_title: str = if group.archived { gx_text(lang, "Archived", "已归档") } else { group.title.clone() }
+    let group_title: str = group.title.clone()
     let head: ui.StyleId = v.style(ui.Style {
         color: .Some(c.muted),
         font: ui.Font.sized(11.5, ui.FACE_MEDIUM),
@@ -738,7 +671,7 @@ priv fn gx_draw_side_group<Msg>(
                 v.system_symbol(chev_key, chev, 12.0, 10.0, ui.FACE_MEDIUM, ui.IconTint.Color { color: c.muted })
                 let title_key: str = "side_group_title_${gi}"
                 v.text_box(title_key, group_title, .Fill, .Fixed { pt: 18.0 }, head)
-                if (head_hover || head_pressed) && !group.archived {
+                if head_hover || head_pressed {
                     let plus_hov: bool = match hover_hit { .GroupPlus { index } => index == gi, _ => false }
                     let menu_hov: bool = match hover_hit { .GroupMenu { index } => index == gi, _ => false }
                     let close_hov: bool = match hover_hit { .GroupClose { index } => index == gi, _ => false }
@@ -798,63 +731,6 @@ priv fn gx_draw_side_group<Msg>(
     }
 }
 
-/// Draws the open "⋯" menu as a quiet panel under the header.
-priv fn gx_draw_side_menu<Msg>(shell: GxShell, c: GxColors, mut v: ui.View<Msg>) {
-    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
-    let panel: ui.StyleId = v.style(ui.Style {
-        radius: 10.0,
-        bg: .Some(if c.liquid { gx_glass_paper_tint(c) } else { c.surface }),
-        border_w: 1.0,
-        border: .Some(if c.liquid { gx_glass_rim_ink(c, true) } else { c.border }),
-        glass: if c.liquid { ui.Glass.Surface } else { ui.Glass.Flat },
-        glass_rim: if c.liquid { .Some(gx_glass_rim(c, true)) } else { .None },
-        pad: ui.Insets.all(GX_SIDE_MENU_PAD),
-        shadow_blur: 18.0,
-        shadow_dy: 4.0,
-        shadow_alpha: 0.14,
-    })
-    let ink: ui.StyleId = v.style(ui.Style {
-        color: .Some(c.text),
-        font: ui.Font.sized(12.5, ui.FACE_REGULAR),
-        pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, specified: true },
-    })
-    let menu_h: f32 = gx_sidebar_menu_height(items.len())
-    let hover_hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
-    let hovered_index: i64 = match hover_hit {
-        .Menu { item } => {
-            let idx: i64 = -1i64
-            for i in 0..items.len() {
-                if items[i] == item {
-                    idx = i.to_i64()
-                }
-            }
-            idx
-        }
-        _ => -1i64,
-    }
-    v.col("sidebar_menu_wrap", ui.Box {
-        style: v.style(ui.Style { fade_enter: true, fade_exit: true, enter_dy: -4.0 }),
-        w: .Fill,
-        h: .Fixed { pt: menu_h },
-        pad: ui.Insets { left: GX_SIDE_PAD_R, top: 0.0, right: GX_SIDE_PAD_R, bottom: 0.0, specified: true },
-    }) { mut v =>
-        v.col("sidebar_menu", ui.Box { style: panel, w: .Fill, h: .Fixed { pt: menu_h }, gap: 0.0 }) { mut v =>
-            for i in 0..items.len() {
-                let item: GxSideMenuItem = items[i]
-                let label: str = gx_sidebar_menu_label(item, shell.lang)
-                let key: str = "sidebar_menu_item_${i}"
-                let item_st: ui.StyleId = v.style(ui.Style {
-                    bg: if hovered_index == i.to_i64() { .Some(c.hover) } else { .None },
-                    radius: 6.0,
-                })
-                v.row(key, ui.Box { style: item_st, w: .Fill, h: .Fixed { pt: GX_SIDE_MENU_ROW_H }, align: .Center }) { mut v =>
-                    v.text("sidebar_menu_label_${i}", label, ink)
-                }
-            }
-        }
-    }
-}
-
 /// Draws the session sidebar at its fixed 240 pt width: an icon header, the
 /// scrollable list of projects and sessions, and a footer with stats and settings.
 priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.View<Msg>) {
@@ -894,16 +770,11 @@ priv fn gx_draw_sidebar<Msg>(shell: GxShell, c: GxColors, width: f32, mut v: ui.
                 gx_draw_side_icon(1u32, "gauge", c, c.muted, gx_side_hovered(hover_hit, 1u32), gx_side_pressed(press_hit, 1u32), mut v)
                 gx_draw_side_icon(2u32, "magnifyingglass", c, c.muted, gx_side_hovered(hover_hit, 2u32), gx_side_pressed(press_hit, 2u32), mut v)
                 gx_draw_side_icon(3u32, "plus", c, c.muted, gx_side_hovered(hover_hit, 3u32), gx_side_pressed(press_hit, 3u32), mut v)
-                gx_draw_side_icon(4u32, "ellipsis", c, c.muted, gx_side_hovered(hover_hit, 4u32), gx_side_pressed(press_hit, 4u32), mut v)
             }
-        }
-        if shell.menu_open {
-            gx_draw_side_menu(shell, c, mut v)
         }
         v.scroll("sidebar_scroll", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
             v.col("sidebar_list", ui.Box { style: list_pad, w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
-                let menu_h: f32 = if shell.menu_open { gx_sidebar_menu_height(gx_sidebar_menu_items(shell).len()) } else { 0.0 }
-                let list_top: f32 = GX_SIDE_HEADER_H + menu_h + GX_SIDE_LIST_TOP
+                let list_top: f32 = GX_SIDE_HEADER_H + GX_SIDE_LIST_TOP
                 let list_bottom: f32 = if shell.win_h > 0.0 { shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H - 1.0 } else { 0.0 }
                 let viewport: f32 = if shell.win_h > 0.0 && list_bottom > list_top { list_bottom - list_top } else { 0.0 }
                 // Draw every group at its real height. The virtual-list path could
@@ -1040,6 +911,20 @@ pub fn gx_selected_dir(shell: GxShell) -> str {
                     return g.dir.clone()
                 }
                 return ""
+            }
+        }
+    }
+    ""
+}
+
+/// Id of the selected sidebar row, or "" when none is selected.
+pub fn gx_selected_id(shell: GxShell) -> str {
+    for gi in 0..shell.groups.len() {
+        let g: GxSideGroup = shell.groups[gi]
+        for ri in 0..g.rows.len() {
+            let r: GxSideRow = g.rows[ri]
+            if r.selected && r.id.len() > 0u64 {
+                return r.id.clone()
             }
         }
     }
@@ -1579,11 +1464,10 @@ test "sidebar hit test follows the list scroll offset" {
 /// returns the scroll target; while a trackpad scroll is settling the drawn rows
 /// are elsewhere, which made hover hit tests and tooltip anchors miss.
 pub fn gx_sidebar_presented_scroll<Msg>(scene: ui.Scene<Msg>, list_id: ui.Id, shell: GxShell) -> f32 {
-    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
-    let menu_h: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
+    let _ = shell
     match scene.rect_of(list_id) {
         .Some(r) => {
-            let drawn: f32 = GX_SIDE_HEADER_H + menu_h - r.y
+            let drawn: f32 = GX_SIDE_HEADER_H - r.y
             if std.f32.is_finite(drawn) { drawn } else { 0.0 }
         }
         .None => 0.0
@@ -1599,11 +1483,9 @@ pub fn gx_sidebar_tip(shell: GxShell) -> str {
         .ToggleSidebar => gx_text(shell.lang, "Toggle sidebar (⌘B)", "显示/隐藏侧栏 (⌘B)"),
         .Search => gx_text(shell.lang, "Search sessions (⌘K)", "搜索会话 (⌘K)"),
         .NewSession => gx_text(shell.lang, "New project", "新建项目"),
-        .ToggleMenu => gx_text(shell.lang, "Menu", "菜单"),
         .Stats => gx_text(shell.lang, "Stats", "统计"),
         .Settings => gx_text(shell.lang, "Settings (⌘,)", "设置 (⌘,)"),
         .CheckUpdates => gx_text(shell.lang, "Check for updates", "检查更新"),
-        .Menu { item } => gx_sidebar_menu_label(item, shell.lang),
         .GroupPlus { .. } => gx_text(shell.lang, "New session", "新建会话"),
         .GroupMenu { .. } => gx_text(shell.lang, "Project menu", "项目菜单"),
         .GroupClose { .. } => gx_text(shell.lang, "Close project", "关闭项目"),
@@ -1621,9 +1503,7 @@ priv fn gx_sidebar_group_row_rect(shell: GxShell, index: u64) -> Option<ui.Rect>
     if index >= shell.groups.len() {
         return .None
     }
-    let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
-    let menu_extra: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
-    let list_top: f32 = GX_SIDE_HEADER_H + menu_extra + GX_SIDE_LIST_TOP
+    let list_top: f32 = GX_SIDE_HEADER_H + GX_SIDE_LIST_TOP
     let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) { shell.sidebar_scroll } else { 0.0 }
     let cursor: f32 = 0.0
     for gi in 0..index {
@@ -1676,22 +1556,6 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
             let footer_top: f32 = shell.win_h - GX_SIDE_FOOTER_BOTTOM - GX_SIDE_FOOTER_H
             .Some(ui.Rect { x: GX_SIDE_PAD_R, y: footer_top, w: GX_SIDE_BTN_W, h: GX_SIDE_FOOTER_H })
         }
-        .Menu { item } => {
-            let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
-            let idx: u64 = 0u64
-            let found: bool = false
-            for i in 0..items.len() {
-                if items[i] == item {
-                    idx = i
-                    found = true
-                }
-            }
-            if !found {
-                return .None
-            }
-            let y: f32 = GX_SIDE_HEADER_H + GX_SIDE_MENU_PAD + idx.to_f32() * GX_SIDE_MENU_ROW_H
-            .Some(ui.Rect { x: content_left, y: y, w: content_w, h: GX_SIDE_MENU_ROW_H })
-        }
         .GroupPlus { index } => gx_sidebar_group_row_rect(shell, index),
         .GroupMenu { index } => gx_sidebar_group_row_rect(shell, index),
         .GroupClose { index } => gx_sidebar_group_row_rect(shell, index),
@@ -1699,9 +1563,7 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
             if index >= shell.groups.len() {
                 return .None
             }
-            let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
-            let menu_extra: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
-            let list_top: f32 = GX_SIDE_HEADER_H + menu_extra + GX_SIDE_LIST_TOP
+            let list_top: f32 = GX_SIDE_HEADER_H + GX_SIDE_LIST_TOP
             let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) { shell.sidebar_scroll } else { 0.0 }
             let cursor: f32 = 0.0
             for gi in 0..index {
@@ -1718,9 +1580,7 @@ pub fn gx_sidebar_tip_rect(shell: GxShell) -> Option<ui.Rect> {
             if group >= shell.groups.len() || row >= shell.groups[group].rows.len() {
                 return .None
             }
-            let items: Vec<GxSideMenuItem> = gx_sidebar_menu_items(shell)
-            let menu_extra: f32 = if shell.menu_open { gx_sidebar_menu_height(items.len()) } else { 0.0 }
-            let list_top: f32 = GX_SIDE_HEADER_H + menu_extra + GX_SIDE_LIST_TOP
+            let list_top: f32 = GX_SIDE_HEADER_H + GX_SIDE_LIST_TOP
             let scroll: f32 = if std.f32.is_finite(shell.sidebar_scroll) { shell.sidebar_scroll } else { 0.0 }
             let cursor: f32 = 0.0
             for gi in 0..group {
@@ -1770,7 +1630,7 @@ pub fn gx_sidebar_tip_right(shell: GxShell) -> bool {
     }
     let hit: GxSideHit = gx_sidebar_hit_scrolled(shell.hover_x, shell.hover_y, shell.win_h, shell, shell.sidebar_scroll)
     match hit {
-        .Menu { .. } | .Group { .. } | .GroupPlus { .. } | .GroupMenu { .. } | .GroupClose { .. } | .Session { .. } => true,
+        .Group { .. } | .GroupPlus { .. } | .GroupMenu { .. } | .GroupClose { .. } | .Session { .. } => true,
         _ => false,
     }
 }
