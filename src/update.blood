@@ -2,7 +2,7 @@
 /// the matching notarized release zip, then swaps the app bundle and relaunches.
 namespace gexix
 
-pub const GX_UPDATE_VERSION_URL: str = "https://github.com/justdoswift/Gexix/raw/refs/heads/main/VERSION"
+pub const GX_UPDATE_VERSION_URL: str = "https://api.github.com/repos/justdoswift/Gexix/contents/VERSION"
 
 /// Trims a version string and drops a leading "v".
 pub fn gx_trim_version(raw: str) -> str {
@@ -175,18 +175,19 @@ priv fn gx_update_spawn(mut u: GxUpdateCheck, cmd: std.sys.Command) -> bool need
 
 /// Starts fetching the latest VERSION in the background.
 pub fn gx_update_start(mut u: GxUpdateCheck) -> bool needs { std.sys.Process } {
-    let cmd: std.sys.Command = std.sys.command("/usr/bin/curl")
-    cmd.args.push("-4")
-    cmd.args.push("-fsSL")
-    cmd.args.push("--connect-timeout")
-    cmd.args.push("5")
-    cmd.args.push("--max-time")
-    cmd.args.push("12")
-    cmd.args.push("--retry")
-    cmd.args.push("1")
-    cmd.args.push("--retry-delay")
-    cmd.args.push("1")
+    let lines: Vec<str> = Vec.new<str>()
+    lines.push("set -e")
+    lines.push("exec 2>/dev/null")
+    lines.push("API=\"$1?ref=main&t=$(/bin/date +%s)\"")
+    lines.push("OUT=$(/usr/bin/curl -4 -fsSL --connect-timeout 5 --max-time 12 --retry 1 --retry-delay 1 -H 'Accept: application/vnd.github.raw' \"$$API\") || OUT=$(/usr/bin/curl -4 -fsSL --connect-timeout 5 --max-time 12 --retry 1 --retry-delay 1 \"$2\") || exit 1")
+    lines.push("printf '%s' \"$$OUT\"")
+    let script: str = std.text.join(lines, "\n")
+    let cmd: std.sys.Command = std.sys.command("/bin/sh")
+    cmd.args.push("-c")
+    cmd.args.push(script)
+    cmd.args.push("gexix-update")
     cmd.args.push(GX_UPDATE_VERSION_URL.clone())
+    cmd.args.push("https://raw.githubusercontent.com/justdoswift/Gexix/main/VERSION")
     u.stage = GxUpdateStage.Checking
     u.version = ""
     u.staging_dir = ""
