@@ -98,6 +98,18 @@ struct GxTermSlot {
     local: Option<ui.terminal.LocalSession> = .None,
 }
 
+/// One sidebar session parked in the background: its terminal state and synthetic slot id.
+struct GxTermParked {
+    key: str = "",
+    pane: ui.terminal.PaneState,
+    grid: vt.GridSize,
+    slot_id: u64 = 0u64,
+    cwd: str = "",
+}
+
+/// Synthetic slot id base for sidebar sessions parked in the background.
+priv const gx_TERM_PARK_BASE: u64 = 1u64 << 48u64
+
 struct GxApp {
     pane: ui.terminal.PaneState,
     /// Sidebar and title-bar content drawn around the terminal.
@@ -136,6 +148,12 @@ struct GxApp {
     layout: GxLayout = GxLayout {},
     /// State and grid of every pane that is not the focused one.
     behind: Vec<GxTermBehind> = Vec.new<GxTermBehind>(),
+    /// Sidebar sessions parked in the background while another session is focused.
+    parked: Vec<GxTermParked> = Vec.new<GxTermParked>(),
+    /// Next synthetic slot id for a parked sidebar session.
+    park_seq: u64 = 0u64,
+    /// Next synthetic session key for a brand-new sidebar session before Sweet reports its id.
+    new_session_seq: u64 = 0u64,
     /// Launch directory used for fresh sessions, before a sidebar row moves cwd.
     base_cwd: str = "",
     /// Explicit project directory for the next new-session restart.
@@ -195,6 +213,11 @@ priv fn gx_term_behind_index(app: GxApp, id: u64) -> u64 {
         }
     }
     GX_PANE_NO_NODE
+}
+
+priv fn gx_term_new_session_key(mut app: GxApp) -> str {
+    app.new_session_seq += 1u64
+    "new-session-${app.new_session_seq}"
 }
 
 /// Remembers `id` as the session to show next launch and writes it down.
@@ -681,6 +704,9 @@ priv fn gx_term_apply_glass(mut app: GxApp) {
     for j in 0..n {
         app.behind[j].pane.bg_alpha = alpha
     }
+    for j in 0..app.parked.len() {
+        app.parked[j].pane.bg_alpha = alpha
+    }
 }
 
 /// Pane leaf under a window point in points (focused leaf for a single or
@@ -1020,6 +1046,121 @@ priv fn gx_term_slots_release(move slots: Vec<GxTermSlot>) needs { pty.PtySys, s
     Vec.drain_with<GxTermSlot>(move slots, |move s: GxTermSlot| { gx_term_slot_close(move s) })
 }
 
+priv fn gx_term_slot_reid(move s: GxTermSlot, new_id: u64) -> GxTermSlot {
+    match move s.local {
+        .Some(live) => GxTermSlot { id: new_id, local: .Some(move live) },
+        .None => GxTermSlot { id: new_id, local: .None },
+    }
+}
+
+/// Removes the slot for pane `id` without closing it.
+priv fn gx_term_slots_take_id(move slots: Vec<GxTermSlot>, id: u64) -> (Vec<GxTermSlot>, GxTermSlot, bool) needs { pty.PtySys, std.os.Libc } {
+    let out: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+    let taken: GxTermSlot = GxTermSlot {}
+    let found: bool = false
+    let n: u64 = slots.len()
+    for _ in 0..n {
+        let (slot, ok) = gx_term_slots_pop(mut slots)
+        if ok {
+            if slot.id == id && !found {
+                let old: GxTermSlot = std.mem.replace(mut taken, move slot)
+                gx_term_slot_close(move old)
+                found = true
+            } else {
+                out.push_linear(move slot)
+            }
+        } else {
+            gx_term_slot_close(move slot)
+        }
+    }
+    gx_term_slots_release(move slots)
+    (out, taken, found)
+}
+
+priv fn gx_term_parked_index(app: GxApp, key: str) -> u64 {
+    for i in 0..app.parked.len() {
+        if app.parked[i].key == key { return i }
+    }
+    app.parked.len()
+}
+
+priv fn gx_term_parked_take(mut app: GxApp, key: str) -> Option<GxTermParked> {
+    let idx: u64 = gx_term_parked_index(app, key)
+    if idx >= app.parked.len() { return .None }
+    let out: Vec<GxTermParked> = Vec.new<GxTermParked>()
+    let taken: Option<GxTermParked> = .None
+    let n: u64 = app.parked.len()
+    for _ in 0..n {
+        let popped: Result<GxTermParked, std.NotFound> = try {
+            .Ok(app.parked.pop()?)
+        } catch {
+            err => .Err(err),
+        }
+        match move popped {
+            .Ok(e) => {
+                if taken is .None && e.key == key {
+                    taken = .Some(e)
+                } else {
+                    out.push(e)
+                }
+            }
+            .Err(_) => {},
+        }
+    }
+    app.parked = out
+    taken
+}
+
+/// Restores the parked session `key` into the focused pane, parking the current one first.
+priv fn gx_term_restore_parked(
+    move slots: Vec<GxTermSlot>,
+    mut app: GxApp,
+    key: str,
+    size: vt.GridSize,
+) -> (Vec<GxTermSlot>, vt.GridSize, bool) needs { pty.PtySys, std.os.Libc } {
+    let target = gx_term_parked_take(mut app, key.clone())
+    match target {
+        .None => (slots, size, false),
+        .Some(parked) => {
+            let focused: u64 = app.layout.focused
+            let old_key: str = app.session_id.clone()
+            let old_cwd: str = app.cwd.clone()
+            let target_grid: vt.GridSize = parked.grid
+            let target_cwd: str = parked.cwd.clone()
+            let target_slot_id: u64 = parked.slot_id
+            let target_pane: ui.terminal.PaneState = parked.pane
+            let (next_slots, old_slot, had_old) = gx_term_slots_take_id(move slots, focused)
+            slots = next_slots
+            let park_old: bool = had_old && old_key.len() > 0u64 && old_key != key
+            let bg_id: u64 = if park_old {
+                let id: u64 = gx_TERM_PARK_BASE + app.park_seq
+                app.park_seq += 1u64
+                slots.push_linear(gx_term_slot_reid(move old_slot, id))
+                id
+            } else {
+                gx_term_slot_close(move old_slot)
+                0u64
+            }
+            let old_pane: ui.terminal.PaneState = std.mem.replace(mut app.pane, move target_pane)
+            if park_old {
+                app.parked.push(GxTermParked { key: old_key, pane: old_pane, grid: size, slot_id: bg_id, cwd: old_cwd })
+            }
+            let (next_slots2, target_slot, had_target) = gx_term_slots_take_id(move slots, target_slot_id)
+            slots = next_slots2
+            if had_target {
+                slots.push_linear(gx_term_slot_reid(move target_slot, focused))
+            } else {
+                gx_term_slot_close(move target_slot)
+            }
+            app.cwd = target_cwd
+            app.session_id = key.clone()
+            app.pane.bg_alpha = if app.colors.liquid { 0.0 } else { 1.0 }
+            app.pane.dirty = true
+            (slots, target_grid, true)
+        }
+    }
+}
+
 /// Closes the session of pane `id`, keeping every other session.
 priv fn gx_term_slots_close_id(move slots: Vec<GxTermSlot>, id: u64) -> Vec<GxTermSlot> needs { pty.PtySys, std.os.Libc } {
     let out: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
@@ -1070,6 +1211,13 @@ priv fn gx_term_feed_pane(mut app: GxApp, id: u64, bytes: [u8], now_ns: u64) {
     let j: u64 = gx_term_behind_index(app, id)
     if j < app.behind.len() {
         app.behind[j].pane.feed(bytes, now_ns, mut acts)
+        return
+    }
+    for k in 0..app.parked.len() {
+        if app.parked[k].slot_id == id {
+            app.parked[k].pane.feed(bytes, now_ns, mut acts)
+            return
+        }
     }
 }
 
@@ -1518,6 +1666,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         light: light,
         program: opts.program.clone(),
         cwd: startup_cwd.clone(),
+        session_id: startup_resume.clone(),
         base_args: move base_args,
         settings: move settings,
         show_settings: opts.open_settings,
@@ -2454,10 +2603,14 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             if index < app.shell.groups.len() {
                                 let dir_i: str = app.shell.groups[index].dir.clone()
                                 let title: str = gx_text(app.shell.lang, "New session", "新会话")
-                                let _ = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title, "sweet-blood")
+                                let row_i: u64 = gx_shell_add_session_row(mut app.shell, index, dir_i.clone(), title, "sweet-blood")
+                                let key: str = gx_term_new_session_key(mut app)
+                                if row_i < app.shell.groups[index].rows.len() {
+                                    app.shell.groups[index].rows[row_i].id = key.clone()
+                                }
                                 app.new_session_cwd = if dir_i.len() > 0u64 { dir_i } else { app.cwd.clone() }
                                 restart_wanted = true
-                                restart_id = ""
+                                restart_id = key
                                 clear_selection = false
                                 scene.invalidate()
                             }
@@ -2511,9 +2664,13 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                                 app.shell.groups.push(GxSideGroup { title: gx_base_name(picked_dir), dir: picked_dir.clone(), rows: rows })
                                 let gi: u64 = app.shell.groups.len() - 1u64
                                 let _ = gx_shell_select(mut app.shell, gi, 0u64)
+                                let key: str = gx_term_new_session_key(mut app)
+                                if gi < app.shell.groups.len() && app.shell.groups[gi].rows.len() > 0u64 {
+                                    app.shell.groups[gi].rows[0u64].id = key.clone()
+                                }
                                 app.new_session_cwd = picked_dir
                                 restart_wanted = true
-                                restart_id = ""
+                                restart_id = key
                                 clear_selection = false
                             }
                             scene.invalidate()
@@ -2921,63 +3078,108 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
             // Resume the Sweet session the row's saved pane command names, not the
             // Gexi workspace session UUID (Sweet does not know that one).
             let resume: str = gx_selected_resume(app.shell)
-            let next_args: Vec<str> = gx_session_args_checked(app.base_args, resume)
-            // Resume the session in the directory it was created in, not Gexix's
-            // own cwd: Sweet refuses to resume a session from another project.
-            let selected_dir: str = gx_selected_dir(app.shell)
-            let spawn_cwd: str = app.base_cwd.clone()
-            let picked_cwd: str = app.new_session_cwd.clone()
-            app.new_session_cwd = ""
-            if gx_cwd_valid(picked_cwd) {
-                spawn_cwd = picked_cwd
-            } else if gx_cwd_valid(selected_dir) {
-                spawn_cwd = selected_dir
-            }
-            if !gx_cwd_valid(spawn_cwd) {
-                spawn_cwd = if gx_cwd_valid(app.cwd.clone()) { app.cwd.clone() } else { gx_default_cwd(app.shell.clone()) }
-            }
+            let target_key: str = if restart_id.len() > 0u64 { restart_id.clone() } else { resume.clone() }
             let focused_id: u64 = app.layout.focused
-            let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
-                gx_spawn_session(app.program, next_args.view_of(), spawn_cwd, size, app.light)
-            match move next_spawned {
-                .Ok(session) => {
-                    slots = gx_term_slots_close_id(move slots, focused_id)
-                    slots.push_linear(GxTermSlot { id: focused_id, local: .Some(move session) })
-                    let next_pane: ui.terminal.PaneState =
-                        gx_pane_new_themed(size.rows, size.cols, app.light, gx_active_theme_name(app.settings, app.light))
-                    next_pane.bg_alpha = if app.colors.liquid { 0.0 } else { 1.0 }
-                    next_pane.set_metrics(metrics, effective_pt)
-                    gx_apply_fonts(mut next_pane, fonts)
-                    next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
-                    app.pane = move next_pane
-                    app.cwd = spawn_cwd
-                    if app.shell.panes.len() == 0u64 {
-                        let p_title: str = gx_selected_title(app.shell)
-                        let p_final: str = if p_title.len() > 0u64 { p_title } else { gx_text(app.shell.lang, "New session", "新会话") }
-                        app.shell.panes.push(GxPane { title: p_final, path: app.cwd.clone(), branch: gx_git_branch(app.cwd.clone()) })
-                    } else {
-                        app.shell.panes[0u64].path = app.cwd.clone()
-                        app.shell.panes[0u64].branch = gx_git_branch(app.cwd.clone())
-                    }
-                    let picked_title: str = gx_selected_title(app.shell)
-                    if picked_title.len() > 0u64 {
-                        let _ = gx_layout_set_pane_context(mut app.layout, focused_id, picked_title, restart_id.clone(), app.cwd.clone())
-                    } else if clear_selection {
-                        let new_title: str = gx_text(app.shell.lang, "New session", "新会话")
-                        let _ = gx_layout_set_pane_context(mut app.layout, focused_id, new_title, "", app.cwd.clone())
-                    }
-                    if app.drawer.open {
-                        let draw_dir: str = if app.cwd.len() > 0u64 { app.cwd.clone() } else { "." }
-                        gx_drawer_refresh(mut app.drawer, draw_dir, app.shell.lang)
-                    }
-                    app.session_id = restart_id.clone()
-                    app.pane.dirty = true
-                    scene.invalidate()
+            let restored: bool = false
+            if target_key.len() > 0u64 {
+                let (slots_r, size_r, restored_r) = gx_term_restore_parked(move slots, mut app, target_key.clone(), size)
+                slots = slots_r
+                size = size_r
+                restored = restored_r
+            }
+            if restored {
+                if app.shell.panes.len() == 0u64 {
+                    let p_title: str = gx_selected_title(app.shell)
+                    let p_final: str = if p_title.len() > 0u64 { p_title } else { gx_text(app.shell.lang, "New session", "新会话") }
+                    app.shell.panes.push(GxPane { title: p_final, path: app.cwd.clone(), branch: gx_git_branch(app.cwd.clone()) })
+                } else {
+                    app.shell.panes[0u64].path = app.cwd.clone()
+                    app.shell.panes[0u64].branch = gx_git_branch(app.cwd.clone())
                 }
-                .Err(_) => {
-                    gx_log("gexix: could not restart sweet\n")
-                    open = false
-                },
+                let picked_title: str = gx_selected_title(app.shell)
+                if picked_title.len() > 0u64 {
+                    let _ = gx_layout_set_pane_context(mut app.layout, focused_id, picked_title, restart_id.clone(), app.cwd.clone())
+                }
+                if app.drawer.open {
+                    let draw_dir: str = if app.cwd.len() > 0u64 { app.cwd.clone() } else { "." }
+                    gx_drawer_refresh(mut app.drawer, draw_dir, app.shell.lang)
+                }
+                app.pane.dirty = true
+                scene.invalidate()
+            } else {
+                let next_args: Vec<str> = gx_session_args_checked(app.base_args, resume)
+                // Resume the session in the directory it was created in, not Gexix's
+                // own cwd: Sweet refuses to resume a session from another project.
+                let selected_dir: str = gx_selected_dir(app.shell)
+                let spawn_cwd: str = app.base_cwd.clone()
+                let picked_cwd: str = app.new_session_cwd.clone()
+                app.new_session_cwd = ""
+                if gx_cwd_valid(picked_cwd) {
+                    spawn_cwd = picked_cwd
+                } else if gx_cwd_valid(selected_dir) {
+                    spawn_cwd = selected_dir
+                }
+                if !gx_cwd_valid(spawn_cwd) {
+                    spawn_cwd = if gx_cwd_valid(app.cwd.clone()) { app.cwd.clone() } else { gx_default_cwd(app.shell.clone()) }
+                }
+                let next_spawned: Result<ui.terminal.LocalSession, std.sys.IoError> =
+                    gx_spawn_session(app.program, next_args.view_of(), spawn_cwd, size, app.light)
+                match move next_spawned {
+                    .Ok(session) => {
+                        let old_key: str = app.session_id.clone()
+                        let old_cwd: str = app.cwd.clone()
+                        let (next_slots, old_slot, had_old) = gx_term_slots_take_id(move slots, focused_id)
+                        slots = next_slots
+                        let park_old: bool = had_old && old_key.len() > 0u64 && old_key != target_key
+                        let bg_id: u64 = if park_old {
+                            let id: u64 = gx_TERM_PARK_BASE + app.park_seq
+                            app.park_seq += 1u64
+                            slots.push_linear(gx_term_slot_reid(move old_slot, id))
+                            id
+                        } else {
+                            gx_term_slot_close(move old_slot)
+                            0u64
+                        }
+                        slots.push_linear(GxTermSlot { id: focused_id, local: .Some(move session) })
+                        let next_pane: ui.terminal.PaneState =
+                            gx_pane_new_themed(size.rows, size.cols, app.light, gx_active_theme_name(app.settings, app.light))
+                        next_pane.bg_alpha = if app.colors.liquid { 0.0 } else { 1.0 }
+                        next_pane.set_metrics(metrics, effective_pt)
+                        gx_apply_fonts(mut next_pane, fonts)
+                        next_pane.color_emoji_icons = sh.has_cap(ui.CAP_ICONS)
+                        let old_pane: ui.terminal.PaneState = std.mem.replace(mut app.pane, move next_pane)
+                        if park_old {
+                            app.parked.push(GxTermParked { key: old_key, pane: old_pane, grid: size, slot_id: bg_id, cwd: old_cwd })
+                        }
+                        app.cwd = spawn_cwd
+                        if app.shell.panes.len() == 0u64 {
+                            let p_title: str = gx_selected_title(app.shell)
+                            let p_final: str = if p_title.len() > 0u64 { p_title } else { gx_text(app.shell.lang, "New session", "新会话") }
+                            app.shell.panes.push(GxPane { title: p_final, path: app.cwd.clone(), branch: gx_git_branch(app.cwd.clone()) })
+                        } else {
+                            app.shell.panes[0u64].path = app.cwd.clone()
+                            app.shell.panes[0u64].branch = gx_git_branch(app.cwd.clone())
+                        }
+                        let picked_title: str = gx_selected_title(app.shell)
+                        if picked_title.len() > 0u64 {
+                            let _ = gx_layout_set_pane_context(mut app.layout, focused_id, picked_title, restart_id.clone(), app.cwd.clone())
+                        } else if clear_selection {
+                            let new_title: str = gx_text(app.shell.lang, "New session", "新会话")
+                            let _ = gx_layout_set_pane_context(mut app.layout, focused_id, new_title, "", app.cwd.clone())
+                        }
+                        if app.drawer.open {
+                            let draw_dir: str = if app.cwd.len() > 0u64 { app.cwd.clone() } else { "." }
+                            gx_drawer_refresh(mut app.drawer, draw_dir, app.shell.lang)
+                        }
+                        app.session_id = restart_id.clone()
+                        app.pane.dirty = true
+                        scene.invalidate()
+                    }
+                    .Err(_) => {
+                        gx_log("gexix: could not restart sweet\n")
+                        open = false
+                    },
+                }
             }
             restart_wanted = false
             restart_id = ""

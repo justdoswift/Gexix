@@ -1,0 +1,109 @@
+/// Harness statistics aggregation tests on synthetic summary lines.
+namespace gexix
+
+test "harness stats aggregate operations, failures and tasks" {
+    let text: str = ""
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"a.jsonl\",\"version\":\"0.0.1\",\"open\":false,\"elapsed_ms\":4000,\"requests\":3,\"task_calls\":2,\"task_failures\":0,\"task_time_ms\":3000,\"cost_usd\":0.5,\"input_tokens\":1000,\"output_tokens\":200,\"reasoning_tokens\":50,\"request_p95_ms\":1200,\"operations\":{\"tool/bash\":{\"kind\":\"tool\",\"name\":\"bash\",\"count\":2,\"failures\":1,\"total_ms\":500,\"max_ms\":400,\"failure_kinds\":{\"timeout\":1},\"failure_samples\":[{\"failure_kind\":\"timeout\",\"error\":\"command timed out\"}]},\"tool/codemode\":{\"kind\":\"tool\",\"name\":\"codemode\",\"count\":4,\"failures\":1,\"total_ms\":900,\"max_ms\":600,\"failure_kinds\":{\"script_error\":1}},\"tool/edit\":{\"kind\":\"tool\",\"name\":\"edit\",\"count\":1,\"failures\":1,\"total_ms\":20,\"max_ms\":20,\"failure_kinds\":{\"validation\":1},\"failure_samples\":[{\"failure_kind\":\"validation\",\"error\":\"Could not find the exact text in file\"}]},\"tool/ego_browser\":{\"kind\":\"tool\",\"name\":\"ego_browser\",\"count\":2,\"failures\":0,\"total_ms\":300,\"max_ms\":200},\"request/m\":{\"kind\":\"request\",\"name\":\"m\",\"count\":3,\"failures\":0,\"recovered\":1,\"total_ms\":2400,\"max_ms\":1000}},\"tasks\":[{\"success\":true,\"duration_ms\":1000,\"requests\":1,\"cost_usd\":0.2},{\"success\":false,\"failure_kind\":\"user_aborted\",\"duration_ms\":2000,\"requests\":2,\"cost_usd\":0.3}]}")
+    let stats: GxHarnessStats = gx_hs_from_summary(text)
+    assert stats.sessions == 1u64
+    assert stats.tasks == 2u64
+    assert stats.tasks_ok == 1u64
+    assert stats.tasks_unfinished == 1u64
+    assert stats.tasks_failed == 0u64
+    assert stats.requests == 3u64
+    assert stats.input_tokens == 1000u64
+    assert gx_hs_tool_count(stats, "bash") == 2u64
+    assert gx_hs_tool_failures(stats, "edit") == 1u64
+    assert gx_hs_op_failure_kind(stats, "tool", "bash", "timeout") == 1u64
+    assert gx_hs_op_recovered(stats, "request") == 1u64
+    assert gx_hs_tool_count(stats, "ego_browser") == 2u64
+    assert stats.trial_failures == 2u64
+    assert stats.attention_failures == 1u64
+}
+
+test "harness latest snapshot per trace wins and closed empty sessions are skipped" {
+    let text: str = ""
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"a.jsonl\",\"version\":\"0.0.1\",\"open\":true,\"requests\":1,\"task_calls\":1,\"tasks\":[{\"success\":true,\"duration_ms\":100,\"requests\":1}],\"operations\":{\"tool/bash\":{\"kind\":\"tool\",\"name\":\"bash\",\"count\":1,\"failures\":0,\"total_ms\":10,\"max_ms\":10}}}")
+    text.push("\n")
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"a.jsonl\",\"version\":\"0.0.1\",\"open\":false,\"requests\":2,\"task_calls\":1,\"tasks\":[{\"success\":true,\"duration_ms\":200,\"requests\":2}],\"operations\":{\"tool/bash\":{\"kind\":\"tool\",\"name\":\"bash\",\"count\":3,\"failures\":0,\"total_ms\":30,\"max_ms\":30}}}")
+    text.push("\n")
+    text.push("{\"type\":\"session_summary\",\"trace_file\":\"b.jsonl\",\"open\":false,\"requests\":0,\"task_calls\":0,\"tasks\":[]}")
+    text.push("\nnot json")
+    let stats: GxHarnessStats = gx_hs_from_summary(text)
+    assert stats.sessions == 1u64
+    assert stats.requests == 2u64
+    assert gx_hs_tool_count(stats, "bash") == 3u64
+}
+
+test "harness format helpers" {
+    assert gx_hs_fmt_duration(45_000u64) == "45s"
+    assert gx_hs_fmt_duration(312_000u64) == "5m12s"
+    assert gx_hs_fmt_duration(3_900_000u64) == "1h5m"
+    assert gx_hs_fmt_cost(7.469) == "$7.47"
+    assert gx_hs_fmt_cost(0.0) == "$0.00"
+    assert gx_hs_fmt_tokens(1500u64) == "1.5K"
+}
+
+test "harness trace scan counts tuning signals" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.os.Libc } {
+        let dir: std.r#test.TempDir = std.r#test.TempDir.with_prefix("gexix-harness") ?? {
+            assert false
+            return
+        }
+        let path: str = "${dir.path()}/20261228-000000-1-tui.jsonl"
+        let text: str = ""
+        text.push("{\"type\":\"event\",\"event\":{\"type\":\"tool_execution_start\",\"toolName\":\"bash\",\"args\":{\"command\":\"go test ./... -count=1\",\"background\":true}}}
+")
+        text.push("{\"type\":\"event\",\"event\":{\"type\":\"tool_execution_start\",\"toolName\":\"codemode\",\"args\":{\"code\":\"await tools.bash({command: \\\"x\\\", background: true}); sleep(1000)\"}}}
+")
+        text.push("{\"type\":\"event\",\"event\":{\"type\":\"tool_execution_start\",\"toolName\":\"ego_browser\",\"args\":{\"script\":\"await page.screenshot({path:1}); await page.evaluate(()=>1)\"}}}
+")
+        text.push("{\"type\":\"event\",\"event\":{\"type\":\"tool_execution_end\",\"toolName\":\"edit\",\"isError\":true,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Could not find the exact text in file\"}]}}}
+")
+        text.push("{\"type\":\"event\",\"event\":{\"type\":\"auto_retry_start\",\"errorMessage\":\"Provider returned an error: stream interrupted (malformed server-sent event JSON)\"}}
+")
+        text.push("{\"type\":\"event\",\"event\":{\"type\":\"auto_retry_end\",\"success\":true}}
+")
+        text.push("{\"type\":\"event\",\"event\":{\"type\":\"message_end\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"malformed reply (reasoning echoed into content) [resource hint]\"}],\"images\":[{\"type\":\"image\"}]}}}
+")
+        let wrote: Result<(), std.sys.IoError> = try {
+            std.sys.write_text(path, text)?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let ok: bool = match move wrote {
+            .Ok(_) => true,
+            .Err(_) => false,
+        }
+        assert ok
+        let tr: GxHarnessTrace = gx_hs_scan_traces(dir.path())
+        assert tr.files == 1u64
+        assert tr.bytes > 0u64
+        assert tr.bash_calls == 1u64
+        assert tr.bg_bash == 1u64
+        assert tr.go_test_full == 1u64
+        assert tr.go_test_count1 == 1u64
+        assert tr.codemode_calls == 1u64
+        assert tr.bg_codemode == 1u64
+        assert tr.sleep_poll_scripts == 1u64
+        assert tr.ego_calls == 1u64
+        assert tr.screenshots == 1u64
+        assert tr.evaluates == 1u64
+        assert tr.edit_errors == 1u64
+        assert tr.edit_anchor_errors == 1u64
+        assert tr.auto_retry_start == 1u64
+        assert tr.auto_retry_ok == 1u64
+        assert tr.stream_retry_hits == 1u64
+        assert tr.degenerate_retry_hits == 1u64
+        assert tr.resource_hint_hits == 1u64
+        assert tr.image_blocks == 1u64
+        let closed: Result<(), std.sys.IoError> = try {
+            dir.close()?
+            .Ok(())
+        } catch {
+            err => .Err(err),
+        }
+        let _ = closed
+    }
+}

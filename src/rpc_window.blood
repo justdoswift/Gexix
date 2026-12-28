@@ -778,19 +778,18 @@ priv fn gx_bg_index(app: GxRpcApp, key: str) -> u64 {
     app.behind.len()
 }
 
-/// Removes the focused pane's slot; if its turn is still running, parks the
-/// slot and transcript in `app.behind` under a synthetic pane id so polling
-/// continues instead of closing the RPC child and cancelling the turn.
+/// Removes the focused pane's slot and parks it with its transcript in
+/// `app.behind` under a synthetic pane id, so switching sessions keeps the
+/// previous RPC child alive instead of closing it.
 priv fn gx_rpc_park_current(move slots: Vec<GxRpcSlot>, mut app: GxRpcApp) -> Vec<GxRpcSlot> needs { std.sys.Process } {
     let focused: u64 = app.layout.focused
     let key: str = gx_rpc_current_key(app)
-    let busy: bool = gx_slots_busy_for(slots, focused)
     let (next, taken, found) = gx_slots_take_id(move slots, focused)
     if !found {
         gx_slot_close(move taken)
         return next
     }
-    if busy && key.len() > 0u64 {
+    if key.len() > 0u64 {
         let bg_id: u64 = gx_BG_ID_BASE + app.bg_seq
         app.bg_seq += 1u64
         let parked: GxRpcSlot = gx_slot_reid(move taken, bg_id)

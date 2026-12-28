@@ -22,6 +22,9 @@ pub struct GxSettingsApp {
     pub archive_rows: Vec<GxArchiveRow> = Vec.new<GxArchiveRow>(),
     /// Id whose Delete button is waiting for a second click.
     pub archive_confirm: str = "",
+    /// Harness tuning statistics loaded when the Harness tab opens.
+    pub harness: GxHarnessStats = GxHarnessStats {},
+    pub harness_loaded: bool = false,
 }
 
 @derive(Copy)
@@ -499,6 +502,10 @@ pub fn GxSettingsHost.show(mut h: GxSettingsHost, path: str) needs { ui.WindowHo
         return
     }
     h.app = GxSettingsApp { settings: gx_load_settings(path), tab: h.app.tab, archive_rows: gx_archived_rows() }
+    if h.app.tab == .Harness {
+        h.app.harness = gx_hs_load()
+        h.app.harness_loaded = true
+    }
     let bolt: GxBoltInfo = gx_bolt_info()
     h.app.bolt_installed = bolt.installed
     h.app.bolt_version = bolt.version.clone()
@@ -596,6 +603,10 @@ pub fn GxSettingsHost.poll(mut h: GxSettingsHost, path: str, mut ev_buf: buf<ui.
                     h.app.archive_confirm = ""
                     if h.app.tab == .Archive {
                         h.app.archive_rows = gx_archived_rows()
+                    }
+                    if h.app.tab == .Harness {
+                        h.app.harness = gx_hs_load()
+                        h.app.harness_loaded = true
                     }
                     h.dirty = true
                 }
@@ -763,6 +774,91 @@ priv fn gx_sw_info_card(key: str, rows: Vec<GxInfoRow>, t: GxSwTheme, mut v: ui.
     }
 }
 
+priv fn gx_sw_harness_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: ui.View<u8>) {
+    let s: GxHarnessStats = app.harness.clone()
+    let tr: GxHarnessTrace = s.trace.clone()
+    let note_st: ui.StyleId = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(11.5, ui.FACE_REGULAR), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } })
+    v.scroll("sw_harness_scroll", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+        v.col("sw_harness_col", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+            let overview: Vec<GxInfoRow> = Vec.new<GxInfoRow>()
+            overview.push(GxInfoRow { label: gx_text(lang, "Sessions / tasks", "会话 / 任务"), value: "${s.sessions} · ${s.tasks_ok} ok · ${s.tasks_failed} failed · ${s.tasks_unfinished} unfinished" })
+            overview.push(GxInfoRow { label: gx_text(lang, "Requests / elapsed", "请求 / 耗时"), value: "${s.requests} · ${gx_hs_fmt_duration(s.elapsed_ms)} · task ${gx_hs_fmt_duration(s.task_time_ms)} · p95 ${gx_hs_fmt_duration(s.max_request_p95_ms)}" })
+            overview.push(GxInfoRow { label: gx_text(lang, "Tokens", "Token"), value: "in ${gx_hs_fmt_tokens(s.input_tokens)} · out ${gx_hs_fmt_tokens(s.output_tokens)} · reason ${gx_hs_fmt_tokens(s.reasoning_tokens)}" })
+            overview.push(GxInfoRow { label: gx_text(lang, "Cost", "成本"), value: gx_hs_fmt_cost(s.cost_usd) })
+            let kinds: str = ""
+            for k in 0..s.failure_kinds.len() {
+                if k >= 6u64 {
+                    break
+                }
+                if kinds.len() > 0u64 {
+                    kinds.push(" · ")
+                }
+                kinds.push("${s.failure_kinds[k].key} ${s.failure_kinds[k].count}")
+            }
+            if kinds.len() == 0u64 {
+                kinds = gx_text(lang, "none", "无")
+            }
+            overview.push(GxInfoRow { label: gx_text(lang, "Failures", "失败分类"), value: "attention ${s.attention_failures} · trial ${s.trial_failures} · ${kinds}" })
+            gx_sw_info_card("harness_overview", overview, t, mut v)
+
+            let tuning: Vec<GxInfoRow> = Vec.new<GxInfoRow>()
+            tuning.push(GxInfoRow { label: "OBS-001 后台 bash", value: "bash ${tr.bash_calls} (bg ${tr.bg_bash}) · codemode ${tr.codemode_calls} (bg ${tr.bg_codemode}, sleep ${tr.sleep_poll_scripts}) · codemode max ${gx_hs_fmt_duration(gx_hs_op_max_ms(s, "tool", "codemode"))}" })
+            tuning.push(GxInfoRow { label: "OBS-002 Edit 提示", value: "edit ${gx_hs_tool_count(s, "edit")} (fail ${gx_hs_tool_failures(s, "edit")}) · anchor ${tr.edit_anchor_errors} · trace errors ${tr.edit_errors}" })
+            tuning.push(GxInfoRow { label: "OBS-003 测试规范", value: "go test ./... ${tr.go_test_full} · -count=1 ${tr.go_test_count1}" })
+            tuning.push(GxInfoRow { label: "OBS-004 重试恢复", value: "request recovered ${gx_hs_op_recovered(s, "request")} · turn recovered ${gx_hs_op_recovered(s, "turn")} · provider err ${gx_hs_kind_count(s, "provider_error")} · auto_retry ${tr.auto_retry_start} (ok ${tr.auto_retry_ok})" })
+            tuning.push(GxInfoRow { label: "OBS-005/012-014 浏览器", value: "ego ${tr.ego_calls} (ops ${gx_hs_tool_count(s, "ego_browser")}, fail ${gx_hs_tool_failures(s, "ego_browser")}) · agent_browser ${tr.agent_browser_calls} (ops ${gx_hs_tool_count(s, "agent_browser")}, fail ${gx_hs_tool_failures(s, "agent_browser")}) · errors ${tr.browser_errors} · screenshot ${tr.screenshots} · evaluate ${tr.evaluates} · image ${tr.image_blocks}" })
+            tuning.push(GxInfoRow { label: "OBS-006 DeepSeek 退化", value: "degenerate retries ${tr.degenerate_retry_hits}" })
+            tuning.push(GxInfoRow { label: "OBS-007 流重试", value: "stream retry hits ${tr.stream_retry_hits}" })
+            let per_task: u64 = if s.tasks > 0u64 { s.requests / s.tasks } else { 0u64 }
+            tuning.push(GxInfoRow { label: "OBS-009 收敛节奏", value: "requests/task ${per_task} · tasks ${s.tasks}" })
+            tuning.push(GxInfoRow { label: "OBS-011 完成 / 资源", value: "resource hints ${tr.resource_hint_hits} · verification failed ${gx_hs_kind_count(s, "verification_failed")} · sample hits ${gx_hs_tool_count(s, "bash")}" })
+            tuning.push(GxInfoRow { label: gx_text(lang, "Tools", "通用工具"), value: "checklist ${tr.checklist_calls} · subagent ${tr.subagent_calls} · codemode fail ${gx_hs_tool_failures(s, "codemode")} · timeout ${gx_hs_op_failure_kind(s, "tool", "codemode", "timeout")} · bash timeout ${gx_hs_op_failure_kind(s, "tool", "bash", "timeout")}" })
+            tuning.push(GxInfoRow { label: gx_text(lang, "Trace scan", "Trace 扫描"), value: "${tr.files} files · ${tr.bytes / 1024u64} KB (recent, bounded)" })
+            gx_sw_info_card("harness_tuning", tuning, t, mut v)
+
+            let vers: Vec<GxInfoRow> = Vec.new<GxInfoRow>()
+            for k in 0..s.versions.len() {
+                if k >= 5u64 {
+                    break
+                }
+                let vv: GxHarnessVersion = s.versions[k].clone()
+                vers.push(GxInfoRow { label: if vv.version.len() > 0u64 { vv.version.clone() } else { "unknown" }, value: "${vv.sessions} sessions · ${vv.tasks} tasks · ${vv.requests} req · ${gx_hs_fmt_cost(vv.cost_usd)}" })
+            }
+            if vers.len() > 0u64 {
+                gx_sw_info_card("harness_versions", vers, t, mut v)
+            }
+            let tops: Vec<GxInfoRow> = Vec.new<GxInfoRow>()
+            for k in 0..s.ops.len() {
+                if k >= 10u64 {
+                    break
+                }
+                let op: GxHarnessOpAgg = s.ops[k].clone()
+                tops.push(GxInfoRow { label: "${op.kind}/${op.name}", value: "${op.count} calls · ${op.failures} fail · ${op.recovered} rec · ${gx_hs_fmt_duration(op.total_ms)} · max ${gx_hs_fmt_duration(op.max_ms)}" })
+            }
+            if tops.len() > 0u64 {
+                gx_sw_info_card("harness_ops", tops, t, mut v)
+            }
+            let tools: Vec<GxInfoRow> = Vec.new<GxInfoRow>()
+            for k in 0..s.ops.len() {
+                if tools.len() >= 14u64 {
+                    break
+                }
+                let op: GxHarnessOpAgg = s.ops[k].clone()
+                if op.kind == "tool" {
+                    tools.push(GxInfoRow { label: op.name.clone(), value: "${op.count} calls · ${op.failures} fail · ${op.recovered} rec · ${gx_hs_fmt_duration(op.total_ms)} · max ${gx_hs_fmt_duration(op.max_ms)}" })
+                }
+            }
+            if tools.len() > 0u64 {
+                gx_sw_info_card("harness_tools", tools, t, mut v)
+            }
+            if s.sessions == 0u64 {
+                v.text("sw_harness_empty", gx_text(lang, "No harness records yet", "暂无 Harness 统计记录"), note_st)
+            }
+            v.spacer("sw_harness_bottom", .Fill, .Fixed { pt: 8.0 })
+        }
+    }
+}
+
 priv fn gx_sw_info_page(app: GxSettingsApp, lang: GxLang, t: GxSwTheme, mut v: ui.View<u8>) {
     let rows: Vec<GxInfoRow> = Vec.new<GxInfoRow>()
     let section: str = ""
@@ -875,6 +971,7 @@ priv fn gx_sw_key_tab(tab: GxSettingsTab) -> str {
     match tab {
         .General => "general",
         .Agent => "agent",
+        .Harness => "harness",
         .Themes => "themes",
         .Notifications => "notifications",
         .Permissions => "permissions",
@@ -976,6 +1073,8 @@ pub fn gx_settings_window_draw(app: GxSettingsApp, mut v: ui.View<u8>) {
                     }
                     v.spacer("sw_gen_gap2", .Fill, .Fixed { pt: GX_SET_SECTION_GAP })
                     gx_sw_card(.General, 3u64, 1u64, app.settings, lang, shov, sw_t, mut v)
+                } else if app.tab == .Harness {
+                    gx_sw_harness_page(app, lang, sw_t, mut v)
                 } else if app.tab == .Themes {
                     v.row("sw_th_lab1", ui.Box { w: .Fill, h: .Fixed { pt: GX_SET_SECTION_H }, align: .Center }) { mut v =>
                         v.text("sw_th_lab1_text", gx_text(lang, "Appearance", "外观"), v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets { left: 2.0, top: 0.0, right: 2.0, bottom: 0.0, specified: true } }))

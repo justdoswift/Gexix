@@ -30,3 +30,61 @@ test "a busy session parks in the background instead of closing its channel" {
         gx_slots_release(move kept)
     }
 }
+
+test "terminal session switches keep the previous PTY and restore its pane" {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        std.os.Libc,
+        pty.PtySys,
+        std.tasks.Tasks = std.tasks.PoolTasks,
+    } {
+        let metrics: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
+        let size: vt.GridSize = metrics.grid_for(800.0, 400.0)
+        let args: Vec<str> = Vec.new<str>()
+        let app: GxApp = GxApp {
+            pane: gx_pane_new(size.rows, size.cols, true),
+            shell: GxShell {},
+            colors: gx_colors_for(true),
+        }
+        app.layout = gx_layout_single("test")
+        app.session_id = "sess-a"
+        let empty: Vec<GxTermSlot> = Vec.new_linear<GxTermSlot>()
+        let (slots1, ok1) = gx_term_slots_open(move empty, 1u64, "/bin/cat", args.view_of(), "/tmp", size, true)
+        assert ok1
+        let (slots2, ok2) = gx_term_slots_open(move slots1, gx_TERM_PARK_BASE, "/bin/cat", args.view_of(), "/tmp", size, true)
+        assert ok2
+        app.parked.push(GxTermParked { key: "sess-b", pane: gx_pane_new(size.rows, size.cols, true), grid: size, slot_id: gx_TERM_PARK_BASE, cwd: "/tmp" })
+        assert gx_term_parked_index(app, "sess-b") == 0u64
+        let (slots3, size3, restored) = gx_term_restore_parked(move slots2, mut app, "sess-b", size)
+        assert restored
+        assert size3.rows == size.rows
+        assert app.session_id == "sess-b"
+        assert app.parked.len() == 1u64
+        assert app.parked[0u64].key == "sess-a"
+        assert app.parked[0u64].slot_id >= gx_TERM_PARK_BASE
+        assert gx_term_parked_index(app, "sess-b") == app.parked.len()
+        assert slots3.len() == 2u64
+        gx_term_slots_release(move slots3)
+    }
+}
+
+test "an idle RPC session also parks in the background" {
+    provide { std.sys.SystemProcess, std.sys.SystemEnv, std.sys.SystemFs, std.sys.Clock.Live, std.os.Libc } {
+        let empty: Vec<GxRpcSlot> = Vec.new_linear<GxRpcSlot>()
+        let args: Vec<str> = Vec.new<str>()
+        let (slots1, ok) = gx_slots_open(move empty, 1u64, "/bin/cat", args, "/tmp")
+        assert ok
+        let app: GxRpcApp = GxRpcApp {}
+        app.layout = gx_layout_single("test")
+        app.transcript.session_id = "sess-idle"
+        let kept: Vec<GxRpcSlot> = gx_rpc_park_current(move slots1, mut app)
+        assert kept.len() == 1u64
+        assert !gx_slots_busy(kept)
+        assert gx_bg_index(app, "sess-idle") < app.behind.len()
+        gx_slots_release(move kept)
+    }
+}

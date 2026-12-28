@@ -1,0 +1,838 @@
+/// Harness tuning statistics: aggregates Sweet summary.jsonl snapshots and
+/// scans recent trace files for harness-specific tuning signals (OBS-001..014).
+namespace gexix
+
+pub struct GxHarnessCount {
+    pub key: str = "",
+    pub count: u64 = 0u64,
+}
+
+@derive(Copy)
+pub struct GxHarnessTask {
+    pub success: bool = true,
+    pub unfinished: bool = false,
+    pub duration_ms: u64 = 0u64,
+    pub requests: u64 = 0u64,
+    pub cost_usd: f64 = 0.0,
+}
+
+pub struct GxHarnessOp {
+    pub kind: str = "",
+    pub name: str = "",
+    pub count: u64 = 0u64,
+    pub failures: u64 = 0u64,
+    pub recovered: u64 = 0u64,
+    pub interruptions: u64 = 0u64,
+    pub total_ms: u64 = 0u64,
+    pub max_ms: u64 = 0u64,
+    pub failure_kinds: Vec<GxHarnessCount> = Vec.new<GxHarnessCount>(),
+    pub anchor_errors: u64 = 0u64,
+    pub timeout_samples: u64 = 0u64,
+    pub stream_hits: u64 = 0u64,
+    pub degenerate_hits: u64 = 0u64,
+    pub resource_hits: u64 = 0u64,
+}
+
+pub struct GxHarnessRow {
+    pub trace_file: str = "",
+    pub version: str = "",
+    pub open: bool = false,
+    pub elapsed_ms: u64 = 0u64,
+    pub requests: u64 = 0u64,
+    pub task_calls: u64 = 0u64,
+    pub task_failures: u64 = 0u64,
+    pub interruptions: u64 = 0u64,
+    pub task_time_ms: u64 = 0u64,
+    pub cost_usd: f64 = 0.0,
+    pub input_tokens: u64 = 0u64,
+    pub output_tokens: u64 = 0u64,
+    pub reasoning_tokens: u64 = 0u64,
+    pub request_p95_ms: u64 = 0u64,
+    pub tasks: Vec<GxHarnessTask> = Vec.new<GxHarnessTask>(),
+    pub ops: Vec<GxHarnessOp> = Vec.new<GxHarnessOp>(),
+}
+
+pub struct GxHarnessOpAgg {
+    pub kind: str = "",
+    pub name: str = "",
+    pub count: u64 = 0u64,
+    pub failures: u64 = 0u64,
+    pub recovered: u64 = 0u64,
+    pub interruptions: u64 = 0u64,
+    pub total_ms: u64 = 0u64,
+    pub max_ms: u64 = 0u64,
+    pub failure_kinds: Vec<GxHarnessCount> = Vec.new<GxHarnessCount>(),
+    pub anchor_errors: u64 = 0u64,
+    pub timeout_samples: u64 = 0u64,
+    pub stream_hits: u64 = 0u64,
+    pub degenerate_hits: u64 = 0u64,
+    pub resource_hits: u64 = 0u64,
+}
+
+pub struct GxHarnessVersion {
+    pub version: str = "",
+    pub sessions: u64 = 0u64,
+    pub tasks: u64 = 0u64,
+    pub requests: u64 = 0u64,
+    pub cost_usd: f64 = 0.0,
+}
+
+pub struct GxHarnessTrace {
+    pub files: u64 = 0u64,
+    pub bytes: u64 = 0u64,
+    pub bash_calls: u64 = 0u64,
+    pub codemode_calls: u64 = 0u64,
+    pub bg_bash: u64 = 0u64,
+    pub bg_codemode: u64 = 0u64,
+    pub sleep_poll_scripts: u64 = 0u64,
+    pub go_test_full: u64 = 0u64,
+    pub go_test_count1: u64 = 0u64,
+    pub edit_errors: u64 = 0u64,
+    pub edit_anchor_errors: u64 = 0u64,
+    pub ego_calls: u64 = 0u64,
+    pub agent_browser_calls: u64 = 0u64,
+    pub browser_errors: u64 = 0u64,
+    pub screenshots: u64 = 0u64,
+    pub evaluates: u64 = 0u64,
+    pub image_blocks: u64 = 0u64,
+    pub auto_retry_start: u64 = 0u64,
+    pub auto_retry_ok: u64 = 0u64,
+    pub stream_retry_hits: u64 = 0u64,
+    pub degenerate_retry_hits: u64 = 0u64,
+    pub resource_hint_hits: u64 = 0u64,
+    pub checklist_calls: u64 = 0u64,
+    pub subagent_calls: u64 = 0u64,
+}
+
+pub struct GxHarnessStats {
+    pub sessions: u64 = 0u64,
+    pub tasks: u64 = 0u64,
+    pub tasks_ok: u64 = 0u64,
+    pub tasks_failed: u64 = 0u64,
+    pub tasks_unfinished: u64 = 0u64,
+    pub requests: u64 = 0u64,
+    pub elapsed_ms: u64 = 0u64,
+    pub task_time_ms: u64 = 0u64,
+    pub cost_usd: f64 = 0.0,
+    pub input_tokens: u64 = 0u64,
+    pub output_tokens: u64 = 0u64,
+    pub reasoning_tokens: u64 = 0u64,
+    pub max_request_p95_ms: u64 = 0u64,
+    pub attention_failures: u64 = 0u64,
+    pub trial_failures: u64 = 0u64,
+    pub ops: Vec<GxHarnessOpAgg> = Vec.new<GxHarnessOpAgg>(),
+    pub versions: Vec<GxHarnessVersion> = Vec.new<GxHarnessVersion>(),
+    pub failure_kinds: Vec<GxHarnessCount> = Vec.new<GxHarnessCount>(),
+    pub trace: GxHarnessTrace = GxHarnessTrace {},
+}
+
+priv fn gx_hs_kv_add(mut v: Vec<GxHarnessCount>, key: str, n: u64) {
+    if n == 0u64 {
+        return
+    }
+    let found: bool = for i in 0..v.len() {
+        if v[i].key == key {
+            v[i].count += n
+            break true
+        }
+    } else {
+        false
+    }
+    if !found {
+        v.push(GxHarnessCount { key: key.clone(), count: n })
+    }
+}
+
+priv fn gx_hs_parse_counts(obj: std.json.Cursor) -> Vec<GxHarnessCount> fails { std.json.Bad, std.Malformed } {
+    let out: Vec<GxHarnessCount> = Vec.new<GxHarnessCount>()
+    let cur: std.json.Cursor = obj
+    let going: bool = true
+    while going {
+        match cur.next_field()? {
+            .Some(f) => {
+                let key: str = std.text.from_utf8_slice(f.key_raw)?
+                let n: u64 = f.value.as_u64()?
+                gx_hs_kv_add(mut out, key, n)
+            }
+            .None => going = false,
+        }
+    }
+    out
+}
+
+priv fn gx_hs_is_anchor_error(s: str) -> bool {
+    s.contains("Could not find the exact text") || s.contains("Could not find edits") || s.contains("oldText") || s.contains("overlap") || s.contains("Could not find")
+}
+
+priv fn gx_hs_is_timeout_error(s: str) -> bool {
+    s.contains("timed out") || s.contains("timeout") || s.contains("Timeout")
+}
+
+priv fn gx_hs_is_stream_error(s: str) -> bool {
+    s.contains("stream interrupted") || s.contains("malformed server-sent event JSON") || s.contains("malformed newline-delimited JSON") || s.contains("stream ended without finish_reason") || s.contains("stream ended before message_stop") || s.contains("stream ended before a terminal response event")
+}
+
+priv fn gx_hs_is_degenerate_error(s: str) -> bool {
+    s.contains("malformed reply") || s.contains("reasoning echoed") || s.contains("malformed reply omitted")
+}
+
+priv fn gx_hs_is_resource_error(s: str) -> bool {
+    s.contains("[resource hint]") || s.contains("resource hint") || s.contains("SIGKILL") || s.contains("exit 137") || s.contains("Out of memory") || s.contains("OOM")
+}
+
+priv fn gx_hs_parse_op(key: str, item: std.json.Cursor) -> GxHarnessOp fails { std.json.Bad, std.Malformed } {
+    let out: GxHarnessOp = GxHarnessOp {}
+    out.kind = item.opt_str("kind")? ?? ""
+    out.name = item.opt_str("name")? ?? ""
+    if out.kind.len() == 0u64 {
+        let p: u64 = key.find("/") ?? key.len()
+        if p < key.len() {
+            out.kind = key[0u64..p].clone()
+            out.name = key[p + 1u64..key.len()].clone()
+        } else {
+            out.kind = "operation"
+            out.name = key.clone()
+        }
+    }
+    if out.name.len() == 0u64 {
+        out.name = key.clone()
+    }
+    out.count = item.opt_u64("count")? ?? 0u64
+    out.failures = item.opt_u64("failures")? ?? 0u64
+    out.recovered = item.opt_u64("recovered")? ?? 0u64
+    out.interruptions = item.opt_u64("interruptions")? ?? 0u64
+    out.total_ms = item.opt_u64("total_ms")? ?? 0u64
+    out.max_ms = item.opt_u64("max_ms")? ?? 0u64
+    match item.opt_field("failure_kinds")? {
+        .Some(fk) => {
+            out.failure_kinds = gx_hs_parse_counts(fk)?
+        }
+        .None => {}
+    }
+    match item.opt_field("failure_samples")? {
+        .Some(arr) => {
+            let arr_cur: std.json.Cursor = arr
+            let going: bool = true
+            while going {
+                match arr_cur.next_elem()? {
+                    .Some(s) => {
+                        let err: str = s.opt_str("error")? ?? ""
+                        let fkind: str = s.opt_str("failure_kind")? ?? ""
+                        if gx_hs_is_anchor_error(err) {
+                            out.anchor_errors += 1u64
+                        }
+                        if gx_hs_is_timeout_error(err) || fkind == "timeout" {
+                            out.timeout_samples += 1u64
+                        }
+                        if gx_hs_is_stream_error(err) {
+                            out.stream_hits += 1u64
+                        }
+                        if gx_hs_is_degenerate_error(err) {
+                            out.degenerate_hits += 1u64
+                        }
+                        if gx_hs_is_resource_error(err) {
+                            out.resource_hits += 1u64
+                        }
+                    }
+                    .None => going = false,
+                }
+            }
+        }
+        .None => {}
+    }
+    out
+}
+
+priv fn gx_hs_parse_task(item: std.json.Cursor) -> GxHarnessTask fails { std.json.Bad } {
+    let success: bool = item.opt_bool("success")? ?? true
+    let kind: str = item.opt_str("failure_kind")? ?? ""
+    let unfinished: bool = !success && (kind == "user_aborted" || kind == "unsettled")
+    GxHarnessTask {
+        success: success,
+        unfinished: unfinished,
+        duration_ms: item.opt_u64("duration_ms")? ?? 0u64,
+        requests: item.opt_u64("requests")? ?? 0u64,
+        cost_usd: item.opt_f64("cost_usd")? ?? 0.0,
+    }
+}
+
+/// Parses one summary.jsonl line; non-summary or malformed lines answer None.
+pub fn gx_hs_parse_row(line: str) -> Option<GxHarnessRow> {
+    let parsed: Option<GxHarnessRow> = try {
+        let c: std.json.Cursor = std.json.Cursor.new(line)
+        let kind: str = c.opt_str("type")? ?? ""
+        if kind != "session_summary" {
+            .None
+        } else {
+            let ops: Vec<GxHarnessOp> = Vec.new<GxHarnessOp>()
+            match c.opt_field("operations")? {
+                .Some(obj) => {
+                    let obj_cur: std.json.Cursor = obj
+                    let going: bool = true
+                    while going {
+                        match obj_cur.next_field()? {
+                            .Some(f) => {
+                                let key: str = std.text.from_utf8_slice(f.key_raw)?
+                                let op: GxHarnessOp = gx_hs_parse_op(key, f.value)?
+                                if op.count > 0u64 && op.kind != "task" {
+                                    ops.push(op)
+                                }
+                            }
+                            .None => going = false,
+                        }
+                    }
+                }
+                .None => {}
+            }
+            let tasks: Vec<GxHarnessTask> = Vec.new<GxHarnessTask>()
+            match c.opt_field("tasks")? {
+                .Some(arr) => {
+                    let arr_cur: std.json.Cursor = arr
+                    let going: bool = true
+                    while going {
+                        match arr_cur.next_elem()? {
+                            .Some(item) => tasks.push(gx_hs_parse_task(item)?),
+                            .None => going = false,
+                        }
+                    }
+                }
+                .None => {}
+            }
+            .Some(GxHarnessRow {
+                trace_file: c.opt_str("trace_file")? ?? "",
+                version: c.opt_str("version")? ?? "",
+                open: c.opt_bool("open")? ?? false,
+                elapsed_ms: c.opt_u64("elapsed_ms")? ?? 0u64,
+                requests: c.opt_u64("requests")? ?? 0u64,
+                task_calls: c.opt_u64("task_calls")? ?? 0u64,
+                task_failures: c.opt_u64("task_failures")? ?? 0u64,
+                interruptions: c.opt_u64("interruptions")? ?? 0u64,
+                task_time_ms: c.opt_u64("task_time_ms")? ?? 0u64,
+                cost_usd: c.opt_f64("cost_usd")? ?? 0.0,
+                input_tokens: c.opt_u64("input_tokens")? ?? 0u64,
+                output_tokens: c.opt_u64("output_tokens")? ?? 0u64,
+                reasoning_tokens: c.opt_u64("reasoning_tokens")? ?? 0u64,
+                request_p95_ms: c.opt_u64("request_p95_ms")? ?? 0u64,
+                tasks: tasks,
+                ops: ops,
+            })
+        }
+    } catch {
+        std.json.Bad { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+    parsed
+}
+
+/// Folds deduplicated session rows into the harness stats view.
+pub fn gx_hs_aggregate(rows: Vec<GxHarnessRow>) -> GxHarnessStats {
+    let out: GxHarnessStats = GxHarnessStats {}
+    for i in 0..rows.len() {
+        let row: GxHarnessRow = rows[i].clone()
+        if !row.open && row.task_calls == 0u64 && row.tasks.len() == 0u64 {
+            continue
+        }
+        out.sessions += 1u64
+        out.elapsed_ms += row.elapsed_ms
+        out.requests += row.requests
+        out.cost_usd += row.cost_usd
+        out.input_tokens += row.input_tokens
+        out.output_tokens += row.output_tokens
+        out.reasoning_tokens += row.reasoning_tokens
+        if row.request_p95_ms > out.max_request_p95_ms {
+            out.max_request_p95_ms = row.request_p95_ms
+        }
+        let row_tasks: u64 = if row.tasks.len() > 0u64 { row.tasks.len() } else { row.task_calls }
+        out.task_time_ms += row.task_time_ms
+        if row.tasks.len() == 0u64 {
+            out.tasks += row.task_calls
+            let failed: u64 = std.num.min(row.task_failures, row.task_calls)
+            out.tasks_failed += failed
+            out.tasks_ok += row.task_calls - failed
+        }
+        for k in 0..row.tasks.len() {
+            let t: GxHarnessTask = row.tasks[k]
+            out.tasks += 1u64
+            if t.success {
+                out.tasks_ok += 1u64
+            } else if t.unfinished {
+                out.tasks_unfinished += 1u64
+            } else {
+                out.tasks_failed += 1u64
+            }
+        }
+        let ver: str = if row.version.len() > 0u64 { row.version.clone() } else { "unknown" }
+        let vat: i64 = -1i64
+        for k in 0..out.versions.len() {
+            if out.versions[k].version == ver {
+                vat = k.to_i64()
+                break
+            }
+        }
+        if vat < 0i64 {
+            out.versions.push(GxHarnessVersion { version: ver.clone() })
+            vat = (out.versions.len() - 1u64).to_i64()
+        }
+        let vi: u64 = vat.to_u64()
+        out.versions[vi].sessions += 1u64
+        out.versions[vi].tasks += row_tasks
+        out.versions[vi].requests += row.requests
+        out.versions[vi].cost_usd += row.cost_usd
+        for j in 0..row.ops.len() {
+            let op: GxHarnessOp = row.ops[j].clone()
+            let oat: i64 = -1i64
+            for k in 0..out.ops.len() {
+                if out.ops[k].kind == op.kind && out.ops[k].name == op.name {
+                    oat = k.to_i64()
+                    break
+                }
+            }
+            if oat < 0i64 {
+                out.ops.push(GxHarnessOpAgg { kind: op.kind.clone(), name: op.name.clone() })
+                oat = (out.ops.len() - 1u64).to_i64()
+            }
+            let oi: u64 = oat.to_u64()
+            out.ops[oi].count += op.count
+            out.ops[oi].failures += op.failures
+            out.ops[oi].recovered += op.recovered
+            out.ops[oi].interruptions += op.interruptions
+            out.ops[oi].total_ms += op.total_ms
+            if op.max_ms > out.ops[oi].max_ms {
+                out.ops[oi].max_ms = op.max_ms
+            }
+            out.ops[oi].anchor_errors += op.anchor_errors
+            out.ops[oi].timeout_samples += op.timeout_samples
+            out.ops[oi].stream_hits += op.stream_hits
+            out.ops[oi].degenerate_hits += op.degenerate_hits
+            out.ops[oi].resource_hits += op.resource_hits
+            for k in 0..op.failure_kinds.len() {
+                let fk: GxHarnessCount = op.failure_kinds[k].clone()
+                let local: Vec<GxHarnessCount> = out.ops[oi].failure_kinds.clone()
+                gx_hs_kv_add(mut local, fk.key, fk.count)
+                out.ops[oi].failure_kinds = local
+                let all: Vec<GxHarnessCount> = out.failure_kinds.clone()
+                gx_hs_kv_add(mut all, fk.key, fk.count)
+                out.failure_kinds = all
+            }
+        }
+    }
+    for k in 0..out.failure_kinds.len() {
+        let key: str = out.failure_kinds[k].key.clone()
+        let n: u64 = out.failure_kinds[k].count
+        if key == "script_error" || key == "validation" || key == "verification_failed" || key == "environment" {
+            out.trial_failures += n
+        } else {
+            out.attention_failures += n
+        }
+    }
+    out.ops.sort_by({ (a: GxHarnessOpAgg, b: GxHarnessOpAgg) -> Ordering =>
+        if a.total_ms > b.total_ms { .Less }
+        else if a.total_ms < b.total_ms { .Greater }
+        else if a.count > b.count { .Less }
+        else if a.count < b.count { .Greater }
+        else { .Equal }
+    })
+    out.versions.sort_by({ (a: GxHarnessVersion, b: GxHarnessVersion) -> Ordering =>
+        if a.sessions > b.sessions { .Less }
+        else if a.sessions < b.sessions { .Greater }
+        else { .Equal }
+    })
+    out.failure_kinds.sort_by({ (a: GxHarnessCount, b: GxHarnessCount) -> Ordering =>
+        if a.count > b.count { .Less }
+        else if a.count < b.count { .Greater }
+        else { .Equal }
+    })
+    out
+}
+
+/// Parses the whole summary.jsonl text, keeping the latest snapshot per trace.
+pub fn gx_hs_from_summary(text: str) -> GxHarnessStats {
+    let rows: Vec<GxHarnessRow> = Vec.new<GxHarnessRow>()
+    let index: Map<str, u64> = Map.new<str, u64>()
+    for line in text.lines() {
+        match gx_hs_parse_row(line) {
+            .Some(row) => {
+                if row.trace_file.len() == 0u64 {
+                    continue
+                }
+                match index.lookup(row.trace_file.clone()) {
+                    .Some(at) => rows[at] = row,
+                    .None => {
+                        index.insert(row.trace_file.clone(), rows.len())
+                        rows.push(row)
+                    }
+                }
+            }
+            .None => {}
+        }
+    }
+    gx_hs_aggregate(rows)
+}
+
+/// Where Sweet writes its activity summaries and traces.
+pub fn gx_hs_logs_dir() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("SWEET_LOG_DIR") {
+        .Some(v) => if v.trim().len() > 0u64 { v.trim().clone() } else { gx_hs_default_logs_dir() },
+        .None => gx_hs_default_logs_dir(),
+    }
+}
+
+priv fn gx_hs_default_logs_dir() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => "${home}/.local/share/sweet/logs",
+        .None => "",
+    }
+}
+
+priv fn gx_hs_scan_tool_start(line: str, mut out: GxHarnessTrace) {
+    let ok: bool = try {
+        let c: std.json.Cursor = std.json.Cursor.new(line)
+        match c.opt_field("event")? {
+            .Some(ev) => {
+                let etype: str = ev.opt_str("type")? ?? ""
+                if etype == "tool_execution_start" {
+                    let tool: str = ev.opt_str("toolName")? ?? ""
+                    match ev.opt_field("args")? {
+                        .Some(args) => {
+                            if tool == "bash" {
+                                out.bash_calls += 1u64
+                                if args.opt_bool("background")? ?? false {
+                                    out.bg_bash += 1u64
+                                }
+                                let cmd: str = args.opt_str("command")? ?? ""
+                                if cmd.contains("go test") && cmd.contains("./...") {
+                                    out.go_test_full += 1u64
+                                    if cmd.contains("-count=1") {
+                                        out.go_test_count1 += 1u64
+                                    }
+                                }
+                            } else if tool == "codemode" {
+                                out.codemode_calls += 1u64
+                                let code: str = args.opt_str("code")? ?? ""
+                                if code.contains("background: true") || code.contains("background:true") || code.contains("\"background\":true") || code.contains("\"background\": true") {
+                                    out.bg_codemode += 1u64
+                                }
+                                if code.contains("sleep ") || code.contains("sleep(") || code.contains("setTimeout") {
+                                    out.sleep_poll_scripts += 1u64
+                                }
+                            } else if tool == "ego_browser" {
+                                out.ego_calls += 1u64
+                                let script: str = args.opt_str("script")? ?? ""
+                                if script.contains("screenshot") {
+                                    out.screenshots += 1u64
+                                }
+                                if script.contains("evaluate") {
+                                    out.evaluates += 1u64
+                                }
+                            } else if tool == "agent_browser" {
+                                out.agent_browser_calls += 1u64
+                                let cmd: str = args.opt_str("command")? ?? ""
+                                if cmd.contains("screenshot") {
+                                    out.screenshots += 1u64
+                                }
+                            } else if tool == "checklist" {
+                                out.checklist_calls += 1u64
+                            } else if tool == "subagent" {
+                                out.subagent_calls += 1u64
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+                true
+            }
+            .None => false,
+        }
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    let _ = ok
+}
+
+priv fn gx_hs_scan_tool_end(line: str, mut out: GxHarnessTrace) {
+    let ok: bool = try {
+        let c: std.json.Cursor = std.json.Cursor.new(line)
+        match c.opt_field("event")? {
+            .Some(ev) => {
+                let etype: str = ev.opt_str("type")? ?? ""
+                if etype == "tool_execution_end" {
+                    let tool: str = ev.opt_str("toolName")? ?? ""
+                    let is_err: bool = ev.opt_bool("isError")? ?? false
+                    if is_err {
+                        if tool == "edit" {
+                            out.edit_errors += 1u64
+                        }
+                        if tool == "ego_browser" || tool == "agent_browser" {
+                            out.browser_errors += 1u64
+                        }
+                    }
+                }
+                true
+            }
+            .None => false,
+        }
+    } catch {
+        std.json.Bad { .. } => false,
+    }
+    let _ = ok
+}
+
+priv fn gx_hs_scan_trace_line(line: str, mut out: GxHarnessTrace) {
+    if line.contains("tool_execution_start") {
+        gx_hs_scan_tool_start(line, mut out)
+    }
+    if line.contains("tool_execution_end") {
+        gx_hs_scan_tool_end(line, mut out)
+    }
+    if line.contains("Could not find the exact text") || line.contains("Could not find edits") || line.contains("oldText") || line.contains("overlapping edits") {
+        out.edit_anchor_errors += 1u64
+    }
+    if line.contains("auto_retry_start") {
+        out.auto_retry_start += 1u64
+    }
+    if line.contains("auto_retry_end") && line.contains("\"success\":true") {
+        out.auto_retry_ok += 1u64
+    }
+    if gx_hs_is_stream_error(line) {
+        out.stream_retry_hits += 1u64
+    }
+    if gx_hs_is_degenerate_error(line) {
+        out.degenerate_retry_hits += 1u64
+    }
+    if line.contains("[resource hint]") {
+        out.resource_hint_hits += 1u64
+    }
+    if line.contains("\"type\":\"image\"") {
+        out.image_blocks += 1u64
+    }
+}
+
+/// Scans the most recent trace files within a bounded byte budget.
+pub fn gx_hs_scan_traces(dir: str) -> GxHarnessTrace needs { std.sys.Fs, std.os.Libc } {
+    let out: GxHarnessTrace = GxHarnessTrace {}
+    if dir.len() == 0u64 {
+        return out
+    }
+    let entries: Vec<std.sys.DirEntry> = try {
+        std.sys.Fs.list(dir)?
+    } catch {
+        std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>(),
+    }
+    let names: Vec<str> = Vec.new<str>()
+    for i in 0..entries.len() {
+        let e: std.sys.DirEntry = entries[i]
+        if e.kind is std.sys.FileKind.File && e.name.ends_with(".jsonl") && e.name != "summary.jsonl" {
+            names.push(e.name.clone())
+        }
+    }
+    names.sort_by({ (a: str, b: str) -> Ordering => b.cmp(a) })
+    let budget: u64 = 12_000_000u64
+    let max_files: u64 = 24u64
+    let max_one: u64 = 4_000_000u64
+    for i in 0..names.len() {
+        if out.files >= max_files || out.bytes >= budget {
+            break
+        }
+        let path: str = "${dir}/${names[i]}"
+        let size_opt: Option<u64> = try {
+            let st: std.sys.Stat = std.sys.Fs.stat(path)?
+            .Some(st.len)
+        } catch {
+            std.sys.IoError { .. } => .None,
+        }
+        match size_opt {
+            .Some(size) => {
+                if size == 0u64 || size > max_one || out.bytes + size > budget {
+                    continue
+                }
+                let text: str = try {
+                    std.sys.Fs.read_text(path)?
+                } catch {
+                    std.sys.IoError { .. } => {
+                        gx_log("gexix: cannot read trace ${path}
+")
+                        ""
+                    },
+                    std.Malformed { .. } => {
+                        gx_log("gexix: ${path} is not UTF-8
+")
+                        ""
+                    },
+                }
+                if text.len() == 0u64 {
+                    continue
+                }
+                out.files += 1u64
+                out.bytes += text.len()
+                for line in text.lines() {
+                    gx_hs_scan_trace_line(line, mut out)
+                }
+            }
+            .None => {}
+        }
+    }
+    out
+}
+
+/// Loads summary history and scans recent traces for harness tuning signals.
+pub fn gx_hs_load() -> GxHarnessStats needs { std.sys.Env, std.sys.Fs, std.os.Libc } {
+    let dir: str = gx_hs_logs_dir()
+    let path: str = if dir.len() > 0u64 { "${dir}/summary.jsonl" } else { "" }
+    let text: str = if path.len() > 0u64 {
+        try {
+            std.sys.Fs.read_text(path)?
+        } catch {
+            std.sys.IoError { .. } => {
+                gx_log("gexix: cannot read harness summary ${path}
+")
+                ""
+            },
+            std.Malformed { .. } => {
+                gx_log("gexix: ${path} is not UTF-8
+")
+                ""
+            },
+        }
+    } else {
+        ""
+    }
+    let stats: GxHarnessStats = gx_hs_from_summary(text)
+    stats.trace = gx_hs_scan_traces(dir)
+    stats
+}
+
+pub fn gx_hs_op_count(s: GxHarnessStats, kind: str, name: str) -> u64 {
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == kind && s.ops[i].name == name {
+            return s.ops[i].count
+        }
+    }
+    0u64
+}
+
+pub fn gx_hs_op_failures(s: GxHarnessStats, kind: str, name: str) -> u64 {
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == kind && s.ops[i].name == name {
+            return s.ops[i].failures
+        }
+    }
+    0u64
+}
+
+pub fn gx_hs_op_total_ms(s: GxHarnessStats, kind: str, name: str) -> u64 {
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == kind && s.ops[i].name == name {
+            return s.ops[i].total_ms
+        }
+    }
+    0u64
+}
+
+pub fn gx_hs_op_max_ms(s: GxHarnessStats, kind: str, name: str) -> u64 {
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == kind && s.ops[i].name == name {
+            return s.ops[i].max_ms
+        }
+    }
+    0u64
+}
+
+pub fn gx_hs_op_failure_kind(s: GxHarnessStats, kind: str, name: str, fk: str) -> u64 {
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == kind && s.ops[i].name == name {
+            for j in 0..s.ops[i].failure_kinds.len() {
+                if s.ops[i].failure_kinds[j].key == fk {
+                    return s.ops[i].failure_kinds[j].count
+                }
+            }
+        }
+    }
+    0u64
+}
+
+pub fn gx_hs_op_recovered(s: GxHarnessStats, kind: str) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == kind {
+            n += s.ops[i].recovered
+        }
+    }
+    n
+}
+
+pub fn gx_hs_kind_count(s: GxHarnessStats, key: str) -> u64 {
+    for i in 0..s.failure_kinds.len() {
+        if s.failure_kinds[i].key == key {
+            return s.failure_kinds[i].count
+        }
+    }
+    0u64
+}
+
+pub fn gx_hs_tool_count(s: GxHarnessStats, name: str) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == "tool" && s.ops[i].name == name {
+            n += s.ops[i].count
+        }
+    }
+    n
+}
+
+pub fn gx_hs_tool_failures(s: GxHarnessStats, name: str) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == "tool" && s.ops[i].name == name {
+            n += s.ops[i].failures
+        }
+    }
+    n
+}
+
+pub fn gx_hs_tool_total_ms(s: GxHarnessStats, name: str) -> u64 {
+    let n: u64 = 0u64
+    for i in 0..s.ops.len() {
+        if s.ops[i].kind == "tool" && s.ops[i].name == name {
+            n += s.ops[i].total_ms
+        }
+    }
+    n
+}
+
+pub fn gx_hs_fmt_duration(ms: u64) -> str {
+    let secs: u64 = ms / 1000u64
+    if secs < 60u64 {
+        return "${secs}s"
+    }
+    let mins: u64 = secs / 60u64
+    let rem: u64 = secs % 60u64
+    if mins < 60u64 {
+        return "${mins}m${rem}s"
+    }
+    let hours: u64 = mins / 60u64
+    let mrem: u64 = mins % 60u64
+    "${hours}h${mrem}m"
+}
+
+pub fn gx_hs_fmt_cost(cost: f64) -> str {
+    let safe: f64 = if cost > 0.0 && std.f64.is_finite(cost) { cost } else { 0.0 }
+    let cents: u64 = (safe * 100.0 + 0.5).to_u64()
+    let whole: u64 = cents / 100u64
+    let frac: u64 = cents % 100u64
+    let frac_s: str = if frac < 10u64 { "0${frac}" } else { "${frac}" }
+    let out: str = "$"
+    out.push("${whole}.${frac_s}")
+    out
+}
+
+pub fn gx_hs_fmt_tokens(n: u64) -> str {
+    if n >= 1_000_000u64 {
+        let tenths: u64 = (n.to_f32() / 100_000.0 + 0.5).to_u64()
+        return "${tenths / 10u64}.${tenths % 10u64}M"
+    }
+    if n >= 1_000u64 {
+        let tenths: u64 = (n.to_f32() / 100.0 + 0.5).to_u64()
+        return "${tenths / 10u64}.${tenths % 10u64}K"
+    }
+    "${n}"
+}
