@@ -72,7 +72,7 @@ test "terminal session switches keep the previous PTY and restore its pane" {
     }
 }
 
-test "focused PTY EOF is reported so the window can close instead of hanging" {
+test "focused PTY EOF is reported so the window can show session ended" {
     provide {
         std.sys.SystemEnv,
         std.sys.SystemFs,

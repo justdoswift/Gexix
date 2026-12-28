@@ -180,6 +180,9 @@ struct GxApp {
     hover_title_btn: u8 = 0u8,
     /// Last desktop notification timestamp, for 10s throttling.
     notify_at_ns: u64 = 0u64,
+    /// The focused pane's child exited (Ctrl+C in Sweet or a crash). The window
+    /// stays open so sessions can restart and background work (updates) continues.
+    pane_exited: bool = false,
 }
 
 /// Grid size of pane `id` inside a layout tree for the current window/sidebar/style.
@@ -684,6 +687,40 @@ priv fn gx_draw(app: GxApp, mut v: ui.View<u8>) {
     })
 }
 
+priv fn gx_draw_pane_exited(lang: GxLang, colors: GxColors, mut v: ui.View<u8>) {
+    let st: ui.StyleId = v.style(ui.Style {
+        bg: .Some(colors.text),
+        border_w: 1.0,
+        border: .Some(colors.border),
+        radius: 10.0,
+        pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 0.0, specified: true },
+        shadow_blur: 18.0,
+        shadow_dy: 4.0,
+        shadow_alpha: 0.18,
+    })
+    let ink: ui.StyleId = v.style(ui.Style {
+        color: .Some(colors.bg),
+        font: ui.Font.sized(12.5, ui.FACE_MEDIUM),
+    })
+    v.col("pane_exited_layer", ui.Box {
+        w: .Fill,
+        h: .Fill,
+        align: .Center,
+        justify: .Center,
+        gap: 0.0,
+    }) { mut v =>
+        v.row("pane_exited_chip", ui.Box {
+            style: st,
+            w: .Hug,
+            h: .Fixed { pt: 32.0 },
+            align: .Center,
+            justify: .Center,
+        }) { mut v =>
+            v.text("pane_exited_text", gx_text(lang, "Session ended · press Enter to restart", "会话已结束 · 按回车重新开始"), ink)
+        }
+    }
+}
+
 priv fn gx_draw_main(app: GxApp, mut v: ui.View<u8>) {
     let shell_btn: u8 = if app.hover_pane == app.layout.focused { app.hover_title_btn } else { 0u8 }
     if app.show_settings {
@@ -693,7 +730,14 @@ priv fn gx_draw_main(app: GxApp, mut v: ui.View<u8>) {
     let split: bool = gx_layout_count(app.layout) >= 2u64 && !app.layout.zoomed
     if !split {
         gx_draw_shell<u8>(app.shell, app.colors, shell_btn, |mut v: ui.View<u8>| -> () {
-            ui.terminal.view_pane(app.pane, mut v)
+            if app.pane_exited {
+                v.stack("pane_exited_stack", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+                    ui.terminal.view_pane(app.pane, mut v)
+                    gx_draw_pane_exited(app.shell.lang, app.colors, mut v)
+                })
+            } else {
+                ui.terminal.view_pane(app.pane, mut v)
+            }
         }, mut v)
         return
     }
@@ -3112,6 +3156,15 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     .None => {}
                 }
             }
+            if app.pane_exited && ev.kind == ui.engine.EV_KEY && ev.a == 13i32 {
+                // Enter restarts the ended session in the same pane.
+                let sid: str = gx_selected_id(app.shell)
+                restart_wanted = true
+                restart_id = if sid.len() > 0u64 { sid } else { app.session_id.clone() }
+                clear_selection = false
+                scene.invalidate()
+                continue
+            }
             let (ox_pt, oy_pt) = gx_term_pane_origin(app, app.layout.focused)
             if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP {
                 pointer_x = ev.a.to_f32() / 16.0 - ox_pt
@@ -3167,6 +3220,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                     let draw_dir: str = if app.cwd.len() > 0u64 { app.cwd.clone() } else { "." }
                     gx_drawer_refresh(mut app.drawer, draw_dir, app.shell.lang)
                 }
+                app.pane_exited = false
                 app.pane.dirty = true
                 scene.invalidate()
             } else {
@@ -3235,6 +3289,7 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                             gx_drawer_refresh(mut app.drawer, draw_dir, app.shell.lang)
                         }
                         app.session_id = restart_id.clone()
+                        app.pane_exited = false
                         app.pane.dirty = true
                         scene.invalidate()
                     }
@@ -3251,9 +3306,10 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
         let (slots_next, _got, focused_exited) = gx_term_poll_slots(move slots, mut app, mut rx, now_ns)
         slots = slots_next
         if focused_exited {
-            // The focused pane's child exited (Ctrl+C in Sweet, or a crash):
-            // close that pane when others remain, otherwise quit the window
-            // instead of leaving a dead PTY on screen.
+            // The focused pane's child exited (Ctrl+C in Sweet, or a crash).
+            // Close that pane when others remain; otherwise keep the Gexix
+            // window open with a restart hint so a stray Ctrl+C does not quit
+            // the app or abort a running update download.
             if gx_layout_count(app.layout) >= 2u64 {
                 let closing: u64 = app.layout.focused
                 slots = gx_term_slots_close_id(move slots, closing)
@@ -3264,8 +3320,12 @@ pub fn run_window(opts: GxOptions, font_size_pt: f32, event_cap: u64) -> u8
                 size = new_focused_size
                 scene.invalidate()
             } else {
-                open = false
-                break
+                let dead: u64 = app.layout.focused
+                slots = gx_term_slots_close_id(move slots, dead)
+                app.pane_exited = true
+                let lang_now: GxLang = app.shell.lang
+                gx_notice_show(mut app.shell, gx_text(lang_now, "Session ended · press Enter to restart", "会话已结束 · 按回车重新开始"), now_ns)
+                scene.invalidate()
             }
         }
         let focused_now: u64 = app.layout.focused
